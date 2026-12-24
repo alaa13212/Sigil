@@ -100,6 +100,7 @@ internal class IdentityProviderService(
                 ? Trim(request.Scopes) ?? IdentityProviderDefaults.DefaultOidcScopes
                 : null,
             IsEnabled = request.IsEnabled,
+            IsTrusted = request.IsTrusted,
             EmailClaimType = Normalize(request.EmailClaimType, "email"),
             NameClaimType = Normalize(request.NameClaimType, "name"),
             GroupsClaimType = Normalize(request.GroupsClaimType, "groups"),
@@ -142,6 +143,7 @@ internal class IdentityProviderService(
             connection.EncryptedClientSecret = EncryptSecret(request.ClientSecret);
 
         connection.IsEnabled = request.IsEnabled;
+        connection.IsTrusted = request.IsTrusted;
         connection.EmailClaimType = Normalize(request.EmailClaimType, "email");
         connection.NameClaimType = Normalize(request.NameClaimType, "name");
         connection.GroupsClaimType = Normalize(request.GroupsClaimType, "groups");
@@ -369,6 +371,7 @@ internal class IdentityProviderService(
             connection.RefreshedAt,
             connection.RefreshError,
             connection.IsEnabled,
+            connection.IsTrusted,
             connection.EmailClaimType,
             connection.NameClaimType,
             connection.GroupsClaimType,

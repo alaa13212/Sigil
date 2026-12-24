@@ -11,7 +11,7 @@ public class IdentityProvidersControllerTests
 
     private static IdentityProviderConnectionResponse Existing(IdentityProviderType type) => new(
         Guid.NewGuid(), "idp", type, null, null, null, "https://idp.example.com", "sigil", true, null, false, null, null,
-        true, "email", "name", "groups", null, [], DateTime.UtcNow, DateTime.UtcNow);
+        true, false, "email", "name", "groups", null, [], DateTime.UtcNow, DateTime.UtcNow);
 
     [Theory]
     [InlineData("http://idp.example.com")]

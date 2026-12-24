@@ -34,7 +34,8 @@ public class IdentityProviderLoginServiceTests(TestDatabaseFixture fixture)
     private async Task<IdentityProviderConnection> CreateConnectionAsync(
         List<IdentityProviderGroupMappingRequest>? mappings = null,
         string? defaultTeam = null,
-        IdentityProviderType type = IdentityProviderType.Saml)
+        IdentityProviderType type = IdentityProviderType.Saml,
+        bool trusted = false)
     {
         await using var scope = BuildProvider().CreateAsyncScope();
         var ctx = scope.ServiceProvider.GetRequiredService<SigilDbContext>();
@@ -46,6 +47,7 @@ public class IdentityProviderLoginServiceTests(TestDatabaseFixture fixture)
             EntityId = $"https://idp.example.com/{Guid.NewGuid():N}",
             ProviderType = type,
             IsEnabled = true,
+            IsTrusted = trusted,
             EmailClaimType = "email",
             NameClaimType = "name",
             GroupsClaimType = "groups",
@@ -138,6 +140,105 @@ public class IdentityProviderLoginServiceTests(TestDatabaseFixture fixture)
         user!.IdentityProviderLink!.Status.Should().Be(IdentityProviderUserStatus.Pending);
         user.IdentityProviderLink!.ConnectionId.Should().Be(connection.Id);
         user.EmailConfirmed.Should().BeTrue();
+    }
+
+    private async Task SetTrustedAsync(IdentityProviderConnection connection)
+    {
+        await using var scope = BuildProvider().CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<SigilDbContext>().IdentityProviderConnections
+            .Where(c => c.Id == connection.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.IsTrusted, true));
+    }
+
+    [Theory]
+    [InlineData(IdentityProviderType.Saml)]
+    [InlineData(IdentityProviderType.Oidc)]
+    public async Task CompleteLoginAsync_TrustedConnection_ApprovesNewUserAndAppliesAccess(IdentityProviderType type)
+    {
+        var teamName = $"team_{Guid.NewGuid():N}";
+        var connection = await CreateConnectionAsync(
+            [new IdentityProviderGroupMappingRequest("engineering", teamName, TeamRole.Admin, true)], type: type, trusted: true);
+        var email = $"{Guid.NewGuid():N}@example.com";
+        var assertion = new IdentityAssertion(new Dictionary<string, IReadOnlyList<string>>
+        {
+            ["email"] = [email],
+            ["sub"] = ["subject"],
+            ["groups"] = ["engineering"]
+        });
+
+        var result = await CompleteLoginAsync(connection, assertion);
+
+        result.Status.Should().Be(IdentityProviderLoginStatus.Approved);
+        var link = (await FindUserAsync(email))!.IdentityProviderLink!;
+        link.Status.Should().Be(IdentityProviderUserStatus.Approved);
+        link.ConnectionId.Should().Be(connection.Id);
+        link.AdminConnectionId.Should().Be(connection.Id);
+
+        var team = await GetTeamAsync(teamName);
+        (await GetMembershipsAsync(result.UserId!.Value)).Should().ContainSingle(m => m.TeamId == team.Id && m.Role == TeamRole.Admin);
+
+        (await CompleteLoginAsync(connection, assertion)).Status.Should().Be(IdentityProviderLoginStatus.Approved);
+    }
+
+    [Theory]
+    [InlineData(true, IdentityProviderLoginStatus.Approved)]
+    [InlineData(false, IdentityProviderLoginStatus.Pending)]
+    public async Task CompleteLoginAsync_ExistingAccount_NeedsApprovalUnlessTrusted(bool trusted, IdentityProviderLoginStatus expected)
+    {
+        var connection = await CreateConnectionAsync(trusted: trusted);
+        var email = $"{Guid.NewGuid():N}@example.com";
+        var user = new User { Id = Guid.NewGuid(), UserName = email, Email = email, CreatedAt = DateTime.UtcNow };
+        await using (var scope = BuildProvider().CreateAsyncScope())
+        {
+            var created = await scope.ServiceProvider.GetRequiredService<UserManager<User>>().CreateAsync(user, "Passw0rd!");
+            created.Succeeded.Should().BeTrue();
+        }
+
+        var result = await CompleteLoginAsync(connection, Assertion(email));
+
+        result.Status.Should().Be(expected);
+        result.UserId.Should().Be(user.Id);
+    }
+
+    [Fact]
+    public async Task CompleteLoginAsync_ConnectionBecomesTrusted_ApprovesPendingUser()
+    {
+        var connection = await CreateConnectionAsync();
+        var assertion = Assertion($"{Guid.NewGuid():N}@example.com");
+        (await CompleteLoginAsync(connection, assertion)).Status.Should().Be(IdentityProviderLoginStatus.Pending);
+
+        await SetTrustedAsync(connection);
+
+        (await CompleteLoginAsync(connection, assertion)).Status.Should().Be(IdentityProviderLoginStatus.Approved);
+    }
+
+    [Fact]
+    public async Task CompleteLoginAsync_TrustedConnection_KeepsRejectedUserOut()
+    {
+        var connection = await CreateConnectionAsync();
+        var assertion = Assertion($"{Guid.NewGuid():N}@example.com");
+        var first = await CompleteLoginAsync(connection, assertion);
+        await using (var scope = BuildProvider().CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<SigilDbContext>().IdentityProviderLinks
+                .Where(l => l.UserId == first.UserId)
+                .ExecuteUpdateAsync(s => s.SetProperty(l => l.Status, IdentityProviderUserStatus.Rejected));
+        }
+
+        await SetTrustedAsync(connection);
+
+        (await CompleteLoginAsync(connection, assertion)).Status.Should().Be(IdentityProviderLoginStatus.Rejected);
+    }
+
+    [Fact]
+    public async Task CompleteLoginAsync_TrustedConnection_CannotTakeOverUserOfOtherConnection()
+    {
+        var owner = await CreateConnectionAsync();
+        var trusted = await CreateConnectionAsync(trusted: true);
+        var assertion = Assertion($"{Guid.NewGuid():N}@example.com");
+        await CompleteLoginAsync(owner, assertion);
+
+        (await CompleteLoginAsync(trusted, assertion)).Status.Should().Be(IdentityProviderLoginStatus.Rejected);
     }
 
     [Fact]

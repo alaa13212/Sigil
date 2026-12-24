@@ -277,6 +277,11 @@ Sign-in is offered for every enabled connection on the login page. A user signin
 created with pending access and has to be approved by an administrator in **Settings → Single Sign-On**. An
 account is tied to the connection it was approved for; other connections cannot sign in to it.
 
+Mark a connection as trusted to skip the approval. Everyone the provider signs in then gets access right away,
+including to an existing Sigil account with the same email address, so only trust a provider that controls or
+verifies the addresses it sends. People already waiting get access the next time they sign in. Rejected people
+stay rejected, and accounts tied to another connection stay tied to it.
+
 > Serve the instance over HTTPS when a SAML identity provider is on another site. Browsers only send the
 > cross-site assertion cookie over HTTPS, so a plain HTTP instance can only complete a sign-in with an
 > identity provider that shares the same site.

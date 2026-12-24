@@ -81,14 +81,19 @@ internal class IdentityProviderLoginService(
                 .FirstOrDefaultAsync(u => u.IdentityProviderLink!.ConnectionId == connectionId && u.IdentityProviderLink.Subject == nameId);
         }
 
+        // A trusted connection skips the approval, for new accounts as well as for existing ones.
+        var initialStatus = connection.IsTrusted
+            ? IdentityProviderUserStatus.Approved
+            : IdentityProviderUserStatus.Pending;
+
         user ??= await userManager.FindByEmailAsync(email);
         if (user is null)
         {
-            var created = await CreateUserAsync(email, GetClaim(assertion, connection.NameClaimType, NameClaimTypes), nameId, connectionId);
+            var created = await CreateUserAsync(email, GetClaim(assertion, connection.NameClaimType, NameClaimTypes), nameId, connectionId, initialStatus);
             if (created is null)
                 return new IdentityProviderLoginResult(IdentityProviderLoginStatus.Failed, null, "The account could not be created.");
 
-            return new IdentityProviderLoginResult(IdentityProviderLoginStatus.Pending, created.Id, "Your account is waiting for administrator approval.");
+            return await FinishLoginAsync(connection, created.Id, initialStatus, assertion);
         }
 
         var link = await dbContext.IdentityProviderLinks.FirstOrDefaultAsync(l => l.UserId == user.Id);
@@ -107,13 +112,22 @@ internal class IdentityProviderLoginService(
 
         if (link is null || link.Status != IdentityProviderUserStatus.Approved || link.ConnectionId is null)
         {
-            await MarkPendingAsync(user.Id, connectionId, nameId);
-            return new IdentityProviderLoginResult(IdentityProviderLoginStatus.Pending, user.Id, "Your account is waiting for administrator approval.");
+            await LinkUserAsync(user.Id, connectionId, nameId, initialStatus);
+            return await FinishLoginAsync(connection, user.Id, initialStatus, assertion);
         }
 
-        await ApplyAccessAsync(connection, user.Id, GetGroups(assertion, connection));
+        return await FinishLoginAsync(connection, user.Id, link.Status, assertion);
+    }
 
-        return new IdentityProviderLoginResult(IdentityProviderLoginStatus.Approved, user.Id, null);
+    private async Task<IdentityProviderLoginResult> FinishLoginAsync(
+        IdentityProviderConnection connection, Guid userId, IdentityProviderUserStatus status, IdentityAssertion assertion)
+    {
+        if (status != IdentityProviderUserStatus.Approved)
+            return new IdentityProviderLoginResult(IdentityProviderLoginStatus.Pending, userId, "Your account is waiting for administrator approval.");
+
+        await ApplyAccessAsync(connection, userId, GetGroups(assertion, connection));
+
+        return new IdentityProviderLoginResult(IdentityProviderLoginStatus.Approved, userId, null);
     }
 
     public async Task ReconcileConnectionAsync(Guid connectionId)
@@ -153,7 +167,7 @@ internal class IdentityProviderLoginService(
         await dbContext.SaveChangesAsync();
     }
 
-    private async Task<User?> CreateUserAsync(string email, string? displayName, string? nameId, Guid connectionId)
+    private async Task<User?> CreateUserAsync(string email, string? displayName, string? nameId, Guid connectionId, IdentityProviderUserStatus status)
     {
         var user = new User
         {
@@ -165,7 +179,7 @@ internal class IdentityProviderLoginService(
             CreatedAt = dateTime.UtcNow,
             IdentityProviderLink = new IdentityProviderLink
             {
-                Status = IdentityProviderUserStatus.Pending,
+                Status = status,
                 ConnectionId = connectionId,
                 Subject = nameId
             }
@@ -175,7 +189,7 @@ internal class IdentityProviderLoginService(
         return result.Succeeded ? user : null;
     }
 
-    private async Task MarkPendingAsync(Guid userId, Guid connectionId, string? nameId)
+    private async Task LinkUserAsync(Guid userId, Guid connectionId, string? nameId, IdentityProviderUserStatus status)
     {
         var link = await dbContext.IdentityProviderLinks
             .AsTracking()
@@ -187,7 +201,7 @@ internal class IdentityProviderLoginService(
             dbContext.IdentityProviderLinks.Add(link);
         }
 
-        link.Status = IdentityProviderUserStatus.Pending;
+        link.Status = status;
         link.ConnectionId = connectionId;
         link.Subject = nameId;
         await dbContext.SaveChangesAsync();
