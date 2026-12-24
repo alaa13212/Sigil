@@ -2,6 +2,7 @@
 @using Sigil.Application.Models.Issues
 @using Sigil.Application.Models.Releases
 @using Sigil.Application.Models.Shared
+@using Sigil.Application.Services
 @inject IReleaseHealthService ReleaseHealthService
 @inject NavigationManager NavigationManager
 
@@ -39,7 +40,7 @@
     </select>
     @if (ShowRange)
     {
-        <DateRangePicker Since="Query.Since" Until="Query.Until" RangeChanged="OnRangeChanged" />
+        <DateRangePicker AsSelect="true" Since="Query.Since" Until="Query.Until" RangeChanged="OnRangeChanged" />
     }
     </div>
 </div>
@@ -118,7 +119,7 @@ else
                                 <div class="truncate" title="@evt.Message">
                                     @if (!string.IsNullOrEmpty(evt.ExceptionType))
                                     {
-                                        <span class="font-semibold mr-1">@evt.ExceptionType</span>
+                                        <span class="font-semibold mr-1" title="@evt.ExceptionType">@ExceptionTypeName.Short(evt.ExceptionType)</span>
                                     }
                                     @if (!string.IsNullOrEmpty(evt.Message))
                                     {
@@ -131,7 +132,7 @@ else
                                 </div>
                                 @if (!string.IsNullOrEmpty(evt.Culprit))
                                 {
-                                    <div class="truncate text-xs text-muted" title="@evt.Culprit">@evt.Culprit</div>
+                                    <div class="truncate text-xs text-muted" title="@evt.Culprit">@MethodSignature.Shorten(evt.Culprit)</div>
                                 }
                             </td>
                             <td class="truncate text-muted max-lg:hidden" title="@evt.Logger">@(evt.Logger ?? "—")</td>

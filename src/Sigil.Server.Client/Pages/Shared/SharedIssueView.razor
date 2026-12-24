@@ -6,11 +6,13 @@
 @using Sigil.Application.Models.Shared
 @using Sigil.Application.Authorization
 @using Sigil.Domain
+@using Sigil.Application.Services
 @using Sigil.Server.Client.Services
 @inject ISharedLinkService SharedLinkService
 @inject NavigationManager Navigation
 @inject AuthenticationStateProvider AuthStateProvider
 @inject AccessDirectory Access
+@inject ITagValueFormatter TagValueFormatter
 
 <PageTitle>Shared issue — Sigil</PageTitle>
 
@@ -34,14 +36,23 @@ else
     var heading = hasType ? issue.ExceptionType : IssueTitle.Headline(message);
 
     <header class="mb-6">
-        <h1 class="text-xl font-semibold break-words">@heading</h1>
+        <h1 class="text-xl font-semibold break-words">
+            @if (hasType)
+            {
+                <QualifiedName Name="@heading" />
+            }
+            else
+            {
+                @heading
+            }
+        </h1>
         @if (hasType)
         {
             <div class="text-muted"><ClampedText Text="@message">@message</ClampedText></div>
         }
         @if (!string.IsNullOrEmpty(issue.Culprit))
         {
-            <p class="text-muted font-mono text-[0.8125rem] break-all">@issue.Culprit</p>
+            <p class="text-muted font-mono text-[0.8125rem] break-all" title="@issue.Culprit">@MethodSignature.Shorten(issue.Culprit)</p>
         }
         <div class="flex flex-wrap gap-x-4 gap-y-2 items-center mt-3">
             <SeverityBadge Level="issue.Level" />
@@ -50,8 +61,8 @@ else
             {
                 <span class="tint" style="--tint: var(--color-warning)">@tag.Key[SystemTags.Prefix.Length..]</span>
             }
-            <span class="text-muted">@issue.OccurrenceCount.ToString("N0") @(issue.OccurrenceCount == 1 ? "event" : "events") since @issue.FirstSeen.ToLocalTime().ToString("MMM d, yyyy")</span>
-            <span class="text-muted">Link expires @_result.ExpiresAt.ToLocalTime().ToString("MMM d 'at' HH:mm")</span>
+            <span class="text-muted">@issue.OccurrenceCount.ToString("N0") @(issue.OccurrenceCount == 1 ? "event" : "events") since @issue.FirstSeen.ToString("MMM d, yyyy")</span>
+            <span class="text-muted">Link expires @_result.ExpiresAt.ToString("MMM d 'at' HH:mm") UTC</span>
         </div>
     </header>
 
@@ -84,7 +95,10 @@ else
                         <button type="button" class="btn btn-sm join-item" disabled="@(nav.PreviousEventId is null || _eventLoading)" @onclick="NavigatePrevAsync"><Icon Name="chevron-left" />Older</button>
                         <button type="button" class="btn btn-sm join-item" disabled="@(nav.NextEventId is null || _eventLoading)" @onclick="NavigateNextAsync">Newer<Icon Name="chevron-right" /></button>
                     </div>
-                    <SeverityBadge Level="ev.Level" />
+                    @if (ev.Level != issue.Level)
+                    {
+                        <SeverityBadge Level="ev.Level" />
+                    }
                     <span><RelativeTime Value="ev.Timestamp" /> <span class="text-muted ml-1">@ev.Timestamp.ToString("MMM d, HH:mm:ss") UTC</span></span>
                 </div>
 
@@ -150,16 +164,16 @@ else
     {
         <div class="panel overflow-hidden transition-opacity @(_eventsLoading ? "opacity-60" : "")">
             <table class="table table-sm table-fixed">
-                <colgroup><col class="w-24" /><col class="w-24 max-sm:hidden" /><col /><col class="w-40 max-md:hidden" /></colgroup>
-                <thead><tr><th>Time</th><th class="max-sm:hidden">Severity</th><th>Message</th><th class="max-md:hidden">Release</th></tr></thead>
+                <colgroup><col class="w-52 max-sm:w-24" /><col class="w-24 max-sm:hidden" /><col /><col class="w-40 max-md:hidden" /></colgroup>
+                <thead><tr><th>Time <span class="max-sm:hidden">(UTC)</span></th><th class="max-sm:hidden">Severity</th><th>Message</th><th class="max-md:hidden">Release</th></tr></thead>
                 <tbody>
                     @foreach (var evt in _events.Items)
                     {
                         <tr class="relative hover:bg-base-content/4">
-                            <td><button type="button" class="stretched-link cursor-pointer" @onclick="() => SelectEventAsync(evt.Id)"><RelativeTime Value="evt.Timestamp" /></button></td>
+                            <td><button type="button" class="stretched-link cursor-pointer" @onclick="() => SelectEventAsync(evt.Id)"><RelativeTime Value="evt.Timestamp" /> <span class="ml-1 text-muted max-sm:hidden">@evt.Timestamp.ToString("MMM d, HH:mm:ss")</span></button></td>
                             <td class="max-sm:hidden"><SeverityBadge Level="evt.Level" /></td>
                             <td class="truncate">@(evt.Message ?? "No message")</td>
-                            <td class="truncate font-mono text-xs text-muted max-md:hidden">@(evt.Release ?? "—")</td>
+                            <td class="truncate font-mono text-xs text-muted max-md:hidden" title="@evt.Release">@(evt.Release is { } release ? TagValueFormatter.Format("release", release) : "—")</td>
                         </tr>
                     }
                 </tbody>

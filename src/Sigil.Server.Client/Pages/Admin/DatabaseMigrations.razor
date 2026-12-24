@@ -6,7 +6,7 @@
 
 <PageTitle>Database migrations — Sigil</PageTitle>
 
-<div class="max-w-2xl space-y-6">
+<div class="space-y-6">
     <SectionHeader Title="Database migrations" Description="A new version of Sigil can change the structure of its database. Such a change is applied here or when the server starts.">
         <button type="button" class="btn btn-sm" @onclick="Load" disabled="@(loading || migrating)"><Icon Name="refresh-cw" />Check again</button>
     </SectionHeader>

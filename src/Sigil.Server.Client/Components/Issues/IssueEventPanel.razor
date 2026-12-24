@@ -4,22 +4,25 @@
 @inject IEventService EventService
 @inject NavigationManager NavigationManager
 
-<div class="flex flex-col gap-3 sm:gap-4 transition-opacity @(Navigating ? "opacity-60" : "")" aria-busy="@(Navigating ? "true" : "false")">
+<div class="@@container flex flex-col gap-3 sm:gap-4 transition-opacity @(Navigating ? "opacity-60" : "")" aria-busy="@(Navigating ? "true" : "false")">
     <div class="flex flex-wrap items-center gap-x-2 sm:gap-x-3 gap-y-2">
         <div class="join">
             <button type="button" class="btn btn-sm join-item" data-shortcut="[" aria-label="Older event" disabled="@(Navigation?.PreviousEventId is null || Navigating)"
                     @onclick="() => OnNavigateEvent.InvokeAsync(Navigation!.PreviousEventId!.Value)">
-                <Icon Name="chevron-left" /><span class="max-sm:hidden">Older</span>
+                <Icon Name="chevron-left" /><span class="hidden @@xl:inline">Older</span>
             </button>
             <button type="button" class="btn btn-sm join-item" data-shortcut="]" aria-label="Newer event" disabled="@(Navigation?.NextEventId is null || Navigating)"
                     @onclick="() => OnNavigateEvent.InvokeAsync(Navigation!.NextEventId!.Value)">
-                <span class="max-sm:hidden">Newer</span><Icon Name="chevron-right" />
+                <span class="hidden @@xl:inline">Newer</span><Icon Name="chevron-right" />
             </button>
         </div>
-        <span class="max-sm:hidden"><SeverityBadge Level="EventDetail.Level" /></span>
+        @if (EventDetail.Level != IssueLevel)
+        {
+            <SeverityBadge Level="EventDetail.Level" />
+        }
         <span title="@EventDetail.Timestamp.ToString("yyyy-MM-dd HH:mm:ss UTC")">
             <RelativeTime Value="EventDetail.Timestamp" />
-            <span class="text-muted max-2xl:hidden">@EventDetail.Timestamp.ToString("MMM d, HH:mm:ss") UTC</span>
+            <span class="text-muted hidden @@min-[52rem]:inline">@EventDetail.Timestamp.ToString("MMM d, HH:mm:ss") UTC</span>
         </span>
         <span class="inline-flex max-sm:hidden items-center gap-1 min-w-0 text-muted">
             <code class="text-xs" title="@EventDetail.EventId">@EventDetail.EventId[..Math.Min(8, EventDetail.EventId.Length)]</code>
@@ -29,7 +32,7 @@
         <CopyButton Class="btn btn-sm btn-ghost btn-square ml-auto sm:hidden" Label="Copy event" Title="@CopyHint" IconOnly="true" LoadText="LoadMarkdownAsync" />
         <div class="join" role="group" aria-label="Event view">
             <button type="button" class="btn btn-sm join-item @(_showRaw ? "" : "btn-active")" aria-pressed="@(_showRaw ? "false" : "true")" @onclick="() => ShowRaw(false)">Formatted</button>
-            <button type="button" class="btn btn-sm join-item @(_showRaw ? "btn-active" : "")" aria-pressed="@(_showRaw ? "true" : "false")" @onclick="() => ShowRaw(true)"><span>Raw<span class="max-sm:hidden"> JSON</span></span></button>
+            <button type="button" class="btn btn-sm join-item @(_showRaw ? "btn-active" : "")" aria-pressed="@(_showRaw ? "true" : "false")" @onclick="() => ShowRaw(true)">JSON</button>
         </div>
     </div>
 
@@ -101,6 +104,9 @@
     [Parameter] public string? IssueExceptionType { get; set; }
     [Parameter] public string? IssueMessage { get; set; }
 
+    /// <summary>Severity the page shows for the issue. An event only names its own when that is another.</summary>
+    [Parameter] public Severity IssueLevel { get; set; }
+
     /// <summary>Keys of the tags that are the same in every event, which the sidebar lists.</summary>
     [Parameter] public IReadOnlySet<string> SharedTags { get; set; } = new HashSet<string>();
 
@@ -135,7 +141,8 @@
     /// <summary>The raw payload replaces the formatted sections; every other value shows the sections.</summary>
     private bool _showRaw => EventTabParam == RawTab;
 
-    private const string RawTab = "Raw";
+    /// <summary>Value of the query parameter that asks for the raw payload.</summary>
+    public const string RawTab = "Raw";
     private const string CopyHint = "Copy this event as Markdown, for a ticket or a chat";
 
     private Task<string?> LoadMarkdownAsync() => EventService.GetEventMarkdownAsync(EventDetail.Id);

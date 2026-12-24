@@ -6,6 +6,7 @@
 @using Sigil.Application.Models.Projects
 @using Sigil.Application.Models.Shared
 @using Sigil.Domain
+@using Sigil.Application.Services
 @using Sigil.Server.Client.Services
 @inject IIssueService IssueService
 @inject IBookmarkService BookmarkService
@@ -50,7 +51,14 @@ else
 {
     <PageHeader Title="@Heading" ProjectId="ProjectId" Parents="@([new PageBreadcrumb.BreadcrumbItem("Issues", Queue.ListUrl(ProjectId))])">
         <TitleContent>
-            <VaryingMessage Message="@Heading" Parts="@(Heading == issue.Title ? TitleParts : null)" />
+            @if (Heading == issue.ExceptionType)
+            {
+                <QualifiedName Name="@Heading" />
+            }
+            else
+            {
+                <VaryingMessage Message="@Heading" Parts="@(Heading == issue.Title ? TitleParts : null)" />
+            }
         </TitleContent>
         <ChildContent>
         @if (Queue.Find(ProjectId, IssueId) is { Total: > 1 } position)
@@ -66,7 +74,7 @@ else
         </ChildContent>
     </PageHeader>
 
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-3 -mt-4 mb-5">
+    <div class="flex max-lg:flex-wrap items-center lg:items-start gap-x-6 gap-y-3 -mt-4 mb-5">
         <div class="min-w-0 mr-auto text-muted">
             @if (issue.Title is { Length: > 0 } message && message != Heading && string.IsNullOrEmpty(issue.ExceptionType))
             {
@@ -93,11 +101,11 @@ else
             }
             @if (!string.IsNullOrEmpty(issue.Culprit))
             {
-                <p class="font-mono text-[0.8125rem] break-all max-sm:line-clamp-2" title="@issue.Culprit">@issue.Culprit</p>
+                <p class="font-mono text-[0.8125rem] break-all max-sm:line-clamp-2" title="@issue.Culprit">@MethodSignature.Shorten(issue.Culprit)</p>
             }
         </div>
 
-        <div class="flex flex-wrap items-center gap-1.5">
+        <div class="flex flex-wrap lg:flex-nowrap lg:shrink-0 items-center gap-1.5">
             @if (issue.Status == IssueStatus.Open)
             {
                 <div class="join">
@@ -177,7 +185,7 @@ else
                                  EventDetail="eventDetail" Navigation="navigation"
                                  Breadcrumbs="breadcrumbs" Navigating="eventNavigating"
                                  EventTabParam="@EventTabParam" SharedTags="sharedTags"
-                                 IssueExceptionType="@issue.ExceptionType" IssueMessage="@issue.Title"
+                                 IssueExceptionType="@issue.ExceptionType" IssueMessage="@issue.Title" IssueLevel="issue.Level"
                                  OnNavigateEvent="NavigateEvent" />
             }
             @if (_activeTab == Tab.Events)
@@ -196,7 +204,7 @@ else
             }
         </div>
 
-        <IssueSidebar Issue="issue" Tags="tagSpread" CurrentUserId="currentUserId" Saving="saving" AffectedUsers="affectedUsers"
+        <IssueSidebar Issue="issue" Tags="tagSpread" ShownTags="ShownTags" CurrentUserId="currentUserId" Saving="saving" AffectedUsers="affectedUsers"
                       PriorityChanged="ChangePriority" AssigneeChanged="ChangeAssignee" OnLinksChanged="LoadIssue" />
     </div>
 
@@ -274,6 +282,12 @@ else
     private bool canEdit;
     private IssueTagSpread tagSpread = IssueTagSpread.Empty;
     private HashSet<string> sharedTags = [];
+
+    /// <summary>Keys of the tags the open event already shows as facts, which the sidebar then leaves out.</summary>
+    private IReadOnlySet<string> ShownTags =>
+        _activeTab == Tab.EventDetails && eventDetail is not null && EventTabParam != IssueEventPanel.RawTab
+            ? EventFacts.RepeatedTags(eventDetail)
+            : new HashSet<string> { EventFacts.LevelTag };
 
     /// <summary>Recreates the activity tab after a change, which adds an entry to it.</summary>
     private int activityVersion;

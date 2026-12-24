@@ -12,21 +12,28 @@
     }
     else if (_histogram is null)
     {
-        <div class="h-8 sm:h-35 grid items-end overflow-hidden" role="status" aria-label="Loading"><div class="skeleton-line h-20!"></div></div>
+        <div class="h-8 grid items-end overflow-hidden" role="status" aria-label="Loading"><div class="skeleton-line h-6!"></div></div>
     }
     else
     {
-        @* A phone shows one line, so the stack trace stays near the top; the full chart is a tap away. *@
-        <button type="button" class="sm:hidden flex items-center gap-3 w-full min-h-8 text-left cursor-pointer" aria-expanded="@(_expanded ? "true" : "false")"
+        @* One line keeps the stack trace near the top on a phone, and when a chart would hold little but its axes. The full chart is a click away. *@
+        <button type="button" class="@(IsSparse ? "" : "sm:hidden") flex items-center gap-3 w-full min-h-8 text-left rounded cursor-pointer" title="@(_expanded ? "Hide the chart" : "Show the chart")" aria-expanded="@(_expanded ? "true" : "false")"
                 @onclick="() => _expanded = !_expanded">
             <span class="shrink-0"><span class="font-medium tabular-nums">@Total.ToString("N0")</span> <span class="text-muted">@(Total == 1 ? "event" : "events") @Period</span></span>
+            @if (LastActive is { } day)
+            {
+                <span class="shrink-0 text-muted max-sm:hidden">@day</span>
+            }
             <Sparkline Data="_histogram" Class="@($"flex-1 min-w-0 h-6 text-accent {(_expanded ? "invisible" : "")}")" />
             <Icon Name="@(_expanded ? "chevron-up" : "chevron-down")" Class="size-4 shrink-0 text-muted" />
         </button>
-        <div class="@(_expanded ? "max-sm:mt-3" : "max-sm:hidden")">
+        @if (_expanded || !IsSparse)
+        {
+        <div class="@(_expanded ? IsSparse ? "mt-3" : "max-sm:mt-3" : "max-sm:hidden")">
             <TimeSeriesChart Data="_histogram" Height="104" RangeDays="@(Range is null ? View.RangeDays : 0)" Granularity="View.Granularity"
                              Mode="View.Mode" ViewChanged="ViewChanged" ShowRange="ShowPresets" />
         </div>
+        }
     }
 </section>
 
@@ -45,6 +52,18 @@
     private bool _error;
     private bool _expanded;
     private (int IssueId, int RangeDays, TimeSeriesGranularity Granularity, DateRange? Range)? _loadedKey;
+
+    /// <summary>Whether so few buckets hold events that the numbers say more than their shape.</summary>
+    private bool IsSparse => ActiveBuckets.Count <= MaxSparseBuckets;
+
+    private const int MaxSparseBuckets = 2;
+
+    private List<TimeSeriesPoint> ActiveBuckets => _histogram?.Points.Where(p => p.Count > 0).ToList() ?? [];
+
+    /// <summary>When the events of a sparse chart happened, as its line has no axis.</summary>
+    private string? LastActive => _histogram is { } series && IsSparse && ActiveBuckets.Count > 0
+        ? (series.Interval.TotalDays <= 1 ? "" : ActiveBuckets.Count == 1 ? "week of " : "weeks of ") + string.Join(" and ", ActiveBuckets.Select(p => TimeSeriesAxis.TickLabel(p.Start, series.Interval)))
+        : null;
 
     private int Total => _histogram?.Points.Sum(p => p.Count) ?? 0;
 

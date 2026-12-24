@@ -1,6 +1,18 @@
 @using Sigil.Application.Models.Shared
 
 <div class="flex flex-wrap items-center gap-2">
+    @if (AsSelect)
+    {
+        <select class="select select-sm w-34" aria-label="Date range (UTC)" value="@activePreset" @onchange="OnPresetSelected">
+            <option value="@PresetKey.None">Any time</option>
+            @foreach (var preset in Presets)
+            {
+                <option value="@preset.Key">@preset.LongLabel</option>
+            }
+        </select>
+    }
+    else
+    {
     <div class="join" role="group" aria-label="Date range (UTC)">
         @foreach (var preset in Presets)
         {
@@ -9,6 +21,7 @@
                     @onclick="() => TogglePresetAsync(preset.Key)">@preset.Label</button>
         }
     </div>
+    }
     @if (activePreset == PresetKey.Custom)
     {
         <div class="join">
@@ -25,15 +38,18 @@
     [Parameter] public DateTimeOffset? Until { get; set; }
     [Parameter] public EventCallback<DateRange> RangeChanged { get; set; }
 
+    /// <summary>Offers the ranges in a list, for a row it shares with other filters.</summary>
+    [Parameter] public bool AsSelect { get; set; }
+
     private enum PresetKey { None, Last24Hours, Last7Days, Last30Days, Last90Days, Custom }
 
-    private static readonly (PresetKey Key, string Label, TimeSpan Length)[] Presets =
+    private static readonly (PresetKey Key, string Label, string LongLabel, TimeSpan Length)[] Presets =
     [
-        (PresetKey.Last24Hours, "24h", TimeSpan.FromHours(24)),
-        (PresetKey.Last7Days, "7d", TimeSpan.FromDays(7)),
-        (PresetKey.Last30Days, "30d", TimeSpan.FromDays(30)),
-        (PresetKey.Last90Days, "90d", TimeSpan.FromDays(90)),
-        (PresetKey.Custom, "Custom", TimeSpan.Zero),
+        (PresetKey.Last24Hours, "24h", "Last 24 hours", TimeSpan.FromHours(24)),
+        (PresetKey.Last7Days, "7d", "Last 7 days", TimeSpan.FromDays(7)),
+        (PresetKey.Last30Days, "30d", "Last 30 days", TimeSpan.FromDays(30)),
+        (PresetKey.Last90Days, "90d", "Last 90 days", TimeSpan.FromDays(90)),
+        (PresetKey.Custom, "Custom", "Custom range", TimeSpan.Zero),
     ];
 
     private static readonly TimeSpan PresetTolerance = TimeSpan.FromSeconds(1);
@@ -61,7 +77,7 @@
         if (range.Since is not { } since || range.Until is not { } upper) return PresetKey.Custom;
 
         var length = upper - since;
-        foreach (var (key, _, presetLength) in Presets)
+        foreach (var (key, _, _, presetLength) in Presets)
         {
             if (key != PresetKey.Custom && (length - presetLength).Duration() <= PresetTolerance)
                 return key;
@@ -69,6 +85,11 @@
 
         return PresetKey.Custom;
     }
+
+    private Task OnPresetSelected(ChangeEventArgs e) =>
+        !Enum.TryParse<PresetKey>(e.Value?.ToString(), out var key) ? Task.CompletedTask
+        : key == PresetKey.None ? ClearAsync()
+        : SelectPresetAsync(key);
 
     /// <summary>Selects a range, or clears it when it is already the selected one.</summary>
     private Task TogglePresetAsync(PresetKey key) => key == activePreset ? ClearAsync() : SelectPresetAsync(key);

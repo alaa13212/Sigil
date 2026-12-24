@@ -191,6 +191,7 @@ public static class ServiceCollectionExtensions
                 options.Password.RequiredLength = 8;
             })
             .AddEntityFrameworkStores<SigilDbContext>()
+            .AddClaimsPrincipalFactory<UserClaimsFactory>()
             .AddDefaultTokenProviders();
     }
 
