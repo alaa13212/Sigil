@@ -85,6 +85,7 @@ internal class ReingestionWorker(
         var eventRanker = sp.GetRequiredService<IEventRanker>();
         var mergeSetAggregator = sp.GetRequiredService<IMergeSetAggregator>();
         var issueCache = sp.GetRequiredService<IIssueCache>();
+        var issueFolder = sp.GetRequiredService<IssueFolder>();
 
         var job = await dbContext.ReingestionJobs.AsTracking().FirstOrDefaultAsync(j => j.Id == jobId, ct);
         if (job is null)
@@ -144,9 +145,11 @@ internal class ReingestionWorker(
                 .Where(i => i.ProjectId == job.ProjectId && i.SuggestedEventId != null)
                 .ToDictionaryAsync(i => i.SuggestedEventId!.Value, i => i.Id, ct);
 
-            var affectedIssueIds = new HashSet<int>();
+            // What the interrupted run had touched is not known any more
+            HashSet<int> affectedIssueIds = isResume ? [.. targetIssueIds ?? [.. fingerprintByIssueId.Keys]] : [];
             var affectedMergeSetIds = new HashSet<int>();
             long lastId = job.LastProcessedEventId;
+            var cancelled = false;
 
             while (true)
             {
@@ -160,7 +163,8 @@ internal class ReingestionWorker(
                 if (currentStatus == ReingestionJobStatus.Cancelled)
                 {
                     logger.LogInformation("Re-ingestion job {JobId} was cancelled", jobId);
-                    return;
+                    cancelled = true;
+                    break;
                 }
 
                 var batch = await LoadBatchAsync(dbContext, job.ProjectId, targetIssueIds, lastId, maxEventId, ct);
@@ -168,7 +172,10 @@ internal class ReingestionWorker(
 
                 lastId = batch[^1].Id;
 
-                await ProcessBatchAsync(
+                // A batch counts as done together with its changes, so an interrupted job continues where it stopped
+                await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
+
+                var emptied = await ProcessBatchAsync(
                     dbContext, compressionService, parser, eventFilterEngine,
                     issueIngestion, project, context, job, batch,
                     fingerprintByIssueId, issueIdByFingerprint, suggestedEventIds,
@@ -176,6 +183,11 @@ internal class ReingestionWorker(
 
                 job.LastProcessedEventId = lastId;
                 await dbContext.SaveChangesAsync(ct);
+
+                await FoldEmptiedIssuesAsync(dbContext, issueFolder, job, emptied, fingerprintByIssueId, issueIdByFingerprint, ct);
+
+                await transaction.CommitAsync(ct);
+                issueCache.InvalidateAll();
 
                 // Clear change tracker to prevent memory accumulation across batches.
                 // Re-attach the job entity since we update it every batch.
@@ -185,8 +197,10 @@ internal class ReingestionWorker(
 
             // Recalculate stats for all affected issues
             await RecalculateAffectedIssuesAsync(
-                dbContext, eventRanker, mergeSetAggregator, issueCache,
+                dbContext, eventRanker, mergeSetAggregator, issueCache, issueFolder,
                 affectedIssueIds, affectedMergeSetIds, ct);
+
+            if (cancelled) return;
 
             job.Status = ReingestionJobStatus.Completed;
             job.CompletedAt = dateTime.UtcNow;
@@ -199,10 +213,18 @@ internal class ReingestionWorker(
         catch (Exception ex)
         {
             logger.LogError(ex, "Re-ingestion job {JobId} failed", jobId);
-            job.Status = ReingestionJobStatus.Failed;
-            job.Error = ex.Message.Truncate(2000);
-            job.CompletedAt = dateTime.UtcNow;
-            await dbContext.SaveChangesAsync(CancellationToken.None);
+
+            // The failed batch was rolled back: neither its changes nor the issues it cached may be used
+            dbContext.ChangeTracker.Clear();
+            issueCache.InvalidateAll();
+
+            var error = ex.Message.Truncate(2000);
+            var failedAt = dateTime.UtcNow;
+            await dbContext.ReingestionJobs.Where(j => j.Id == jobId)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(j => j.Status, ReingestionJobStatus.Failed)
+                    .SetProperty(j => j.Error, error)
+                    .SetProperty(j => j.CompletedAt, failedAt), CancellationToken.None);
         }
     }
 
@@ -258,7 +280,8 @@ internal class ReingestionWorker(
         return await query.OrderBy(e => e.Id).Take(BatchSize).ToListAsync(ct);
     }
 
-    private async Task ProcessBatchAsync(
+    /// <returns>For every issue that lost events to others, the issue that received most of them.</returns>
+    private async Task<Dictionary<int, int>> ProcessBatchAsync(
         SigilDbContext dbContext,
         ICompressionService compressionService,
         IEventParser parser,
@@ -278,7 +301,6 @@ internal class ReingestionWorker(
         // Phase 1: Parse all events, determine actions
         var parsedBatch = new List<(CapturedEvent Evt, ParsedEvent Parsed)>();
         var toDelete = new List<CapturedEvent>();
-        var newFingerprints = new Dictionary<string, List<ParsedEvent>>(); // fingerprint → parsed events needing new issues
 
         foreach (var evt in batch)
         {
@@ -327,24 +349,19 @@ internal class ReingestionWorker(
                 continue;
             }
 
-            // Track fingerprints that don't exist yet (for bulk creation)
-            if (!string.IsNullOrEmpty(parsed.Fingerprint) && !issueIdByFingerprint.ContainsKey(parsed.Fingerprint))
-            {
-                if (!newFingerprints.ContainsKey(parsed.Fingerprint))
-                    newFingerprints[parsed.Fingerprint] = [];
-                newFingerprints[parsed.Fingerprint].Add(parsed);
-            }
-
             parsedBatch.Add((evt, parsed));
         }
 
-        // Phase 2: Bulk-create any new issues via the cached ingestion service
-        if (newFingerprints.Count > 0)
-        {
-            var groupings = newFingerprints
-                .Select(kv => kv.Value.GroupBy(_ => kv.Key).First())
-                .ToList();
+        // Phase 2: Give issues their new fingerprint, and create an issue for each one still missing
+        await KeepRegroupedIssuesAsync(dbContext, job, parsedBatch, fingerprintByIssueId, issueIdByFingerprint, ct);
 
+        var groupings = parsedBatch
+            .Select(p => p.Parsed)
+            .Where(p => !string.IsNullOrEmpty(p.Fingerprint) && !issueIdByFingerprint.ContainsKey(p.Fingerprint))
+            .GroupBy(p => p.Fingerprint!)
+            .ToList();
+        if (groupings.Count > 0)
+        {
             var createdIssues = await issueIngestion.BulkGetOrCreateIssuesAsync(project, groupings);
             foreach (var issue in createdIssues)
             {
@@ -358,6 +375,7 @@ internal class ReingestionWorker(
             DeleteEvent(dbContext, evt, suggestedEventIds);
 
         // Phase 4: Apply moves and updates
+        var moves = new List<(int From, int To)>();
         foreach (var (evt, parsed) in parsedBatch)
         {
             // Check fingerprint change
@@ -366,6 +384,7 @@ internal class ReingestionWorker(
             {
                 if (issueIdByFingerprint.TryGetValue(parsed.Fingerprint, out var targetId) && targetId != evt.IssueId)
                 {
+                    moves.Add((evt.IssueId, targetId));
                     evt.IssueId = targetId;
                     affectedIssueIds.Add(targetId);
                     job.MovedEvents++;
@@ -378,6 +397,93 @@ internal class ReingestionWorker(
 
             // Update stack frames if changed
             UpdateStackFramesIfChanged(dbContext, evt, parsed);
+        }
+
+        return moves
+            .GroupBy(m => m.From)
+            .ToDictionary(g => g.Key, g => g.CountBy(m => m.To).MaxBy(c => c.Value).Key);
+    }
+
+    /// <summary>
+    /// When all events of an issue get the same new fingerprint, the issue itself takes it over. It keeps its
+    /// address, status, owner and comments that way, where a new issue would start without them.
+    /// </summary>
+    private static async Task KeepRegroupedIssuesAsync(
+        SigilDbContext dbContext,
+        ReingestionJob job,
+        List<(CapturedEvent Evt, ParsedEvent Parsed)> batch,
+        Dictionary<int, string> fingerprintByIssueId,
+        Dictionary<string, int> issueIdByFingerprint,
+        CancellationToken ct)
+    {
+        var missing = batch
+            .Select(b => b.Parsed.Fingerprint)
+            .Where(f => !string.IsNullOrEmpty(f) && !issueIdByFingerprint.ContainsKey(f))
+            .Distinct().ToList();
+        if (missing.Count == 0) return;
+
+        // New events may have created some of these issues since the job started
+        var createdMeanwhile = await dbContext.Issues.AsNoTracking()
+            .Where(i => i.ProjectId == job.ProjectId && missing.Contains(i.Fingerprint))
+            .Select(i => new { i.Id, i.Fingerprint })
+            .ToListAsync(ct);
+        foreach (var issue in createdMeanwhile)
+        {
+            fingerprintByIssueId[issue.Id] = issue.Fingerprint;
+            issueIdByFingerprint[issue.Fingerprint] = issue.Id;
+        }
+
+        var issueIds = batch.Select(b => b.Evt.IssueId).Distinct().ToList();
+        var settled = (await dbContext.Events
+            .Where(e => issueIds.Contains(e.IssueId) && e.Id <= job.LastProcessedEventId)
+            .Select(e => e.IssueId).Distinct()
+            .ToListAsync(ct)).ToHashSet();
+
+        // Oldest first: of several duplicates, it is the one that stays
+        foreach (var group in batch.GroupBy(b => b.Evt.IssueId).OrderBy(g => g.Key))
+        {
+            if (settled.Contains(group.Key) || !fingerprintByIssueId.TryGetValue(group.Key, out var current)) continue;
+
+            var fingerprints = group.Select(b => b.Parsed.Fingerprint).Distinct().ToList();
+            if (fingerprints is not [{ Length: > 0 } fingerprint] || issueIdByFingerprint.ContainsKey(fingerprint)) continue;
+
+            var parsed = group.First().Parsed;
+            var title = parsed.NormalizedMessage?.Truncate(8192);
+            var culprit = parsed.Culprit?.Truncate(8192);
+            await dbContext.Issues.Where(i => i.Id == group.Key)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(i => i.Fingerprint, fingerprint)
+                    .SetProperty(i => i.Title, title)
+                    .SetProperty(i => i.Culprit, culprit), ct);
+
+            issueIdByFingerprint.Remove(current);
+            issueIdByFingerprint[fingerprint] = group.Key;
+            fingerprintByIssueId[group.Key] = fingerprint;
+        }
+    }
+
+    /// <summary>Combines issues that have no events left with the issue that received them.</summary>
+    private static async Task FoldEmptiedIssuesAsync(
+        SigilDbContext dbContext,
+        IssueFolder issueFolder,
+        ReingestionJob job,
+        Dictionary<int, int> targetBySource,
+        Dictionary<int, string> fingerprintByIssueId,
+        Dictionary<string, int> issueIdByFingerprint,
+        CancellationToken ct)
+    {
+        var sources = targetBySource.Keys.ToList();
+        var inUse = (await dbContext.Events
+            .Where(e => sources.Contains(e.IssueId))
+            .Select(e => e.IssueId).Distinct()
+            .ToListAsync(ct)).ToHashSet();
+
+        foreach (var (source, target) in targetBySource.Where(m => !inUse.Contains(m.Key)))
+        {
+            await issueFolder.FoldAsync(source, target, job.CreatedById, ct);
+
+            if (fingerprintByIssueId.Remove(source, out var fingerprint) && issueIdByFingerprint.GetValueOrDefault(fingerprint) == source)
+                issueIdByFingerprint.Remove(fingerprint);
         }
     }
 
@@ -455,6 +561,7 @@ internal class ReingestionWorker(
         IEventRanker eventRanker,
         IMergeSetAggregator mergeSetAggregator,
         IIssueCache issueCache,
+        IssueFolder issueFolder,
         HashSet<int> affectedIssueIds,
         HashSet<int> affectedMergeSetIds,
         CancellationToken ct)
@@ -582,6 +689,7 @@ internal class ReingestionWorker(
         }
 
         // Delete empty issues
+        var leavingGroups = new List<(int IssueId, int MergeSetId)>();
         foreach (var issueId in issuesToDelete)
         {
             if (!issues.TryGetValue(issueId, out var issue)) continue;
@@ -589,12 +697,16 @@ internal class ReingestionWorker(
             if (issue.MergeSetId.HasValue)
             {
                 affectedMergeSetIds.Add(issue.MergeSetId.Value);
-                issue.MergeSetId = null;
+                leavingGroups.Add((issueId, issue.MergeSetId.Value));
             }
 
             issue.SuggestedEventId = null;
         }
         await dbContext.SaveChangesAsync(ct);
+
+        foreach (var (issueId, mergeSetId) in leavingGroups)
+            await issueFolder.LeaveMergeSetAsync(issueId, mergeSetId, null, ct);
+        dbContext.ChangeTracker.Entries<Issue>().ToList().ForEach(e => e.State = EntityState.Detached);
 
         // Bulk delete related data for empty issues
         if (issuesToDelete.Count > 0)

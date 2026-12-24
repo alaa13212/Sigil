@@ -122,6 +122,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IStackTraceFilterSource>(UseExisting<StackTraceFilterService>);
         services.AddScoped<ISharedLinkService, SharedLinkService>();
         services.AddScoped<IReingestionService, ReingestionService>();
+        services.AddScoped<IssueFolder>();
         services.AddSingleton<IRateLimiter, SlidingWindowRateLimiter>();
         services.AddSingleton<ISigilMetrics, SigilMetrics>();
         services.AddScoped<IMetricsQueryService, MetricsQueryService>();

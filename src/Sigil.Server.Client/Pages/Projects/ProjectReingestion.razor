@@ -17,7 +17,8 @@
 </SectionHeader>
 <p class="text-muted max-w-[70ch] mb-8">
     Runs every stored event through the current filters, normalization rules and auto tags again.
-    Events that now match an inbound filter are deleted, and events whose fingerprint changed move to another issue.
+    Events that now match an inbound filter are deleted. Issues that turn out to be the same error are combined into one,
+    which keeps their comments, bookmarks and links.
 </p>
 
 @if (_jobs is not null && _jobs.Count > 0)
@@ -153,7 +154,7 @@ else
     {
         _loading = true;
         await Actions.ConfirmAndRunAsync(
-            new ConfirmRequest("Re-ingest all issues?", "Every event of this project is processed again. Some may be deleted or moved to another issue. This cannot be undone.", "Re-ingest all issues"),
+            new ConfirmRequest("Re-ingest all issues?", "Every event of this project is processed again. Some may be deleted or moved to another issue, and issues with the same error are combined. This cannot be undone.", "Re-ingest all issues"),
             async () => await ReingestionService.StartProjectReingestionAsync(ProjectId), "The job was not started. Another one may already be running.", "Re-ingestion started.");
         await LoadJobsAsync();
         StartPollingIfNeeded();

@@ -13,9 +13,11 @@
 <PageTitle>Message normalization — Sigil</PageTitle>
 
 <div class="space-y-6">
-    <SectionHeader Title="Normalization" Description="Replace the parts of a message that change between events, so they group into one issue. Your rules run after the built-in ones for UUIDs, numbers and emails, from the highest priority to the lowest.">
+    <SectionHeader Title="Normalization" Description="Replace the parts of a message that change between events, so they group into one issue. Rules run from the highest priority to the lowest.">
         <button type="button" class="btn btn-primary btn-sm" @onclick="() => { _editingRule = null; _modalOpen = true; }"><Icon Name="plus" />Add rule</button>
     </SectionHeader>
+
+    <DefaultRulesPanel ProjectId="ProjectId" />
 
     <!-- Preview -->
     <div class="card bg-base-100">
@@ -43,7 +45,7 @@
     }
     else if (rules.Count == 0)
     {
-        <div class="panel"><EmptyState Icon="wand-sparkles" Title="No custom rules" Description="Add a rule to normalize project-specific patterns like order IDs, user tokens, or internal codes." /></div>
+        <div class="panel"><EmptyState Icon="wand-sparkles" Title="No rules" Description="Messages that differ in a number, an ID or a date become separate issues. Add a rule for each part that changes." /></div>
     }
     else
     {
