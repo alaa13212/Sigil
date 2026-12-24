@@ -1,91 +1,59 @@
-# Sigil v0.10.0
+# Sigil v0.11.0
 
-A redesigned interface for triage, consistent project access, and grouping rules that
-reach existing projects.
+Stack traces that show where to look, less repetition on the issue page, and stricter
+rules for team owners.
 
-**Upgrading is recommended for every installation with more than one user.** See
-[Security](#security) and [Upgrading](#upgrading).
+**Upgrading is recommended for every installation with teams.** See [Security](#security).
 
-**1564 → 2003 tests · no new runtime service.**
-
----
-
-## Finding what needs attention
-
-- The overview lists the most active, new, regressed and assigned issues across your
-  projects, with an activity chart and a trend per project.
-- The issue list has status counts, sortable headers, an owner filter, affected users and
-  a trend per issue. It announces new activity without moving the rows.
-- Search suggests tags, values and `is:` filters, and finds parts of dotted names.
-- Each project charts its own event activity.
-
-## Working through issues
-
-- Resolve, ignore, bookmark, assign or prioritize several issues at once.
-- Keyboard shortcuts: `j` and `k` move through the list, `r` resolves, `?` lists them all.
-- Status changes can be undone. Destructive actions ask first, and every change reports
-  whether it worked.
-
-## Understanding an event
-
-- An event starts with a summary that fits the project: the request for a server, the
-  device and screen for an app.
-- "All events" shows what differs between the events of an issue. The tag panel separates
-  tags that differ from tags that are always the same.
-- Frames of logging libraries are collapsed and no longer named as the cause.
-- Long messages are shortened, with the full text one click away.
-
-## Everywhere
-
-- A light theme, layouts that work on phones, and accessibility fixes on all pages.
-- New projects show setup steps with their DSN and can send a test event.
-- Fonts, icons and the highlighter ship with Sigil instead of coming from a CDN.
-- Users see only the actions their role allows.
+**2003 → 2086 tests · no migration · no new dependencies.**
 
 ---
 
-## Grouping rules reach existing projects
+## Stack traces
 
-Projects keep their own copy of the default normalization rules, so corrections never
-reached projects that already existed, and one error could split into several issues
-(#64).
+- When the SDK marks no frame as your own code, the frames that probably are stand out in
+  bold. If there are none, the first frame outside of logging and the runtime does. This
+  covers .NET, Unity, Java, Android, Python, Node.js, PHP and Go.
+- Frames of logging libraries and of the runtime, such as thread pools and async
+  machinery, are folded, and so is the end of a long trace.
+- Each frame shows its type and method on one line. Turn off **Short names** for the full
+  signature.
 
-**Settings → Normalization** now lists default rules that are missing or outdated and
-applies them. Choose **Update rules and regroup issues** to combine existing duplicates as
-well. Comments, owners, bookmarks and links are kept. Rules you edited are left alone.
+## Issue page
 
----
+- Facts are no longer repeated: the tag panel leaves out what the event already says.
+- An issue with activity in only one or two periods gets a one-line chart, which expands.
 
-## Behaviour changes
+## Issue lists
 
-- The dashboard lists only the projects you have access to. A project without a team is
-  visible to administrators only, and only administrators can create projects.
-- Team members can comment on issues and re-ingest events.
-- Items that belong to a project you cannot access answer with 404.
-- Releases and event users belong to one project. Projects that use the same release name
-  no longer share a release.
+- Exception types are shown without their namespace, so more of the message fits. The full
+  name is on the issue page and in the tooltip.
+- Issues made from a plain message show their transaction, logger, release and environment.
+- The time range moved into the filter row, and the owner column appears only when a listed
+  issue has an owner.
+
+## Also improved
+
+- Every page names the signed-in user the same way. If the menu still shows your email,
+  sign in again.
+- Dates on shared issue pages are in UTC.
+- Disabled buttons are readable, and long choices no longer run under the arrow of a list.
 
 ---
 
 ## Security
 
-Access to issues, events, releases and other project data is now decided by the project
-that owns them, on every endpoint. API keys are shown only to users who may manage the
-project.
+Only owners of a team and administrators can now make somebody an owner, change the role
+of an owner, or remove one. Admins of a team still manage all other members.
 
-If your installation has users who should not have access to every project, upgrade soon
-and rotate the API keys of your projects afterwards.
+After upgrading, check that the owners of your teams are the people you expect.
 
 ---
 
 ## Upgrading
 
-The Docker image is published as `ghcr.io/alaa13212/sigil:0.10.0` and `:latest`.
+The Docker image is published as `ghcr.io/alaa13212/sigil:0.11.0` and `:latest`.
 
-One migration is included, `ScopeReleasesAndEventUsersToProject`. Back up the database
-first. Apply the migration right after upgrading: sign in as an administrator and Sigil
-offers it. Events that arrive before that are stored and processed once it is applied.
-Pages that show events or releases can fail until then.
-
-Afterwards, open **Settings → Normalization** in each project to bring its grouping rules
-up to date.
+There is no new migration when you come from v0.10.0. When you come from an older version,
+follow the [upgrade steps of v0.10.0](https://github.com/alaa13212/Sigil/releases/tag/v0.10.0)
+as well.
