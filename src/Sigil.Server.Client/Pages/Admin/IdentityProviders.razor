@@ -3,7 +3,9 @@
 @layout AdminSettingsLayout
 @using Sigil.Application.Models.IdentityProvider
 @using Sigil.Domain.Enums
+@using Sigil.Server.Client.Services
 @inject IIdentityProviderService IdentityProviderService
+@inject ActionRunner Actions
 
 <PageTitle>Single Sign-On — Sigil</PageTitle>
 
@@ -458,7 +460,10 @@
 
     private async Task DeleteConnection(IdentityProviderConnectionResponse connection)
     {
-        var deleted = await IdentityProviderService.DeleteConnectionAsync(connection.Id);
+        var deleted = await Actions.ConfirmAndRunAsync(
+            new ConfirmRequest($"Delete {connection.Name}?", "People who sign in through this connection will no longer be able to.", "Delete connection"),
+            () => IdentityProviderService.DeleteConnectionAsync(connection.Id),
+            "The connection was not deleted.", "Connection deleted.");
         if (deleted)
         {
             connections.Remove(connection);
