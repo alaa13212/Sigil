@@ -12,7 +12,7 @@
 <PageTitle>Re-ingestion — Sigil</PageTitle>
 
 <div class="max-w-3xl space-y-8">
-    <SectionHeader Title="Re-ingestion" Description="Runs every stored event through the current filters, normalization rules and auto tags again. Events that now match an inbound filter are deleted, and events whose fingerprint changed move to another issue.">
+    <SectionHeader Title="Re-ingestion" Description="Runs every stored event through the current filters, normalization rules and auto tags again. Events that now match an inbound filter are deleted. Issues that turn out to be the same error are combined into one, which keeps their comments, bookmarks and links.">
         <ManageOnly>
             <button type="button" class="btn btn-primary btn-sm" @onclick="StartReingestion" disabled="@(_hasActiveJob || _starting || _jobs is null)">
                 <Icon Name="refresh-cw" />@(_hasActiveJob ? "Job running…" : "Re-ingest all issues")
@@ -139,7 +139,7 @@
     {
         _starting = true;
         await Actions.ConfirmAndRunAsync(
-            new ConfirmRequest("Re-ingest all issues?", "Every event of this project is processed again. Some may be deleted or moved to another issue. This cannot be undone.", "Re-ingest all issues"),
+            new ConfirmRequest("Re-ingest all issues?", "Every event of this project is processed again. Some may be deleted or moved to another issue, and issues with the same error are combined. This cannot be undone.", "Re-ingest all issues"),
             async () => await ReingestionService.StartProjectReingestionAsync(ProjectId), "The job was not started. Another one may already be running.", "Re-ingestion started.");
         await LoadJobsAsync();
         StartPollingIfNeeded();

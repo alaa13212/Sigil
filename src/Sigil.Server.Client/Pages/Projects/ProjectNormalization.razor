@@ -17,6 +17,8 @@
         <ManageOnly><button type="button" class="btn btn-primary btn-sm" @onclick="() => { _editingRule = null; _modalOpen = true; }"><Icon Name="plus" />Add rule</button></ManageOnly>
     </SectionHeader>
 
+    <ManageOnly><DefaultRulesPanel ProjectId="ProjectId" /></ManageOnly>
+
     <section class="panel p-4">
         <form class="fieldset" @onsubmit="RunPreview" @onsubmit:preventDefault>
             <label class="fieldset-legend" for="normalize-input">Try a message</label>

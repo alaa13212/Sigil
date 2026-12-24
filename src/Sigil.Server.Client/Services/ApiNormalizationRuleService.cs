@@ -30,4 +30,13 @@ public class ApiNormalizationRuleService(HttpClient http) : INormalizationRuleSe
         return response.IsSuccessStatusCode;
     }
 
+    public async Task<List<DefaultRuleUpdate>> GetDefaultRuleUpdatesAsync(int projectId) =>
+        await http.GetFromJsonAsync<List<DefaultRuleUpdate>>($"api/projects/{projectId}/normalization-rules/default-updates") ?? [];
+
+    public async Task<List<TextNormalizationRule>> ApplyDefaultRuleUpdatesAsync(int projectId, ApplyDefaultRulesRequest request)
+    {
+        var response = await http.PostAsJsonAsync($"api/projects/{projectId}/normalization-rules/default-updates", request);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<List<TextNormalizationRule>>() ?? [];
+    }
 }
