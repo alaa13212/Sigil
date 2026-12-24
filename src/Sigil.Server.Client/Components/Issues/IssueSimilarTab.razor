@@ -1,3 +1,4 @@
+@using Sigil.Application.Services
 @using Sigil.Application.Models.Issues
 @using Sigil.Application.Models.MergeSets
 @using Sigil.Server.Client.Services
@@ -97,7 +98,7 @@ else
                             <a href="/projects/@ProjectId/issues/@similar.Id" class="block truncate hover:underline underline-offset-4">
                                 @if (!string.IsNullOrEmpty(similar.ExceptionType))
                                 {
-                                    <span class="font-semibold mr-1">@similar.ExceptionType</span>
+                                    <span class="font-semibold mr-1" title="@similar.ExceptionType">@ExceptionTypeName.Short(similar.ExceptionType)</span>
                                 }
                                 @(string.IsNullOrEmpty(similar.Title) ? "No message" : similar.Title)
                             </a>

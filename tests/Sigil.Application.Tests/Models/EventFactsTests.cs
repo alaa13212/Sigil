@@ -38,6 +38,10 @@ public class EventFactsTests
     }
 
     [Fact]
+    public void Of_AnUnknownPlatform_IsNoFact() =>
+        EventFacts.Of(Event() with { Platform = Platform.Other }).Should().NotContain(f => f.Label == "Runtime");
+
+    [Fact]
     public void Of_WithoutARuntime_NamesThePlatform_WhichNoTagRepeats()
     {
         var runtime = EventFacts.Of(Event()).Single(f => f.Label == "Runtime");

@@ -1,4 +1,5 @@
 using Sigil.Application.Services;
+using Sigil.Domain.Enums;
 
 namespace Sigil.Application.Models.Events;
 
@@ -23,7 +24,7 @@ public static class EventFacts
 
         if ((Product("runtime") ?? Tag("runtime")) is { } runtime)
             Add("Runtime", runtime, null, "runtime", "runtime.name");
-        else
+        else if (e.Platform != Platform.Other)
             Add("Runtime", PlatformInfoProvider.DisplayName(e.Platform), null);
 
         return facts;
