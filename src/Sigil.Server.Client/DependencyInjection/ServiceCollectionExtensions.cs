@@ -44,5 +44,6 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IIssueTrackerService, ApiIssueTrackerService>();
         services.AddScoped<IApiTokenService, ApiTokenClient>();
         services.AddScoped<ShortcutTargetRegistry>();
+        services.AddScoped<IIdentityProviderService, ApiIdentityProviderService>();
     }
 }

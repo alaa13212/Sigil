@@ -11,6 +11,7 @@ using Sigil.Application.Interfaces;
 using Sigil.Application.Models.Auth;
 using Sigil.Infrastructure.DependencyInjection;
 using Sigil.Server.Auth;
+using Sigil.Server.Auth.IdentityProviders;
 using Sigil.Server.Authorization;
 using Sigil.Server.Components;
 using Sigil.Server.Middleware;
@@ -49,7 +50,7 @@ int sessionDays = builder.Configuration.GetValue("Auth:SessionDays", 30);
 builder.Services.ConfigureApplicationCookie(options =>
 {
     options.Cookie.HttpOnly = true;
-    options.Cookie.SameSite = SameSiteMode.Strict;
+    options.Cookie.SameSite = SameSiteMode.Lax;
     options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
     options.ExpireTimeSpan = TimeSpan.FromDays(sessionDays);
     options.SlidingExpiration = true;
@@ -132,7 +133,8 @@ builder.Services.AddAuthentication(options =>
 {
     options.ForwardDefaultSelector = ApiTokenAuthenticationPolicy.SelectScheme;
 })
-.AddScheme<ApiTokenAuthenticationOptions, ApiTokenAuthenticationHandler>(ApiTokenAuthenticationHandler.SchemeName, _ => { });
+.AddScheme<ApiTokenAuthenticationOptions, ApiTokenAuthenticationHandler>(ApiTokenAuthenticationHandler.SchemeName, _ => { })
+.AddExternalIdentityProviders();
 
 builder.Services.AddHealthChecks();
 

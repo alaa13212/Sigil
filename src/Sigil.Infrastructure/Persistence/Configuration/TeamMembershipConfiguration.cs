@@ -9,5 +9,10 @@ internal class TeamMembershipConfiguration : IEntityTypeConfiguration<TeamMember
     public void Configure(EntityTypeBuilder<TeamMembership> builder)
     {
         builder.HasKey(e => new { e.UserId, e.TeamId });
+
+        builder.HasOne<IdentityProviderConnection>()
+            .WithMany()
+            .HasForeignKey(e => e.IdentityProviderConnectionId)
+            .OnDelete(DeleteBehavior.Cascade);
     }
 }

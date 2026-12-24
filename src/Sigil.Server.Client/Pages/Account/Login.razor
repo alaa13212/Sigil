@@ -1,8 +1,10 @@
 @page "/login"
 @using Sigil.Application.Models.Auth
+@using Sigil.Application.Models.IdentityProvider
 @layout SetupLayout
 @attribute [AllowAnonymous]
 @inject IAuthService AuthService
+@inject IIdentityProviderService IdentityProviderService
 @inject NavigationManager Navigation
 
 <PageTitle>Sign In — Sigil</PageTitle>
@@ -35,18 +37,52 @@
             </EditForm>
             <div class="divider">OR</div>
             <PasskeyLoginButton ReturnUrl="@ReturnUrl" />
+
+            @if (identityProviders.Count > 0)
+            {
+                <div class="divider">OR</div>
+                <div class="space-y-2">
+                    @foreach (var connection in identityProviders)
+                    {
+                        <button type="button" class="btn btn-outline w-full"
+                                @onclick="() => SignInWith(connection)">
+                            Sign in with @((connection.DisplayName ?? connection.Name))
+                        </button>
+                    }
+                </div>
+            }
         </div>
     </div>
 </div>
 
 @code {
     [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
+    [SupplyParameterFromQuery] public string? Error { get; set; }
     [SupplyParameterFromForm] private LoginRequest? Model { get; set; }
     private string? errorMessage;
+    private List<IdentityProviderLoginOptionResponse> identityProviders = [];
 
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
         Model ??= new LoginRequest();
+
+        if (!string.IsNullOrEmpty(Error))
+            errorMessage = "Single sign-on failed. Try again or contact your administrator.";
+
+        try
+        {
+            identityProviders = await IdentityProviderService.GetEnabledConnectionsAsync();
+        }
+        catch
+        {
+            identityProviders = [];
+        }
+    }
+
+    private void SignInWith(IdentityProviderLoginOptionResponse connection)
+    {
+        string target = !string.IsNullOrEmpty(ReturnUrl) && ReturnUrl.StartsWith('/') ? ReturnUrl : "/";
+        Navigation.NavigateTo($"{IdentityProviderDefaults.LoginPath}/{connection.Id}?returnUrl={Uri.EscapeDataString(target)}", forceLoad: true);
     }
 
     private async Task LoginUser()
