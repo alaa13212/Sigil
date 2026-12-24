@@ -169,6 +169,102 @@ public class IssueSearchGrammarTests(TestDatabaseFixture fixture)
     }
 
     [Fact]
+    public async Task GetSummaries_MineToken_OnlyReturnsIssuesOfTheViewer()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var viewer = await TestHelper.CreateUserAsync(ctx);
+        var colleague = await TestHelper.CreateUserAsync(ctx);
+        var mine = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        var theirs = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        await TestHelper.CreateIssueAsync(ctx, project.Id);
+        mine.AssignedToId = viewer.Id;
+        theirs.AssignedToId = colleague.Id;
+        await ctx.SaveChangesAsync();
+
+        var service = Create(ctx);
+        var result = await service.GetIssueSummariesAsync(project.Id, new IssueQueryParams { Search = "is:mine", ViewerUserId = viewer.Id });
+        var anonymous = await service.GetIssueSummariesAsync(project.Id, new IssueQueryParams { Search = "is:mine" });
+
+        result.Items.Select(i => i.Id).Should().BeEquivalentTo([mine.Id]);
+        anonymous.Items.Should().BeEmpty();
+    }
+
+    // ── Status counts ────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task GetStatusCounts_IgnoresTheStatusFilterButAppliesTheOthers()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var user = await TestHelper.CreateUserAsync(ctx);
+        IssueStatus[] statuses = [IssueStatus.Open, IssueStatus.Open, IssueStatus.Resolved];
+        foreach (var status in statuses)
+        {
+            var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
+            issue.Status = status;
+        }
+        var assigned = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        assigned.Status = IssueStatus.Ignored;
+        assigned.AssignedToId = user.Id;
+        await ctx.SaveChangesAsync();
+
+        var counts = await Create(ctx).GetStatusCountsAsync(project.Id,
+            new IssueQueryParams { Status = IssueStatus.Open, Search = "is:unassigned" });
+
+        counts.For(IssueStatus.Open).Should().Be(2);
+        counts.For(IssueStatus.Resolved).Should().Be(1);
+        counts.For(IssueStatus.Ignored).Should().Be(0);
+        counts.For(null).Should().Be(3);
+    }
+
+    // ── Affected users ───────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task GetAffectedUserCounts_CountsEachUserOnceAndCoversTheWholeMergeSet()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var first = await TestHelper.CreateEventUserAsync(ctx);
+        var second = await TestHelper.CreateEventUserAsync(ctx);
+        var primary = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        var member = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        var withoutUsers = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        await TestHelper.CreateEventAsync(ctx, project.Id, primary.Id, userId: first.UniqueIdentifier);
+        await TestHelper.CreateEventAsync(ctx, project.Id, primary.Id, userId: first.UniqueIdentifier);
+        await TestHelper.CreateEventAsync(ctx, project.Id, member.Id, userId: first.UniqueIdentifier);
+        await TestHelper.CreateEventAsync(ctx, project.Id, member.Id, userId: second.UniqueIdentifier);
+        await TestHelper.CreateEventAsync(ctx, project.Id, withoutUsers.Id);
+
+        var service = Create(ctx);
+        List<int> ids = [primary.Id, member.Id, withoutUsers.Id];
+        var separate = await service.GetAffectedUserCountsAsync(project.Id, ids);
+
+        var set = new MergeSet { ProjectId = project.Id, PrimaryIssueId = primary.Id, CreatedAt = DateTime.UtcNow };
+        ctx.MergeSets.Add(set);
+        await ctx.SaveChangesAsync();
+        await ctx.Issues.Where(i => i.Id == primary.Id || i.Id == member.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(i => i.MergeSetId, set.Id));
+        var merged = await service.GetAffectedUserCountsAsync(project.Id, ids);
+
+        separate.Should().BeEquivalentTo(new Dictionary<int, int> { [primary.Id] = 1, [member.Id] = 2 });
+        merged[primary.Id].Should().Be(2);
+    }
+
+    [Fact]
+    public async Task GetAffectedUserCounts_LeavesOutIssuesOfAnotherProject()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var other = await TestHelper.CreateProjectAsync(ctx);
+        var user = await TestHelper.CreateEventUserAsync(ctx);
+        var foreign = await TestHelper.CreateIssueAsync(ctx, other.Id);
+        await TestHelper.CreateEventAsync(ctx, other.Id, foreign.Id, userId: user.UniqueIdentifier);
+
+        (await Create(ctx).GetAffectedUserCountsAsync(project.Id, [foreign.Id])).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task GetSummaries_AssignmentToken_AppliesTogetherWithAReleaseToken()
     {
         await using var ctx = Ctx();

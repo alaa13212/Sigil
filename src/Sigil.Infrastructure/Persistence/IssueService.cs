@@ -116,74 +116,16 @@ internal class IssueService(
 
     public async Task<(List<Issue> Items, int TotalCount)> GetIssuesAsync(int projectId, IssueQueryParams query)
     {
-        ValidateDateRange(query);
-
-        IQueryable<Issue> q = dbContext.Issues
-            .Where(i => i.ProjectId == projectId)
-            .Where(i => i.MergeSetId == null || i.MergeSet!.PrimaryIssueId == i.Id);
-
-        if (query.Status.HasValue)
-            q = q.Where(i => i.Status == query.Status.Value);
-
-        if (query.Priority.HasValue)
-            q = q.Where(i => i.Priority == query.Priority.Value);
-
-        if (query.Level.HasValue)
-            q = q.Where(i => i.Level == query.Level.Value);
-
-        if (query.AssignedToId.HasValue)
-            q = q.Where(i => i.AssignedToId == query.AssignedToId.Value);
-
-        if (query.BookmarkedByUserId.HasValue)
-            q = q.Where(i => dbContext.UserIssueStates.Any(s => s.IssueId == i.Id && s.UserId == query.BookmarkedByUserId.Value && s.IsBookmarked));
-
-        if (query.Since.HasValue)
-            q = q.Where(i => i.LastSeen >= query.Since.Value.UtcDateTime);
-
-        if (query.Until.HasValue)
-            q = q.Where(i => i.LastSeen <= query.Until.Value.UtcDateTime);
-
         var criteria = IssueSearchParser.ParseCriteria(query.Search);
-        bool hasFullTextSearch = !string.IsNullOrEmpty(criteria.FreeText);
-        string? prefixQuery = null;
-        if (hasFullTextSearch)
-        {
-            prefixQuery = SearchService.BuildPrefixQuery(criteria.FreeText!);
-            q = q.Where(i => EF.Property<NpgsqlTsVector>(i, "SearchVector").Matches(EF.Functions.ToTsQuery("simple", prefixQuery)));
-        }
-        foreach (var (tagKey, tagValue) in criteria.TagFilters)
-        {
-            q = q.Where(i => i.Tags.Any(t => EF.Functions.ILike(t.TagValue!.TagKey!.Key, tagKey) && EF.Functions.ILike(t.TagValue.Value, tagValue)));
-        }
-        foreach (var release in criteria.Releases)
-        {
-            q = q.Where(i => i.Events.Any(e => e.Release != null && EF.Functions.ILike(e.Release!.RawName, release)));
-        }
-        q = criteria.Assignment switch
-        {
-            IssueAssignmentFilter.Assigned => q.Where(i => i.AssignedToId != null),
-            IssueAssignmentFilter.Unassigned => q.Where(i => i.AssignedToId == null),
-            _ => q,
-        };
-        if (criteria.Bookmarked)
-        {
-            q = query.BookmarkedByUserId is { } bookmarkUserId
-                ? q.Where(i => dbContext.UserIssueStates.Any(s => s.IssueId == i.Id && s.UserId == bookmarkUserId && s.IsBookmarked))
-                : q.Where(_ => false);
-        }
-        if (criteria.Unviewed)
-        {
-            q = query.ViewerUserId is { } viewerUserId
-                ? q.Where(i => !dbContext.UserIssueStates.Any(s => s.IssueId == i.Id && s.UserId == viewerUserId && s.LastViewedAt >= i.LastChangedAt))
-                : q.Where(_ => false);
-        }
+        string? prefixQuery = string.IsNullOrEmpty(criteria.FreeText) ? null : SearchService.BuildPrefixQuery(criteria.FreeText);
+        var q = FilterIssues(projectId, query, criteria, prefixQuery);
 
         int totalCount = await q.CountAsync();
 
-        if (hasFullTextSearch)
+        if (prefixQuery is not null)
         {
             // ReSharper disable EntityFramework.ClientSideDbFunctionCall
-            q = q.OrderByDescending(i => EF.Property<NpgsqlTsVector>(i, "SearchVector").Rank(EF.Functions.ToTsQuery("simple", prefixQuery!)));
+            q = q.OrderByDescending(i => EF.Property<NpgsqlTsVector>(i, "SearchVector").Rank(EF.Functions.ToTsQuery("simple", prefixQuery)));
             // ReSharper enable EntityFramework.ClientSideDbFunctionCall
         }
         else
@@ -216,6 +158,105 @@ internal class IssueService(
             .ToListAsync();
 
         return (items, totalCount);
+    }
+
+    public async Task<IssueStatusCounts> GetStatusCountsAsync(int projectId, IssueQueryParams query)
+    {
+        var criteria = IssueSearchParser.ParseCriteria(query.Search);
+        string? prefixQuery = string.IsNullOrEmpty(criteria.FreeText) ? null : SearchService.BuildPrefixQuery(criteria.FreeText);
+
+        var counts = await FilterIssues(projectId, query with { Status = null }, criteria, prefixQuery)
+            .GroupBy(i => i.Status)
+            .Select(g => new { Status = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.Status, x => x.Count);
+
+        return new IssueStatusCounts(counts);
+    }
+
+    public async Task<Dictionary<int, int>> GetAffectedUserCountsAsync(int projectId, List<int> issueIds)
+    {
+        if (issueIds.Count == 0) return [];
+
+        // Pairs of a listed issue and an issue whose events count for it: itself, or every member of the set it leads
+        var sources =
+            from listed in dbContext.Issues
+            where listed.ProjectId == projectId && issueIds.Contains(listed.Id)
+            from source in dbContext.Issues
+            where source.Id == listed.Id ||
+                  (listed.MergeSetId != null && listed.MergeSet!.PrimaryIssueId == listed.Id && source.MergeSetId == listed.MergeSetId)
+            select new { ListedId = listed.Id, SourceId = source.Id };
+
+        return await sources
+            .Join(dbContext.Events.Where(e => e.UserId != null), s => s.SourceId, e => e.IssueId, (s, e) => new { s.ListedId, e.UserId })
+            .GroupBy(x => x.ListedId)
+            .Select(g => new { IssueId = g.Key, Count = g.Select(x => x.UserId).Distinct().Count() })
+            .ToDictionaryAsync(x => x.IssueId, x => x.Count);
+    }
+
+    private IQueryable<Issue> FilterIssues(int projectId, IssueQueryParams query, IssueSearchCriteria criteria, string? prefixQuery)
+    {
+        ValidateDateRange(query);
+
+        IQueryable<Issue> q = dbContext.Issues
+            .Where(i => i.ProjectId == projectId)
+            .Where(i => i.MergeSetId == null || i.MergeSet!.PrimaryIssueId == i.Id);
+
+        if (query.Status.HasValue)
+            q = q.Where(i => i.Status == query.Status.Value);
+
+        if (query.Priority.HasValue)
+            q = q.Where(i => i.Priority == query.Priority.Value);
+
+        if (query.Level.HasValue)
+            q = q.Where(i => i.Level == query.Level.Value);
+
+        if (query.AssignedToId.HasValue)
+            q = q.Where(i => i.AssignedToId == query.AssignedToId.Value);
+
+        if (query.BookmarkedByUserId.HasValue)
+            q = q.Where(i => dbContext.UserIssueStates.Any(s => s.IssueId == i.Id && s.UserId == query.BookmarkedByUserId.Value && s.IsBookmarked));
+
+        if (query.Since.HasValue)
+            q = q.Where(i => i.LastSeen >= query.Since.Value.UtcDateTime);
+
+        if (query.Until.HasValue)
+            q = q.Where(i => i.LastSeen <= query.Until.Value.UtcDateTime);
+
+        if (prefixQuery is not null)
+        {
+            q = q.Where(i => EF.Property<NpgsqlTsVector>(i, "SearchVector").Matches(EF.Functions.ToTsQuery("simple", prefixQuery)));
+        }
+        foreach (var (tagKey, tagValue) in criteria.TagFilters)
+        {
+            q = q.Where(i => i.Tags.Any(t => EF.Functions.ILike(t.TagValue!.TagKey!.Key, tagKey) && EF.Functions.ILike(t.TagValue.Value, tagValue)));
+        }
+        foreach (var release in criteria.Releases)
+        {
+            q = q.Where(i => i.Events.Any(e => e.Release != null && EF.Functions.ILike(e.Release!.RawName, release)));
+        }
+        q = criteria.Assignment switch
+        {
+            IssueAssignmentFilter.Assigned => q.Where(i => i.AssignedToId != null),
+            IssueAssignmentFilter.Unassigned => q.Where(i => i.AssignedToId == null),
+            IssueAssignmentFilter.Mine => query.ViewerUserId is { } mineUserId
+                ? q.Where(i => i.AssignedToId == mineUserId)
+                : q.Where(_ => false),
+            _ => q,
+        };
+        if (criteria.Bookmarked)
+        {
+            q = query.BookmarkedByUserId is { } bookmarkUserId
+                ? q.Where(i => dbContext.UserIssueStates.Any(s => s.IssueId == i.Id && s.UserId == bookmarkUserId && s.IsBookmarked))
+                : q.Where(_ => false);
+        }
+        if (criteria.Unviewed)
+        {
+            q = query.ViewerUserId is { } viewerUserId
+                ? q.Where(i => !dbContext.UserIssueStates.Any(s => s.IssueId == i.Id && s.UserId == viewerUserId && s.LastViewedAt >= i.LastChangedAt))
+                : q.Where(_ => false);
+        }
+
+        return q;
     }
 
     private static void ValidateDateRange(IssueQueryParams query)
@@ -714,25 +755,14 @@ internal class IssueService(
 
     public async Task RecordPageViewAsync(Guid userId, int projectId, PageType pageType)
     {
-        var view = await dbContext.UserPageViews.AsTracking()
-            .FirstOrDefaultAsync(v => v.UserId == userId && v.ProjectId == projectId && v.PageType == pageType);
-
-        if (view is not null)
-        {
-            view.LastViewedAt = dateTime.UtcNow;
-        }
-        else
-        {
-            dbContext.UserPageViews.Add(new UserPageView
-            {
-                UserId = userId,
-                ProjectId = projectId,
-                PageType = pageType,
-                LastViewedAt = dateTime.UtcNow
-            });
-        }
-
-        await dbContext.SaveChangesAsync();
+        // An upsert, because the same page can be opened in several tabs at once
+        var now = dateTime.UtcNow;
+        await dbContext.Database.ExecuteSqlAsync(
+            $"""
+             INSERT INTO "UserPageViews" ("UserId", "ProjectId", "PageType", "LastViewedAt")
+             VALUES ({userId}, {projectId}, {(int)pageType}, {now})
+             ON CONFLICT ("UserId", "ProjectId", "PageType") DO UPDATE SET "LastViewedAt" = EXCLUDED."LastViewedAt"
+             """);
     }
 
     internal class IssueReleaseRange

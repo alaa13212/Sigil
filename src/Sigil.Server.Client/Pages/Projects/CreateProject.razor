@@ -21,7 +21,7 @@
 
             <fieldset class="fieldset">
                 <legend class="fieldset-legend">Platform</legend>
-                <EnumSelect TEnum="Platform" @bind-Value="platform" Class="select w-full" />
+                <EnumSelect TEnum="Platform" @bind-Value="platform" LabelSelector="Sigil.Application.Services.PlatformInfoProvider.DisplayName" Class="select w-full" />
             </fieldset>
 
             <fieldset class="fieldset">
@@ -90,7 +90,7 @@
             int? teamId = int.TryParse(selectedTeamId, out var tid) ? tid : null;
             var project = await ProjectService.CreateProjectAsync(name, platform, teamId);
             Projects.Refresh();
-            Navigation.NavigateTo($"/projects/{project.Id}/settings");
+            Navigation.NavigateTo($"/projects/{project.Id}/issues");
         }
         catch
         {

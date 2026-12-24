@@ -10,4 +10,7 @@ public interface IRawEnvelopeService
     Task DeleteAsync(IEnumerable<long> ids);
     Task BulkMarkFailedAsync(IEnumerable<(long Id, string Error)> failures);
     Task<int> RetryFailedAsync(IEnumerable<long>? ids = null);
+
+    /// <summary>Clears the failure of every envelope of a project that failed with <paramref name="error"/>.</summary>
+    Task<int> RetryFailureGroupAsync(int projectId, string error);
 }

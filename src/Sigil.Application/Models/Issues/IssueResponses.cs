@@ -46,6 +46,15 @@ public record IssueDetailResponse(
     MergeSetResponse? MergeSet = null,
     List<ExternalIssueLinkResponse>? ExternalLinks = null);
 
+/// <summary>How many issues match a listing in each status, ignoring the status the listing is filtered by.</summary>
+public record IssueStatusCounts(Dictionary<IssueStatus, int> ByStatus)
+{
+    public int Total => ByStatus.Values.Sum();
+
+    /// <summary>Issues in <paramref name="status"/>, or in any status when it is <c>null</c>.</summary>
+    public int For(IssueStatus? status) => status is { } value ? ByStatus.GetValueOrDefault(value) : Total;
+}
+
 public record IssueTagGroup(string Key, List<IssueTagValue> Values, int TotalCount);
 
 public record IssueTagValue(string Value, int Count);

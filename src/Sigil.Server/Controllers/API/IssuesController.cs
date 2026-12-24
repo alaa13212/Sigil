@@ -57,7 +57,7 @@ public class IssuesController(
             Page = page,
             PageSize = Math.Clamp(pageSize, 1, 100),
             BookmarkedByUserId = bookmarked || criteria.Bookmarked ? userId : null,
-            ViewerUserId = includeViewedInfo || criteria.Unviewed ? userId : null
+            ViewerUserId = includeViewedInfo || NeedsViewer(criteria) ? userId : null
         };
 
         PagedResponse<IssueSummary> summaries;
@@ -75,6 +75,54 @@ public class IssuesController(
 
         return Ok(summaries);
     }
+
+    [Authorize(Policy = SigilPermissions.CanViewProject)]
+    [HttpGet("api/projects/{projectId:int}/issues/status-counts")]
+    public async Task<IActionResult> StatusCounts(
+        int projectId,
+        [FromQuery] Severity? level,
+        [FromQuery] string? search,
+        [FromQuery] DateTimeOffset? since,
+        [FromQuery] DateTimeOffset? until,
+        [FromQuery] bool bookmarked = false)
+    {
+        var userId = GetUserId();
+        var criteria = IssueSearchParser.ParseCriteria(search);
+        var query = new IssueQueryParams
+        {
+            Level = level,
+            Search = search,
+            Since = since,
+            Until = until,
+            BookmarkedByUserId = bookmarked || criteria.Bookmarked ? userId : null,
+            ViewerUserId = NeedsViewer(criteria) ? userId : null
+        };
+
+        try
+        {
+            return Ok(await issueService.GetStatusCountsAsync(projectId, query));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+    }
+
+    [Authorize(Policy = SigilPermissions.CanViewProject)]
+    [HttpPost("api/projects/{projectId:int}/issues/affected-users")]
+    public async Task<IActionResult> AffectedUsers(int projectId, [FromBody] List<int> issueIds)
+    {
+        if (issueIds.Count > MaxAffectedUserIssues)
+            return BadRequest(new { error = $"At most {MaxAffectedUserIssues} issues can be counted at once." });
+
+        return Ok(await issueService.GetAffectedUserCountsAsync(projectId, issueIds));
+    }
+
+    private const int MaxAffectedUserIssues = 100;
+
+    /// <summary>Whether the search depends on who runs it.</summary>
+    private static bool NeedsViewer(IssueSearchCriteria criteria) =>
+        criteria.Unviewed || criteria.Assignment == IssueAssignmentFilter.Mine;
 
     [HttpGet("api/issues/{id:int}")]
     public async Task<IActionResult> Get(int id)

@@ -25,12 +25,14 @@ public class ProjectEnvelopeStats
     public int FailedCount { get; init; }
 }
 
-public class FailedEnvelopeSummary
+/// <summary>Envelopes of one project that failed with the same error.</summary>
+public class EnvelopeFailureGroup
 {
-    public long Id { get; init; }
     public int ProjectId { get; init; }
     // Stryker disable once String : default empty string; always overwritten by the caller
     public string ProjectName { get; init; } = string.Empty;
-    public DateTime ReceivedAt { get; init; }
-    public string? Error { get; init; }
+    public string Error { get; init; } = string.Empty;
+    public int Count { get; init; }
+    public DateTime FirstReceivedAt { get; init; }
+    public DateTime LastReceivedAt { get; init; }
 }

@@ -55,7 +55,7 @@
         [
             ("Environment",
             [
-                ("Platform", EventDetail.Platform.ToString()),
+                ("Platform", Sigil.Application.Services.PlatformInfoProvider.DisplayName(EventDetail.Platform)),
                 ("Release", EventDetail.Release),
                 ("Environment", EventDetail.Environment),
             ]),

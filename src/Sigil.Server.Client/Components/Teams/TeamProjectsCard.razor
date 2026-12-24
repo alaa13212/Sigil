@@ -19,7 +19,7 @@
                 <li class="flex items-center gap-3 px-4 py-2.5">
                     <div class="flex-1 min-w-0">
                         <a href="/projects/@project.Id/issues" class="font-medium hover:underline underline-offset-4">@project.Name</a>
-                        <span class="text-muted ml-2">@project.Platform</span>
+                        <span class="text-muted ml-2">@Sigil.Application.Services.PlatformInfoProvider.DisplayName(project.Platform)</span>
                     </div>
                     <a href="/projects/@project.Id/settings" class="btn btn-ghost btn-sm">Settings</a>
                 </li>

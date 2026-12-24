@@ -6,34 +6,19 @@ namespace Sigil.Server.Client.Services;
 
 internal class ApiDigestionMonitorService(HttpClient http) : IDigestionMonitorService
 {
-    public async Task<DigestionStats> GetStatsAsync()
-    {
-        try
-        {
-            return await http.GetFromJsonAsync<DigestionStats>("api/admin/digestion/stats") ?? new DigestionStats();
-        }
-        catch
-        {
-            return new DigestionStats();
-        }
-    }
+    public async Task<DigestionStats> GetStatsAsync() =>
+        await http.GetFromJsonAsync<DigestionStats>("api/admin/digestion/stats") ?? new DigestionStats();
 
-    public async Task<List<FailedEnvelopeSummary>> GetRecentFailuresAsync(int limit = 50)
-    {
-        try
-        {
-            return await http.GetFromJsonAsync<List<FailedEnvelopeSummary>>($"api/admin/digestion/failures?limit={limit}") ?? [];
-        }
-        catch
-        {
-            return [];
-        }
-    }
+    public async Task<List<EnvelopeFailureGroup>> GetFailureGroupsAsync(int limit = 50) =>
+        await http.GetFromJsonAsync<List<EnvelopeFailureGroup>>($"api/admin/digestion/failures?limit={limit}") ?? [];
 
-    public async Task<int> RetryFailedAsync(IEnumerable<long>? ids = null)
+    public Task<int> RetryFailedAsync(IEnumerable<long>? ids = null) => RetryAsync(new { ids = ids?.ToList() });
+
+    public Task<int> RetryFailureGroupAsync(int projectId, string error) => RetryAsync(new { projectId, error });
+
+    private async Task<int> RetryAsync<TRequest>(TRequest request)
     {
-        var idList = ids?.ToList();
-        var response = await http.PostAsJsonAsync("api/admin/digestion/retry", new { ids = idList });
+        var response = await http.PostAsJsonAsync("api/admin/digestion/retry", request);
         response.EnsureSuccessStatusCode();
         var result = await response.Content.ReadFromJsonAsync<RetryResponse>();
         return result?.RetriedCount ?? 0;

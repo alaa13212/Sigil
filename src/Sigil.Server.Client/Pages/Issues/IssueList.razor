@@ -10,6 +10,7 @@
 @inject IBookmarkService BookmarkService
 @inject IRecommendationService RecommendationService
 @inject IssueTriage Triage
+@inject IssueQueue Queue
 @inject NavigationManager Navigation
 
 <PageTitle>Issues — Sigil</PageTitle>
@@ -24,6 +25,12 @@
     }
 </PageHeader>
 
+@if (awaitingFirstEvent)
+{
+    <ProjectOnboarding @key="ProjectId" ProjectId="ProjectId" FirstIssueArrived="LoadIssues" />
+    return;
+}
+
 <!-- Status -->
 <div class="flex gap-5 overflow-x-auto border-b border-line mb-4" role="group" aria-label="Status">
     @foreach (var option in statusOptions)
@@ -32,6 +39,10 @@
         <button type="button" aria-pressed="@(isActive ? "true" : "false")" @onclick="() => SetStatusFilter(option.Value)"
                 class="py-2 -mb-px border-b-2 font-medium whitespace-nowrap cursor-pointer transition-colors @(isActive ? "border-base-content" : "border-transparent text-muted hover:text-base-content")">
             @option.Label
+            @if (statusCounts is not null)
+            {
+                <span class="ml-1 text-xs font-normal text-muted tabular-nums">@statusCounts.For(option.Value).ToString("N0")</span>
+            }
         </button>
     }
 </div>
@@ -41,11 +52,18 @@
     <form class="flex-1 basis-64" @onsubmit="ApplySearch" @onsubmit:preventDefault>
         <label class="input input-sm w-full">
             <Icon Name="search" Class="size-4 text-muted" />
-            <input type="search" placeholder="Search text, or key:value such as environment:production" aria-label="Search issues"
+            <input type="search" placeholder="Search, or environment:production" title="Free text, tags as key:value, release:name, is:mine, is:unassigned, is:unviewed or is:bookmarked" aria-label="Search issues"
                    data-search @bind="searchText" @bind:event="oninput" />
             <kbd class="kbd kbd-xs max-sm:hidden">/</kbd>
         </label>
     </form>
+
+    <select class="select select-sm w-36" aria-label="Owner" value="@OwnerFilter" @onchange="OnOwnerChanged">
+        <option value="@IssueAssignmentFilter.Any">Any owner</option>
+        <option value="@IssueAssignmentFilter.Mine">Assigned to me</option>
+        <option value="@IssueAssignmentFilter.Unassigned">Unassigned</option>
+        <option value="@IssueAssignmentFilter.Assigned">Assigned</option>
+    </select>
 
     <select class="select select-sm w-36" aria-label="Severity" value="@(LevelParam?.ToString() ?? "")" @onchange="OnLevelChanged">
         <option value="">Any severity</option>
@@ -112,7 +130,6 @@ else if (Response.Items.Count == 0)
         {
             <EmptyState Icon="circle-check" Title="No open issues" Description="New errors appear here as soon as your application reports them.">
                 <button type="button" class="btn btn-sm" @onclick="() => SetStatusFilter(null)">Show all issues</button>
-                <a href="/projects/@ProjectId/settings" class="btn btn-sm btn-ghost">SDK setup</a>
             </EmptyState>
         }
         else
@@ -159,6 +176,7 @@ else
                 <col />
                 <col class="w-32 max-lg:hidden" />
                 <col class="w-20 max-sm:w-16" />
+                <col class="w-18 max-lg:hidden" />
                 <col class="w-24 max-sm:hidden" />
                 <col class="w-24 max-xl:hidden" />
                 <col class="w-20 max-md:hidden" />
@@ -169,6 +187,7 @@ else
                     <th class="px-0!">Issue</th>
                     <th class="max-lg:hidden">Last 14 days</th>
                     @SortHeader("Events", IssueSortBy.OccurrenceCount, "text-right")
+                    <th class="text-right max-lg:hidden" title="Distinct users in the stored events">Users</th>
                     @SortHeader("Last seen", IssueSortBy.LastSeen, "max-sm:hidden")
                     @SortHeader("Priority", IssueSortBy.Priority, "max-xl:hidden")
                     <th class="max-md:hidden">Owner</th>
@@ -237,6 +256,19 @@ else
                             }
                         </td>
                         <td class="text-right font-medium">@issue.OccurrenceCount.ToString("N0")</td>
+                        <td class="text-right max-lg:hidden">
+                            @if (affectedUsers is not null)
+                            {
+                                @if (affectedUsers.GetValueOrDefault(issue.Id) is > 0 and var users)
+                                {
+                                    @users.ToString("N0")
+                                }
+                                else
+                                {
+                                    <span class="text-muted" title="The events of this issue carry no user">—</span>
+                                }
+                            }
+                        </td>
                         <td class="max-sm:hidden text-muted"><RelativeTime Value="issue.LastSeen" /></td>
                         <td class="max-xl:hidden"><PriorityLabel Value="issue.Priority" /></td>
                         <td class="max-md:hidden">
@@ -324,6 +356,8 @@ else
         _ => DefaultStatus,
     };
 
+    private IssueAssignmentFilter OwnerFilter => IssueSearchParser.ParseCriteria(SearchParam).Assignment;
+
     private IssueSortBy Sort => SortParam ?? IssueSortBy.LastSeen;
 
     private bool SortDescending => DirectionParam is not IssueSortDirection.Ascending;
@@ -351,6 +385,15 @@ else
     private Dictionary<int, TimeSeries> _histograms = [];
 
     [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = null!;
+
+    /// <summary>Issues per status under the other filters, or <c>null</c> until they are counted.</summary>
+    private IssueStatusCounts? statusCounts;
+
+    /// <summary>Distinct users per issue of the current page, or <c>null</c> until they are counted.</summary>
+    private Dictionary<int, int>? affectedUsers;
+
+    /// <summary>True for a project that never had an issue, which gets the setup steps instead of an empty list.</summary>
+    private bool awaitingFirstEvent;
 
     private int recommendationCount;
     private int _loadedProjectId;
@@ -407,6 +450,8 @@ else
             // Rows of another project must not stay on screen while this one loads
             _loadedProjectId = ProjectId;
             Response = null;
+            statusCounts = null;
+            awaitingFirstEvent = false;
             recommendationCount = 0;
         }
 
@@ -435,16 +480,25 @@ else
                 Bookmarked = BookmarkedParam is true
             };
 
-            Response = await IssueService.GetIssueSummariesAsync(ProjectId, query);
-            selectedIds.IntersectWith(Response.Items.Select(i => i.Id));
+            var countsRequest = LoadStatusCountsAsync(query);
+            var response = await IssueService.GetIssueSummariesAsync(ProjectId, query);
 
-            // Load histograms in background (fire and don't block UI)
-            _ = LoadHistogramsAsync(Response.Items.Select(i => i.Id).ToList());
+            // An empty list is either a filter without matches or a project that was never connected
+            if (response.TotalCount == 0)
+                await countsRequest;
+            awaitingFirstEvent = response.TotalCount == 0 && statusCounts is { Total: 0 } && !HasFilters;
 
-            // Load bookmark states for visible issues
-            var bookmarked = await BookmarkService.GetBookmarkedIssuesAsync(currentUserId);
-            bookmarkedIssueIds = bookmarked.Select(i => i.Id).ToHashSet();
+            Response = response;
             projectNotFound = false;
+
+            var ids = response.Items.Select(i => i.Id).ToList();
+            selectedIds.IntersectWith(ids);
+            Queue.Record(ProjectId, BuildFilterUrl(), ids, (currentPage - 1) * PageSize, response.TotalCount);
+
+            // The rows are usable before these columns are filled
+            _ = LoadHistogramsAsync(ids);
+            _ = LoadAffectedUsersAsync(ids);
+            _ = LoadBookmarksAsync();
         }
         catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
@@ -460,6 +514,20 @@ else
         {
             loading = false;
         }
+    }
+
+    /// <summary>Whether anything but the status narrows the list.</summary>
+    private bool HasFilters =>
+        !string.IsNullOrWhiteSpace(SearchParam) || LevelParam is not null || BookmarkedParam is true ||
+        SinceParam is not null || UntilParam is not null;
+
+    private void OnOwnerChanged(ChangeEventArgs e)
+    {
+        if (!Enum.TryParse<IssueAssignmentFilter>(e.Value?.ToString(), out var owner)) return;
+
+        var next = IssueSearchParser.WithAssignment(SearchParam, owner);
+        SearchParam = string.IsNullOrWhiteSpace(next) ? null : next;
+        NavigateToFilters();
     }
 
     private void SetStatusFilter(IssueStatus? status)
@@ -565,6 +633,55 @@ else
         if (SinceParam is { } since) qs["since"] = UtcDateRangeInput.ToQueryValue(since);
         if (UntilParam is { } until) qs["until"] = UtcDateRangeInput.ToQueryValue(until);
         return $"/projects/{ProjectId}/issues?{qs}";
+    }
+
+    private async Task LoadStatusCountsAsync(IssueQueryParams query)
+    {
+        var queryState = _lastQueryState;
+        try
+        {
+            var counts = await IssueService.GetStatusCountsAsync(ProjectId, query);
+            if (queryState != _lastQueryState) return; // the filters changed meanwhile
+
+            statusCounts = counts;
+            StateHasChanged();
+        }
+        catch (HttpRequestException)
+        {
+            statusCounts = null; // the tabs show no counts
+        }
+    }
+
+    private async Task LoadAffectedUsersAsync(List<int> issueIds)
+    {
+        var queryState = _lastQueryState;
+        affectedUsers = null;
+        try
+        {
+            var counts = await IssueService.GetAffectedUserCountsAsync(ProjectId, issueIds);
+            if (queryState != _lastQueryState) return;
+
+            affectedUsers = counts;
+            StateHasChanged();
+        }
+        catch (HttpRequestException)
+        {
+            // the column stays empty
+        }
+    }
+
+    private async Task LoadBookmarksAsync()
+    {
+        try
+        {
+            var bookmarked = await BookmarkService.GetBookmarkedIssuesAsync(currentUserId);
+            bookmarkedIssueIds = bookmarked.Select(i => i.Id).ToHashSet();
+            StateHasChanged();
+        }
+        catch (HttpRequestException)
+        {
+            // the stars stay empty
+        }
     }
 
     private async Task LoadHistogramsAsync(List<int> issueIds)

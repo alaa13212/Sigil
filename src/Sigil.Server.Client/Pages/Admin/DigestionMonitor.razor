@@ -77,21 +77,25 @@ else
         @if (failures.Count > 0)
         {
             <section>
-                <SectionHeader Title="Failed envelopes" Description="Sigil could not process these. Retry them after you fix the cause.">
+                <SectionHeader Title="Failed envelopes" Description="Sigil could not process these. Envelopes that failed for the same reason are grouped. Retry them after you fix the cause.">
                     <button type="button" class="btn btn-sm btn-primary" @onclick="RetryAll" disabled="@retryingAll">@(retryingAll ? "Queuing…" : "Retry all")</button>
                 </SectionHeader>
                 <div class="panel overflow-hidden">
                     <table class="table table-sm table-fixed">
-                        <colgroup><col class="w-40 max-sm:hidden" /><col class="w-28" /><col /><col class="w-20" /></colgroup>
-                        <thead><tr><th class="max-sm:hidden">Project</th><th>Received</th><th>Error</th><th></th></tr></thead>
+                        <colgroup><col /><col class="w-40 max-sm:hidden" /><col class="w-24" /><col class="w-28 max-sm:hidden" /><col class="w-20" /></colgroup>
+                        <thead><tr><th>Error</th><th class="max-sm:hidden">Project</th><th class="text-right">Envelopes</th><th class="max-sm:hidden">Last received</th><th><span class="sr-only">Actions</span></th></tr></thead>
                         <tbody>
-                            @foreach (var f in failures)
+                            @foreach (var group in failures)
                             {
-                                <tr>
-                                    <td class="truncate max-sm:hidden">@f.ProjectName</td>
-                                    <td class="text-muted" title="Envelope @f.Id"><RelativeTime Value="f.ReceivedAt" /></td>
-                                    <td><div class="line-clamp-2 break-words" title="@f.Error">@f.Error</div></td>
-                                    <td class="text-right"><button type="button" class="btn btn-xs" @onclick="() => RetrySingle(f.Id)" disabled="@retryingIds.Contains(f.Id)">Retry</button></td>
+                                <tr @key="(group.ProjectId, group.Error)">
+                                    <td>
+                                        <div class="font-mono text-[0.8125rem] line-clamp-3 break-words" title="@group.Error">@group.Error</div>
+                                        <div class="sm:hidden text-muted">@group.ProjectName</div>
+                                    </td>
+                                    <td class="truncate max-sm:hidden">@group.ProjectName</td>
+                                    <td class="text-right font-semibold">@group.Count.ToString("N0")</td>
+                                    <td class="text-muted max-sm:hidden"><RelativeTime Value="group.LastReceivedAt" /></td>
+                                    <td class="text-right"><button type="button" class="btn btn-xs" @onclick="() => RetryGroup(group)" disabled="@(retrying is not null)">@(retrying == group ? "Queuing…" : "Retry")</button></td>
                                 </tr>
                             }
                         </tbody>
@@ -104,11 +108,11 @@ else
 
 @code {
     private DigestionStats? stats;
-    private List<FailedEnvelopeSummary> failures = [];
+    private List<EnvelopeFailureGroup> failures = [];
     private bool loading = true;
     private bool failed;
     private bool retryingAll;
-    private HashSet<long> retryingIds = [];
+    private EnvelopeFailureGroup? retrying;
     private DateTime lastRefreshed;
 
     private int BatchesRemaining => stats?.PendingCount is > 0
@@ -138,7 +142,7 @@ else
         failed = !await Actions.RunAsync(async () =>
         {
             stats = await MonitorService.GetStatsAsync();
-            failures = await MonitorService.GetRecentFailuresAsync();
+            failures = await MonitorService.GetFailureGroupsAsync();
             lastRefreshed = DateTime.UtcNow;
         }, "Could not load the digestion status.");
         loading = false;
@@ -152,12 +156,12 @@ else
         retryingAll = false;
     }
 
-    private async Task RetrySingle(long id)
+    private async Task RetryGroup(EnvelopeFailureGroup group)
     {
-        retryingIds.Add(id);
-        if (await Actions.RunAsync(async () => { await MonitorService.RetryFailedAsync([id]); }, "The envelope was not queued again.", "The envelope is queued again."))
+        retrying = group;
+        if (await Actions.RunAsync(async () => { await MonitorService.RetryFailureGroupAsync(group.ProjectId, group.Error); }, "The envelopes were not queued again.", "The envelopes are queued again."))
             await Load();
-        retryingIds.Remove(id);
+        retrying = null;
     }
 
     private static RenderFragment Fact(string label, string value, string note, string? cssClass = null) =>

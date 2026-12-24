@@ -16,6 +16,15 @@ public interface IIssueService
     Task<PagedResponse<IssueSummary>> GetIssueSummariesAsync(int projectId, IssueQueryParams query);
     Task<IssueDetailResponse?> GetIssueDetailAsync(int issueId);
 
+    /// <summary>Counts the issues that match <paramref name="query"/> per status, whatever status it asks for.</summary>
+    Task<IssueStatusCounts> GetStatusCountsAsync(int projectId, IssueQueryParams query);
+
+    /// <summary>
+    /// Distinct users in the stored events of each issue. The primary issue of a merge set counts the users of the
+    /// whole set. Issues without any identified user are left out.
+    /// </summary>
+    Task<Dictionary<int, int>> GetAffectedUserCountsAsync(int projectId, List<int> issueIds);
+
     // Mutations
     Task<Issue> UpdateIssueStatusAsync(int issueId, IssueStatus status, Guid? userId = null, bool ignoreFutureEvents = false);
     Task<Issue> AssignIssueAsync(int issueId, Guid? assignToUserId, Guid? actionByUserId = null);

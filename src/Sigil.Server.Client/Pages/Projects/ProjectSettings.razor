@@ -6,7 +6,6 @@
 @inject ActionRunner Actions
 @inject IProjectService ProjectService
 @inject ProjectDirectory Projects
-@inject PlatformInfoProvider PlatformInfoProvider
 
 @layout ProjectSettingsLayout
 
@@ -36,7 +35,7 @@ else
                         </button>
                     </div>
                 </form>
-                <div><span class="text-muted">Platform</span> <span class="ml-2 font-medium">@Project.Platform</span></div>
+                <div><span class="text-muted">Platform</span> <span class="ml-2 font-medium">@PlatformInfoProvider.DisplayName(Project.Platform)</span></div>
             </div>
         </div>
 
@@ -76,28 +75,10 @@ else
         </div>
 
         <!-- SDK Setup -->
-        @{
-            var platformInfo = PlatformInfoProvider.GetInfo(Project.Platform);
-        }
         <div class="card bg-base-100">
             <div class="card-body p-5 space-y-3">
                 <h2 class="font-semibold">SDK setup</h2>
-                <div class="space-y-3 text-sm">
-                    <div>
-                        <div class="font-semibold text-muted">Install (@platformInfo.SdkPackage)</div>
-                        <pre class="bg-base-300 p-2 rounded text-xs overflow-x-auto"><code>@platformInfo.InstallCommand</code></pre>
-                    </div>
-                    <div>
-                        <div class="font-semibold text-muted">Initialize (@platformInfo.DisplayName)</div>
-                        <pre class="bg-base-300 p-2 rounded text-xs overflow-x-auto"><code>@PlatformInfoProvider.FormatSnippet(Project.Platform, Project.Dsn ?? "")</code></pre>
-                    </div>
-                    @if (platformInfo.DocumentationUrl is not null)
-                    {
-                        <a href="@platformInfo.DocumentationUrl" target="_blank" class="link">
-                            Read the full documentation
-                        </a>
-                    }
-                </div>
+                <SdkInstructions Platform="Project.Platform" Dsn="@(Project.Dsn ?? "")" />
             </div>
         </div>
     </div>

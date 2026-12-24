@@ -10,6 +10,7 @@
 @inject IEventService EventService
 @inject IReingestionService ReingestionService
 @inject IssueTriage Triage
+@inject IssueQueue Queue
 @inject ToastService Toasts
 @inject ConfirmService Confirm
 @inject NavigationManager Navigation
@@ -25,17 +26,36 @@
     </div>
     <SkeletonRows Count="6" />
 }
+else if (loadFailed)
+{
+    <div class="alert alert-error">
+        <Icon Name="circle-alert" />
+        <span>Could not load this issue. The request failed.</span>
+        <button type="button" class="btn btn-sm" @onclick="RetryAsync">Retry</button>
+    </div>
+}
 else if (issue is null)
 {
     <div class="panel">
         <EmptyState Icon="circle-dot" Title="Issue not found" Description="It may have been deleted, or you do not have access to its project.">
-            <a href="/projects/@ProjectId/issues" class="btn btn-sm">Back to issues</a>
+            <a href="@Queue.ListUrl(ProjectId)" class="btn btn-sm">Back to issues</a>
         </EmptyState>
     </div>
 }
 else
 {
-    <PageHeader Title="@Heading" ProjectId="ProjectId" Parents="@([new PageBreadcrumb.BreadcrumbItem("Issues", $"/projects/{ProjectId}/issues")])" />
+    <PageHeader Title="@Heading" ProjectId="ProjectId" Parents="@([new PageBreadcrumb.BreadcrumbItem("Issues", Queue.ListUrl(ProjectId))])">
+        @if (Queue.Find(ProjectId, IssueId) is { Total: > 1 } position)
+        {
+            <nav class="flex items-center gap-1" aria-label="Issues of the list">
+                <span class="text-muted tabular-nums mr-1">@position.Number.ToString("N0") of @position.Total.ToString("N0")</span>
+                <button type="button" class="btn btn-sm btn-ghost btn-square" data-shortcut="p" aria-label="Previous issue" title="Previous issue (P)"
+                        disabled="@(position.PreviousId is null)" @onclick="() => OpenIssue(position.PreviousId!.Value)"><Icon Name="chevron-up" /></button>
+                <button type="button" class="btn btn-sm btn-ghost btn-square" data-shortcut="n" aria-label="Next issue" title="Next issue (N)"
+                        disabled="@(position.NextId is null)" @onclick="() => OpenIssue(position.NextId!.Value)"><Icon Name="chevron-down" /></button>
+            </nav>
+        }
+    </PageHeader>
 
     <div class="flex flex-wrap items-center gap-x-4 gap-y-3 -mt-4 mb-5">
         <div class="min-w-0 mr-auto text-muted">
@@ -132,7 +152,7 @@ else
             }
         </div>
 
-        <IssueSidebar Issue="issue" CurrentUserId="currentUserId" Saving="saving"
+        <IssueSidebar Issue="issue" CurrentUserId="currentUserId" Saving="saving" AffectedUsers="affectedUsers"
                       PriorityChanged="ChangePriority" AssigneeChanged="ChangeAssignee" OnLinksChanged="LoadIssue" />
     </div>
 
@@ -188,6 +208,8 @@ else
     private EventNavigationResponse? navigation;
     private List<BreadcrumbResponse> breadcrumbs = [];
     private bool loading = true;
+    private bool loadFailed;
+    private int? affectedUsers;
     private bool eventNavigating;
     private Tab _activeTab = Tab.Events;
     private bool isBookmarked;
@@ -242,6 +264,7 @@ else
         loading = true;
         breadcrumbs = [];
         navigation = null;
+        affectedUsers = null;
 
         await LoadIssue();
 
@@ -269,8 +292,12 @@ else
     {
         try
         {
+            var bookmarkRequest = BookmarkService.IsBookmarkedAsync(IssueId, currentUserId);
+            _ = LoadAffectedUsersAsync();
+
             issue = await IssueService.GetIssueDetailAsync(IssueId);
             _loadedIssueId = IssueId;
+            loadFailed = false;
 
             var targetEventId = EventParam ?? issue?.SuggestedEvent?.Id;
             if (issue is not null && targetEventId.HasValue)
@@ -284,16 +311,44 @@ else
                 breadcrumbs = [];
             }
 
-            isBookmarked = await BookmarkService.IsBookmarkedAsync(IssueId, currentUserId);
+            isBookmarked = await bookmarkRequest;
         }
         catch
         {
+            loadFailed = true;
             issue = null;
             eventDetail = null;
             navigation = null;
             breadcrumbs = [];
         }
     }
+
+    private async Task LoadAffectedUsersAsync()
+    {
+        var issueId = IssueId;
+        try
+        {
+            var counts = await IssueService.GetAffectedUserCountsAsync(ProjectId, [issueId]);
+            if (issueId != IssueId) return;
+
+            affectedUsers = counts.GetValueOrDefault(issueId);
+            StateHasChanged();
+        }
+        catch (HttpRequestException)
+        {
+            affectedUsers = null; // the sidebar leaves the count out
+        }
+    }
+
+    private async Task RetryAsync()
+    {
+        loading = true;
+        await LoadIssue();
+        _activeTab = ResolveTab();
+        loading = false;
+    }
+
+    private void OpenIssue(int issueId) => Navigation.NavigateTo($"/projects/{ProjectId}/issues/{issueId}");
 
     private async Task LoadEvent(long eventId)
     {

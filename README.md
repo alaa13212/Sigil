@@ -27,7 +27,7 @@ Open **http://localhost:8080** and complete the setup wizard to create your admi
 - **Multi-level LRU caching**: Projects, Releases, Issues, Tags, EventUsers cached to reduce a database load
 - **Two-phase pipeline**: envelopes are buffered and written in batches, then digested asynchronously into issues, buckets and tag aggregates
 - **Crash-safe**: raw envelopes are retained and can be replayed through re-ingestion if processing fails
-- **Failure visibility**: a digestion monitor lists events that failed to process, grouped by stage
+- **Failure visibility**: a digestion monitor groups the envelopes that failed to process by error, and retries them per group
 
 ### Issue Grouping
 
@@ -95,10 +95,10 @@ All four are per-project, rule-based, and applied during digestion.
 ### Web UI
 
 **Issue Management**
-- Issue list with filtering by status (open/resolved/ignored), severity (fatal/error/warning/info/debug), and free-text search
-- `key:value` search grammar over tags, alongside free text
+- Issue list with filtering by status (open/resolved/ignored, with counts), owner, severity (fatal/error/warning/info/debug), and free-text search
+- `key:value` search grammar over tags, alongside free text, with `is:mine`, `is:unassigned`, `is:unviewed` and `is:bookmarked`
 - Sort by last seen, first seen, occurrence count, or priority
-- Activity sparkline per issue row
+- Activity sparkline and affected user count per issue row
 - Bulk triage: select several issues to resolve, ignore, reopen, assign or prioritize them at once, with undo for status changes
 
 **Issue Detail**
@@ -106,6 +106,7 @@ All four are per-project, rule-based, and applied during digestion.
 - Event timeline with navigation between events
 - Breadcrumbs viewer: vertical timeline showing the trail of actions before the error, relative timestamps, expandable data
 - Status actions: resolve, resolve in the next release, ignore, reopen
+- Previous and next issue of the filtered list, without going back to it
 - Priority selector and assignment
 - Activity log: status changes, assignments
 - Tag display grouped by key with occurrence frequency
@@ -121,11 +122,12 @@ All four are per-project, rule-based, and applied during digestion.
 **Project & Navigation**
 - Project selector in sidebar: supports multiple projects
 - Project settings, split into focused pages for alerts, normalization, inbound filters, auto-tags, stack trace filters, source code, source maps, issue tracker integrations, re-ingestion, limits and recommendations
+- Guided SDK setup on a new project, with a test event and a live wait for the first real one
 - DSN display and copy, API key rotation
 - Releases list and release detail with per-issue activity
 - Command palette (`Ctrl+K`) for issues, releases, tags and pages
 - Home dashboard: activity, events, open issues and last event of every project
-- Keyboard shortcuts for triage: `J`/`K` to move, `X` to select, `E` to resolve, `I` to ignore; press `?` for the full list
+- Keyboard shortcuts for triage: `J`/`K` to move, `X` to select, `E` to resolve, `I` to ignore, `N`/`P` for the next and previous issue; press `?` for the full list
 - Light and dark themes, following the system by default
 
 ### Project Recommendations

@@ -47,6 +47,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ProjectDirectory>();
         services.AddScoped<ToastService>();
         services.AddScoped<IssueTriage>();
+        services.AddScoped<IssueQueue>();
+        services.AddScoped<TestEventSender>();
         services.AddScoped<ConfirmService>();
         services.AddScoped<ActionRunner>();
     }

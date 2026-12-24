@@ -49,6 +49,12 @@
             <dt class="text-muted">Events</dt>
             <dd class="justify-self-end font-medium tabular-nums">@Issue.OccurrenceCount.ToString("N0")</dd>
 
+            @if (AffectedUsers is { } users)
+            {
+                <dt class="text-muted" title="Distinct users in the stored events">Users</dt>
+                <dd class="justify-self-end font-medium tabular-nums">@(users > 0 ? users.ToString("N0") : "Not reported")</dd>
+            }
+
             <dt class="text-muted self-start">First seen</dt>
             <dd class="text-right min-w-0">@Seen(Issue.FirstSeen, Issue.FirstRelease)</dd>
 
@@ -162,6 +168,9 @@
 
     [Parameter, EditorRequired] public IssueDetailResponse Issue { get; set; } = default!;
     [Parameter] public Guid CurrentUserId { get; set; }
+
+    /// <summary>Distinct users in the events of the issue, or <c>null</c> while unknown.</summary>
+    [Parameter] public int? AffectedUsers { get; set; }
 
     /// <summary>True while a change is being saved, which holds back further ones.</summary>
     [Parameter] public bool Saving { get; set; }

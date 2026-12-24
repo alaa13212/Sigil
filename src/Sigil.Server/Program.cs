@@ -144,8 +144,11 @@ var app = builder.Build();
 // Load all configs into memory before accepting requests
 await using (AsyncServiceScope scope = app.Services.CreateAsyncScope())
 {
-    DbConnectionStatus status = await scope.ServiceProvider.GetRequiredService<IDatabaseMigrator>().CheckConnectionAsync();
-    if (status == DbConnectionStatus.Connected)
+    var migrator = scope.ServiceProvider.GetRequiredService<IDatabaseMigrator>();
+    DbConnectionStatus status = await migrator.CheckConnectionAsync();
+
+    // A new installation has an empty database until the setup wizard creates the tables, which also loads the configs
+    if (status == DbConnectionStatus.Connected && (await migrator.GetAppliedMigrationsAsync()).Count > 0)
     {
         foreach (IAsyncStartupInitializer service in scope.ServiceProvider.GetServices<IAsyncStartupInitializer>())
         {

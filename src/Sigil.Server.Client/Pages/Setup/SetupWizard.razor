@@ -182,7 +182,7 @@
 
                     <fieldset class="fieldset">
                         <legend class="fieldset-legend">Platform</legend>
-                        <EnumSelect TEnum="Platform" @bind-Value="projectPlatform" Class="select w-full" />
+                        <EnumSelect TEnum="Platform" @bind-Value="projectPlatform" LabelSelector="PlatformInfoProvider.DisplayName" Class="select w-full" />
                     </fieldset>
 
                     @if (setupErrors.Count > 0)

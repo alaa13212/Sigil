@@ -74,9 +74,20 @@ public class IssueSearchCriteriaTests
     [Theory]
     [InlineData("is:assigned", IssueAssignmentFilter.Assigned)]
     [InlineData("is:unassigned", IssueAssignmentFilter.Unassigned)]
+    [InlineData("is:mine", IssueAssignmentFilter.Mine)]
     public void ParseCriteria_AssignmentTokens_SelectAssignmentState(string search, IssueAssignmentFilter expected)
     {
         IssueSearchParser.ParseCriteria(search).Assignment.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(null, IssueAssignmentFilter.Mine, "is:mine")]
+    [InlineData("crash env:prod is:assigned", IssueAssignmentFilter.Unassigned, "env:prod is:unassigned crash")]
+    [InlineData("crash IS:Mine is:unviewed", IssueAssignmentFilter.Any, "is:unviewed crash")]
+    [InlineData("is:mine", IssueAssignmentFilter.Any, "")]
+    public void WithAssignment_ReplacesOnlyTheAssignmentToken(string? search, IssueAssignmentFilter assignment, string expected)
+    {
+        IssueSearchParser.WithAssignment(search, assignment).Should().Be(expected);
     }
 
     [Fact]

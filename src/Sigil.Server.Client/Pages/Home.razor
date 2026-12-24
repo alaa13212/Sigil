@@ -2,6 +2,7 @@
 @attribute [Authorize]
 @using Sigil.Application.Models.Projects
 @using Sigil.Application.Models.Shared
+@using Sigil.Application.Services
 @using Sigil.Server.Client.Services
 @inject IProjectService ProjectService
 @inject IEventService EventService
@@ -74,7 +75,7 @@ else
                     <tr class="relative hover:bg-base-content/4" data-row>
                         <td>
                             <a href="/projects/@project.Id/issues" class="stretched-link font-semibold truncate block" data-row-link>@project.Name</a>
-                            <span class="text-muted">@project.Platform</span>
+                            <span class="text-muted">@PlatformInfoProvider.DisplayName(project.Platform)</span>
                             @if (_unseenIssues.GetValueOrDefault(project.Id) is > 0 and var unseen)
                             {
                                 <span class="tint ml-2" style="--tint: var(--color-accent)" title="Open issues you have not seen since you last opened this project's issue list">@unseen unseen</span>
@@ -91,7 +92,7 @@ else
                             }
                             else
                             {
-                                <a href="/projects/@project.Id/settings" class="relative z-2 underline underline-offset-4">Connect an SDK</a>
+                                <a href="/projects/@project.Id/issues" class="relative z-2 underline underline-offset-4 whitespace-nowrap">Connect SDK</a>
                             }
                         </td>
                     </tr>

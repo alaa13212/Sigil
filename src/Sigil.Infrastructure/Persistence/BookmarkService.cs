@@ -67,23 +67,13 @@ internal class BookmarkService(SigilDbContext dbContext, IDateTime dateTime, IIs
 
     public async Task RecordIssueViewAsync(int issueId, Guid userId)
     {
-        var state = await dbContext.UserIssueStates.AsTracking()
-            .FirstOrDefaultAsync(s => s.UserId == userId && s.IssueId == issueId);
-
-        if (state is not null)
-        {
-            state.LastViewedAt = dateTime.UtcNow;
-        }
-        else
-        {
-            dbContext.UserIssueStates.Add(new UserIssueState
-            {
-                UserId = userId,
-                IssueId = issueId,
-                LastViewedAt = dateTime.UtcNow
-            });
-        }
-
-        await dbContext.SaveChangesAsync();
+        // An upsert, because the same issue can be opened in several tabs at once
+        var now = dateTime.UtcNow;
+        await dbContext.Database.ExecuteSqlAsync(
+            $"""
+             INSERT INTO "UserIssueStates" ("UserId", "IssueId", "IsBookmarked", "LastViewedAt")
+             VALUES ({userId}, {issueId}, FALSE, {now})
+             ON CONFLICT ("UserId", "IssueId") DO UPDATE SET "LastViewedAt" = EXCLUDED."LastViewedAt"
+             """);
     }
 }
