@@ -268,4 +268,17 @@ public class SentryEventParserPayloadTests
         before.Should().ContainSingle().Which.RawJson.Should().Be(payload);
         after.Should().ContainSingle().Which.RawJson.Should().Be(payload);
     }
+
+    [Theory]
+    [InlineData(@"a\u0000b", "ab")]
+    [InlineData(@"\u0000\u0000", "")]
+    [InlineData(@"a\\\u0000b", @"a\b")]
+    [InlineData(@"a\\u0000b", @"a\u0000b")]
+    public async Task Parse_ZeroCharacters_AreRemoved(string json, string expected)
+    {
+        var parsed = await ParseAsync($$""","tags":{"key":"{{json}}"}""");
+
+        parsed.Tags!["key"].Should().Be(expected);
+        parsed.RawJson.Should().NotContain("\0");
+    }
 }

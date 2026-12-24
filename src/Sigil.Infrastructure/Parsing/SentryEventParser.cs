@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Sigil.Application.Services;
 using Sigil.Domain.Enums;
 using Sigil.Domain.Extensions;
@@ -8,7 +9,7 @@ using Sigil.Infrastructure.Parsing.Models;
 
 namespace Sigil.Infrastructure.Parsing;
 
-internal class SentryEventParser(IEnumerable<IEventEnricher> enrichers, JsonSerializerOptions jsonSerializerOptions) : IEventParser
+internal partial class SentryEventParser(IEnumerable<IEventEnricher> enrichers, JsonSerializerOptions jsonSerializerOptions) : IEventParser
 {
     public Task<List<ParsedEvent>> Parse(EventParsingContext context, string rawEnvelope, DateTime receivedAt)
     {
@@ -26,6 +27,7 @@ internal class SentryEventParser(IEnumerable<IEventEnricher> enrichers, JsonSeri
 
             if (itemHeader.Type == "event")
             {
+                payload = RemoveZeroCharacters(payload);
                 var eventData = JsonSerializer.Deserialize<SentryEvent>(payload, jsonSerializerOptions)!;
                 ParsedEvent parsedEvent = ConvertToParsedEvent(eventData, payload);
                 parsedEvent.ReceivedAt = receivedAt;
@@ -39,6 +41,14 @@ internal class SentryEventParser(IEnumerable<IEventEnricher> enrichers, JsonSeri
 
         return Task.FromResult(events);
     }
+
+    /// <summary>Removes escaped zero characters from JSON, as PostgreSQL refuses them in any text.</summary>
+    private static string RemoveZeroCharacters(string json) =>
+        json.Contains(@"\u0000") ? EscapedZeroCharacter().Replace(json, "$1") : json;
+
+    // An even number of backslashes before it are escaped backslashes, an odd number makes it the text "\u0000"
+    [GeneratedRegex(@"(?<!\\)((?:\\\\)*)\\u0000")]
+    private static partial Regex EscapedZeroCharacter();
 
     /// <summary>Reads the payload of an item by its declared length, or as one line when it has none or a wrong one.</summary>
     private static string ReadPayload(string rawEnvelope, ref int position, int? length)
