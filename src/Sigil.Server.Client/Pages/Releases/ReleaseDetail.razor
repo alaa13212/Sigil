@@ -1,5 +1,6 @@
 @page "/projects/{ProjectId:int}/releases/{ReleaseId:int}"
 @attribute [Authorize]
+@using Sigil.Application.Services
 @using Sigil.Application.Models.Releases
 @using Sigil.Application.Models.SourceCode
 @using Sigil.Application.Models.Shared
@@ -111,7 +112,7 @@ else
                                     <a class="stretched-link truncate max-sm:flex-1 min-w-0" href="/projects/@ProjectId/issues/@issue.IssueId" data-row-link>
                                         @if (!string.IsNullOrEmpty(issue.ExceptionType))
                                         {
-                                            <span class="font-semibold mr-1">@issue.ExceptionType</span>
+                                            <span class="font-semibold mr-1" title="@issue.ExceptionType">@ExceptionTypeName.Short(issue.ExceptionType)</span>
                                         }
                                         @(string.IsNullOrEmpty(issue.Title) ? "No message" : issue.Title)
                                     </a>

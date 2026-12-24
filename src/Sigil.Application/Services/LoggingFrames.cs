@@ -35,7 +35,7 @@ public static partial class LoggingFrames
     {
         if (!string.IsNullOrEmpty(module))
         {
-            if (Modules.Any(library => Covers(library, module))) return true;
+            if (Modules.Any(library => ModuleNames.Covers(library, module))) return true;
         }
         else if (!string.IsNullOrEmpty(function) && DotNetLoggingFunction().IsMatch(function))
         {
@@ -74,8 +74,4 @@ public static partial class LoggingFrames
     /// <summary>Name, version, culture and key of the .NET assembly behind a type.</summary>
     [GeneratedRegex(@"(?:, [^,]+)?, Version=[^,]+, Culture=[^,]+, PublicKeyToken=\w+")]
     private static partial Regex AssemblyIdentity();
-
-    private static bool Covers(string library, string module) =>
-        module.StartsWith(library, StringComparison.Ordinal)
-        && (module.Length == library.Length || !char.IsLetterOrDigit(module[library.Length]) && module[library.Length] is not ('_' or '-'));
 }

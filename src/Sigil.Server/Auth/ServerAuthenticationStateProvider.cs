@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Server;
 using Microsoft.AspNetCore.Components.Web;
+using Sigil.Application.Authorization;
 using Sigil.Application.Models.Auth;
 
 namespace Sigil.Server.Auth;
@@ -46,7 +47,7 @@ public sealed class PersistingServerAuthenticationStateProvider : ServerAuthenti
         var userId = principal.FindFirst(ClaimTypes.NameIdentifier)?.Value;
         var email = principal.FindFirst(ClaimTypes.Email)?.Value
                     ?? principal.FindFirst(ClaimTypes.Name)?.Value;
-        var displayName = principal.FindFirst("DisplayName")?.Value;
+        var displayName = principal.FindFirst(SigilClaims.DisplayName)?.Value;
         var roles = principal.FindAll(ClaimTypes.Role).Select(c => c.Value).ToList();
 
         if (userId is not null && email is not null)

@@ -5,6 +5,7 @@ using Sigil.Domain.Enums;
 
 namespace Sigil.Application.Models.Issues;
 
+/// <param name="Context">Circumstances of a representative event, for an issue without a culprit.</param>
 public record IssueSummary(
     int Id,
     string? Title,
@@ -20,7 +21,13 @@ public record IssueSummary(
     int? MergeSetId = null,
     int MergeSetSize = 0,
     ISet<string>? SystemTagKeys = null,
-    bool IsUnviewed = false);
+    bool IsUnviewed = false,
+    IssueContext? Context = null);
+
+/// <summary>What is known about an issue whose events name no place in the code, as those of a plain message.</summary>
+/// <param name="Transaction">What the application was doing: a screen of a mobile app, a job, or a route.</param>
+/// <param name="Logger">Name of the logger that reported the event.</param>
+public record IssueContext(string? Transaction, string? Logger, string? Release, string? Environment);
 
 /// <param name="TitlePattern">What the messages of the group have in common, when they differ in some values.</param>
 public record IssueDetailResponse(

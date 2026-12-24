@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models;
+using Sigil.Application.Models.Issues;
 using Sigil.Application.Models.Search;
 using Sigil.Domain.Entities;
 using Sigil.Domain.Enums;
@@ -64,6 +65,33 @@ public class IssueSearchGrammarTests(TestDatabaseFixture fixture)
         var result = await Create(ctx).GetIssueSummariesAsync(project.Id, new IssueQueryParams { Search = "Order 812" });
 
         result.Items.Should().ContainSingle().Which.Title.Should().Be("Order 812 was rejected");
+    }
+
+    // ── Context ──────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task GetSummaries_IssueWithoutCulprit_TellsTheCircumstancesOfItsExampleEvent()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var release = await TestHelper.CreateReleaseAsync(ctx, project.Id, UniqueRelease());
+        var plain = await TestHelper.CreateIssueAsync(ctx, project.Id, "Sync finished late");
+        var placed = await TestHelper.CreateIssueAsync(ctx, project.Id, "Payment failed");
+        placed.Culprit = "Shop.Orders in Pay";
+        foreach (var issue in new[] { plain, placed })
+        {
+            var evt = await TestHelper.CreateEventAsync(ctx, project.Id, issue.Id, logger: "Shop.Sync", releaseId: release.Id);
+            await TestHelper.TagEventAsync(ctx, evt.Id, "transaction", "NightlySync");
+            await TestHelper.TagEventAsync(ctx, evt.Id, "environment", "staging");
+            issue.SuggestedEventId = evt.Id;
+        }
+        await ctx.SaveChangesAsync();
+
+        var result = await Create(ctx).GetIssueSummariesAsync(project.Id, new IssueQueryParams());
+
+        result.Items.Single(i => i.Id == plain.Id).Context
+            .Should().Be(new IssueContext("NightlySync", "Shop.Sync", release.RawName, "staging"));
+        result.Items.Single(i => i.Id == placed.Id).Context.Should().BeNull();
     }
 
     // ── release: ─────────────────────────────────────────────────────────────

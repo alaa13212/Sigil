@@ -5,6 +5,7 @@
 @using Sigil.Application.Models.Shared
 @using Sigil.Application.Models.Issues
 @using Sigil.Domain
+@using Sigil.Application.Services
 @using Sigil.Server.Client.Services
 @inject IIssueService IssueService
 @inject IBookmarkService BookmarkService
@@ -12,6 +13,7 @@
 @inject IssueTriage Triage
 @inject IssueQueue Queue
 @inject NavigationManager Navigation
+@inject ITagValueFormatter TagValueFormatter
 @implements IDisposable
 
 <PageTitle>@(updatedIssues > 0 ? $"({updatedIssues}) " : "")Issues — Sigil</PageTitle>
@@ -86,7 +88,7 @@
         <Icon Name="star" Filled="@(BookmarkedParam is true)" />
     </button>
 
-    <DateRangePicker Since="SinceParam" Until="UntilParam" RangeChanged="OnRangeChanged" />
+    <DateRangePicker AsSelect="true" Since="SinceParam" Until="UntilParam" RangeChanged="OnRangeChanged" />
     </div>
 </div>
 
@@ -151,6 +153,9 @@ else if (Response.Items.Count == 0)
 }
 else
 {
+    // A column of dashes would only take room from the messages
+    var anyOwner = Response.Items.Any(i => i.AssignedToName is not null);
+
     <div class="panel overflow-clip transition-opacity @(loading ? "opacity-60" : "")" aria-busy="@(loading ? "true" : "false")">
         @if (selectedIds.Count > 0)
         {
@@ -185,12 +190,15 @@ else
             <colgroup>
                 <col class="w-20 max-sm:w-11" />
                 <col />
-                <col class="w-32 max-lg:hidden" />
-                <col class="w-20 max-sm:w-16" />
-                <col class="w-18 max-lg:hidden" />
-                <col class="w-24 max-sm:hidden" />
-                <col class="w-24 max-xl:hidden" />
-                <col class="w-20 max-md:hidden" />
+                <col class="w-28 2xl:w-32 max-lg:hidden" />
+                <col class="w-18 max-sm:w-16" />
+                <col class="w-16 max-lg:hidden" />
+                <col class="w-23 max-sm:hidden" />
+                <col class="w-22 max-xl:hidden" />
+                @if (anyOwner)
+                {
+                    <col class="w-16 max-md:hidden" />
+                }
             </colgroup>
             <thead class="@(selectedIds.Count > 0 ? "sr-only" : "")">
                 <tr>
@@ -201,7 +209,10 @@ else
                     <th class="text-right max-lg:hidden" title="Distinct users in the stored events">Users</th>
                     @SortHeader("Last seen", IssueSortBy.LastSeen, "max-sm:hidden")
                     @SortHeader("Priority", IssueSortBy.Priority, "max-xl:hidden")
-                    <th class="max-md:hidden">Owner</th>
+                    @if (anyOwner)
+                    {
+                        <th class="max-md:hidden">Owner</th>
+                    }
                 </tr>
             </thead>
             <tbody>
@@ -229,7 +240,7 @@ else
                                 <span class="truncate">
                                     @if (!string.IsNullOrEmpty(issue.ExceptionType))
                                     {
-                                        <span class="font-semibold mr-1">@issue.ExceptionType</span>
+                                        <span class="font-semibold mr-1" title="@issue.ExceptionType">@ExceptionTypeName.Short(issue.ExceptionType)</span>
                                         <span class="text-muted">@issue.Title</span>
                                     }
                                     else if (!string.IsNullOrEmpty(issue.Title))
@@ -257,7 +268,14 @@ else
                                     <span class="tint" style="--tint: @(tagKey == SystemTags.Regression ? "var(--color-error)" : "var(--color-warning)")">@tagKey[SystemTags.Prefix.Length..]</span>
                                 }
                                 <span class="sm:hidden"><RelativeTime Value="issue.LastSeen" /></span>
-                                <span class="truncate" title="@issue.Culprit">@issue.Culprit</span>
+                                @if (!string.IsNullOrEmpty(issue.Culprit))
+                                {
+                                    <span class="truncate" title="@issue.Culprit">@MethodSignature.Shorten(issue.Culprit)</span>
+                                }
+                                else if (Circumstances(issue.Context) is { Length: > 0 } circumstances)
+                                {
+                                    <span class="truncate" title="@circumstances">@circumstances</span>
+                                }
                             </div>
                         </td>
                         <td class="max-lg:hidden text-muted">
@@ -282,16 +300,19 @@ else
                         </td>
                         <td class="max-sm:hidden text-muted"><RelativeTime Value="issue.LastSeen" /></td>
                         <td class="max-xl:hidden"><PriorityLabel Value="issue.Priority" /></td>
-                        <td class="max-md:hidden">
-                            @if (issue.AssignedToName is { } assignee)
-                            {
-                                <span title="@assignee"><Avatar Name="@assignee" /><span class="sr-only">@assignee</span></span>
-                            }
-                            else
-                            {
-                                <span class="text-muted" title="Unassigned">—</span>
-                            }
-                        </td>
+                        @if (anyOwner)
+                        {
+                            <td class="max-md:hidden">
+                                @if (issue.AssignedToName is { } assignee)
+                                {
+                                    <span title="@assignee"><Avatar Name="@assignee" /><span class="sr-only">@assignee</span></span>
+                                }
+                                else
+                                {
+                                    <span class="text-muted" title="Unassigned">—</span>
+                                }
+                            </td>
+                        }
                     </tr>
                 }
             </tbody>
@@ -422,6 +443,18 @@ else
     private bool updating;
 
     private bool AllSelected => Response is { Items.Count: > 0 } && selectedIds.Count == Response.Items.Count;
+
+    /// <summary>What to tell an issue by when no place in the code is known.</summary>
+    private string Circumstances(IssueContext? context)
+    {
+        if (context is null) return "";
+
+        var release = context.Release is { } name ? TagValueFormatter.Format("release", name) : null;
+        string?[] parts = context.Transaction is null && context.Logger is null
+            ? [release, context.Environment]
+            : [context.Transaction, context.Logger];
+        return string.Join(" · ", parts.Where(part => !string.IsNullOrEmpty(part)));
+    }
 
     private static readonly (string Label, IssueStatus? Value)[] statusOptions =
     [

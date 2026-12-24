@@ -268,6 +268,12 @@
     color: color-mix(in oklab, var(--color-base-content) 35%, transparent);
 }
 
+/* daisyUI leaves the label of a disabled button at 20%, too faint to read what is missing. */
+.btn:disabled:not(.join-item) { color: color-mix(in oklab, var(--color-base-content) 50%, transparent); }
+
+/* Without this, a long choice such as a release runs under the arrow. */
+select.select { overflow: clip; overflow-clip-margin: content-box; text-overflow: ellipsis; }
+
 /* Quiet alerts: the tint and the icon carry the state, the text stays readable. */
 .alert { border-color: var(--line); }
 .alert-info, .alert-success, .alert-warning, .alert-error {

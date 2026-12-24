@@ -6,6 +6,10 @@ using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Sigil.Server.Controllers.API;
+using Sigil.Domain.Enums;
+using Sigil.Application.Models.Teams;
+using Sigil.Application.Interfaces;
 using Sigil.Application.Authorization;
 using Sigil.Domain.Entities;
 using Sigil.Infrastructure.Persistence;
@@ -130,6 +134,52 @@ public partial class EndpointAccessTests(SigilHost host)
         }
     }
 
+    /// <summary>Requests that make somebody an owner, or that take the role from one.</summary>
+    [Theory]
+    [InlineData("promote themselves", "PUT", Caller.TeamAdmin, TeamRole.Owner)]
+    [InlineData("promote a member", "PUT", Caller.Member, TeamRole.Owner)]
+    [InlineData("add an owner", "POST", Caller.WithoutTeam, TeamRole.Owner)]
+    [InlineData("demote the owner", "PUT", Caller.TeamOwner, TeamRole.Member)]
+    [InlineData("remove the owner", "DELETE", Caller.TeamOwner, null)]
+    public async Task OwnerRole_IsOnlyChangedByOwnersAndAdministrators(string attempt, string method, Caller target, TeamRole? role)
+    {
+        foreach (var caller in new[] { Caller.Member, Caller.TeamAdmin, Caller.TeamOwner, Caller.Administrator })
+        {
+            var teamId = await CopyTeamAsync();
+            var before = await RoleAsync(teamId, target);
+
+            var response = await SendMemberRequestAsync(caller, method, teamId, target, role);
+
+            var after = await RoleAsync(teamId, target);
+            if (caller is Caller.TeamOwner or Caller.Administrator)
+            {
+                response.IsSuccessStatusCode.Should().BeTrue($"{caller} may {attempt}");
+                after.Should().Be(role);
+            }
+            else
+            {
+                response.StatusCode.Should().Be(HttpStatusCode.Forbidden, $"{caller} may not {attempt}");
+                after.Should().Be(before);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("PUT", Caller.Member, TeamRole.Admin)]
+    [InlineData("PUT", Caller.TeamAdmin, TeamRole.Member)]
+    [InlineData("POST", Caller.WithoutTeam, TeamRole.Admin)]
+    [InlineData("DELETE", Caller.Member, null)]
+    [InlineData("DELETE", Caller.TeamAdmin, null)]
+    public async Task TeamAdmin_StillManagesEverybodyBelowTheOwner(string method, Caller target, TeamRole? role)
+    {
+        var teamId = await CopyTeamAsync();
+
+        var response = await SendMemberRequestAsync(Caller.TeamAdmin, method, teamId, target, role);
+
+        response.IsSuccessStatusCode.Should().BeTrue();
+        (await RoleAsync(teamId, target)).Should().Be(role);
+    }
+
     [Fact]
     public async Task AdminEndpoint_IsRefusedToEverybodyElse()
     {
@@ -231,6 +281,23 @@ public partial class EndpointAccessTests(SigilHost host)
         }
 
         reached.Should().BeFalse(because);
+    }
+
+    private async Task<HttpResponseMessage> SendMemberRequestAsync(Caller caller, string method, int teamId, Caller target, TeamRole? role)
+    {
+        var members = $"api/teams/{teamId}/members";
+        return await host.Client(caller).SendAsync(method switch
+        {
+            "POST" => new HttpRequestMessage(HttpMethod.Post, members) { Content = JsonContent.Create(new AddTeamMemberRequest(host.UserId(target), role!.Value)) },
+            "PUT" => new HttpRequestMessage(HttpMethod.Put, $"{members}/{host.UserId(target)}") { Content = JsonContent.Create(new UpdateMemberRoleRequest(role!.Value)) },
+            _ => new HttpRequestMessage(HttpMethod.Delete, $"{members}/{host.UserId(target)}"),
+        });
+    }
+
+    private async Task<TeamRole?> RoleAsync(int teamId, Caller member)
+    {
+        using var scope = host.Services.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<ITeamRoleService>().GetUserRoleForTeamAsync(host.UserId(member), teamId);
     }
 
     /// <summary>A team with the same members as the one of the tests, for a request that may delete it.</summary>

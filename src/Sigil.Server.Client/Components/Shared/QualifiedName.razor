@@ -1,0 +1,11 @@
+@* A qualified name such as Shop.Orders.PaymentException, which breaks after a separator before it breaks inside of a word. *@
+@foreach (var part in Parts)
+{
+    @part<wbr />
+}
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+
+    private IEnumerable<string> Parts => System.Text.RegularExpressions.Regex.Split(Name, @"(?<=[.\\:/+])(?=\w)");
+}

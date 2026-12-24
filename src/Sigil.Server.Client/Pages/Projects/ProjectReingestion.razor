@@ -12,7 +12,7 @@
 
 <PageTitle>Re-ingestion — Sigil</PageTitle>
 
-<div class="max-w-3xl space-y-8">
+<div class="space-y-8">
     <SectionHeader Title="Re-ingestion" Description="Runs every stored event through the current filters, normalization rules and auto tags again. Events that now match an inbound filter are deleted. Issues that turn out to be the same error are combined into one, which keeps their comments, bookmarks and links.">
         <ManageOnly>
             <button type="button" class="btn btn-primary btn-sm" @onclick="StartReingestion" disabled="@(_hasActiveJob || _starting || _jobs is null)">

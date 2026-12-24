@@ -1,4 +1,5 @@
 @* Open issues to look at first, across every project the reader can see. *@
+@using Sigil.Application.Services
 @using Sigil.Application.Models.Issues
 @inject IIssueInboxService InboxService
 
@@ -62,7 +63,7 @@
                             <a href="/projects/@issue.ProjectId/issues/@issue.Id" class="stretched-link flex items-center gap-2 min-w-0">
                                 <SeverityBadge Level="issue.Level" />
                                 <span class="truncate" title="@issue.Culprit">
-                                    <span class="font-semibold mr-1">@(issue.ExceptionType ?? issue.Title ?? "No message")</span>
+                                    <span class="font-semibold mr-1" title="@issue.ExceptionType">@(issue.ExceptionType is { } type ? ExceptionTypeName.Short(type) : issue.Title ?? "No message")</span>
                                     @if (issue.ExceptionType is not null)
                                     {
                                         <span class="text-muted">@issue.Title</span>

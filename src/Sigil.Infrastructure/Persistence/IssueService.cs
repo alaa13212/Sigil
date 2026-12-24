@@ -602,6 +602,8 @@ internal class IssueService(
                 .ToDictionaryAsync(s => s.IssueId, s => s.LastViewedAt);
         }
 
+        var contexts = await GetContextsAsync(items);
+
         var summaries = items.Select(i =>
         {
             var ms = i.MergeSet;
@@ -620,10 +622,38 @@ internal class IssueService(
                 i.MergeSetId,
                 i.MergeSetId.HasValue ? memberCounts.GetValueOrDefault(i.MergeSetId.Value, 0) : 0,
                 stags,
-                isUnviewed);
+                isUnviewed,
+                contexts.GetValueOrDefault(i.Id));
         }).ToList();
 
         return new PagedResponse<IssueSummary>(summaries, totalCount, query.Page, query.PageSize);
+    }
+
+    private const string TransactionTag = "transaction";
+    private const string EnvironmentTag = "environment";
+
+    /// <summary>Circumstances of the issues that have no culprit to show, by their id.</summary>
+    private async Task<Dictionary<int, IssueContext>> GetContextsAsync(List<Issue> issues)
+    {
+        var withoutCulprit = issues.Where(i => i.SuggestedEventId.HasValue && LoggingFrames.DisplayCulprit(i.Culprit) is null).ToList();
+        if (withoutCulprit.Count == 0) return [];
+
+        var eventIds = withoutCulprit.Select(i => i.SuggestedEventId!.Value).ToList();
+        var rows = await dbContext.Events
+            .Where(e => eventIds.Contains(e.Id))
+            .Select(e => new
+            {
+                e.Id,
+                e.Logger,
+                Release = e.Release != null ? e.Release.RawName : null,
+                Transaction = e.Tags.Where(t => t.TagKey!.Key == TransactionTag).Select(t => t.Value).FirstOrDefault(),
+                Environment = e.Tags.Where(t => t.TagKey!.Key == EnvironmentTag).Select(t => t.Value).FirstOrDefault(),
+            })
+            .ToDictionaryAsync(e => e.Id, e => new IssueContext(e.Transaction, e.Logger, e.Release, e.Environment));
+
+        return withoutCulprit
+            .Where(i => rows.ContainsKey(i.SuggestedEventId!.Value))
+            .ToDictionary(i => i.Id, i => rows[i.SuggestedEventId!.Value]);
     }
 
     public async Task<IssueDetailResponse?> GetIssueDetailAsync(int issueId)

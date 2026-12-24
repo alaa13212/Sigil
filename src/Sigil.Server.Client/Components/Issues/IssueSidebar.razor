@@ -57,11 +57,19 @@
                 <dd class="justify-self-end font-medium tabular-nums">@(users > 0 ? users.ToString("N0") : "Not reported")</dd>
             }
 
-            <dt class="text-muted self-start">First seen</dt>
-            <dd class="text-right min-w-0">@Seen(Issue.FirstSeen, Issue.FirstRelease)</dd>
+            @if (Issue.OccurrenceCount == 1)
+            {
+                <dt class="text-muted">Seen</dt>
+                <dd class="text-right min-w-0"><RelativeTime Value="Issue.LastSeen" /></dd>
+            }
+            else
+            {
+                <dt class="text-muted self-start">First seen</dt>
+                <dd class="text-right min-w-0">@Seen(Issue.FirstSeen, IsInOneRelease ? null : Issue.FirstRelease)</dd>
 
-            <dt class="text-muted self-start">Last seen</dt>
-            <dd class="text-right min-w-0">@Seen(Issue.LastSeen, Issue.LastRelease)</dd>
+                <dt class="text-muted self-start">Last seen</dt>
+                <dd class="text-right min-w-0">@Seen(Issue.LastSeen, IsInOneRelease ? null : Issue.LastRelease)</dd>
+            }
 
             @if (Issue.MergeSet is not null)
             {
@@ -128,7 +136,7 @@
         </section>
     }
 
-    @if (Tags.Varying.Count + Tags.Shared.Count > 0)
+    @if (Tags.Varying.Count + SharedTags.Count > 0)
     {
         <section class="panel px-4 py-3 space-y-4">
             <h2 class="font-semibold">Tags</h2>
@@ -170,7 +178,7 @@
                     }
                 </div>
             }
-            @if (Tags.Shared.Count > 0)
+            @if (SharedTags.Count > 0)
             {
                 <div class="@(Tags.Varying.Count > 0 ? "pt-3 border-t border-line" : "")">
                     @if (Issue.OccurrenceCount > 1)
@@ -178,7 +186,7 @@
                         <h3 class="text-xs font-medium text-muted mb-1.5">Same in every event</h3>
                     }
                     <dl class="grid grid-cols-[fit-content(45%)_minmax(0,1fr)] gap-x-4 gap-y-1 text-[0.8125rem]">
-                        @foreach (var tag in Tags.Shared)
+                        @foreach (var tag in SharedTags)
                         {
                             <dt class="text-muted truncate" title="@tag.Key">@tag.Key</dt>
                             <dd class="truncate text-right" title="@tag.Values[0].Value"><TagLink ProjectId="Issue.ProjectId" Key="@tag.Key" Value="@tag.Values[0].Value" /></dd>
@@ -201,6 +209,14 @@
 
     /// <summary>The tags of the issue without those Sigil sets itself.</summary>
     [Parameter] public IssueTagSpread Tags { get; set; } = IssueTagSpread.Empty;
+
+    /// <summary>Keys of tags whose value the page shows elsewhere. They are still listed when they differ between events.</summary>
+    [Parameter] public IReadOnlySet<string> ShownTags { get; set; } = new HashSet<string>();
+
+    private List<IssueTagGroup> SharedTags => [.. Tags.Shared.Where(t => !ShownTags.Contains(t.Key))];
+
+    /// <summary>Whether naming the release twice would say nothing about when the issue came or went.</summary>
+    private bool IsInOneRelease => Issue.FirstRelease == Issue.LastRelease;
 
     /// <summary>Distinct users in the events of the issue, or <c>null</c> while unknown.</summary>
     [Parameter] public int? AffectedUsers { get; set; }

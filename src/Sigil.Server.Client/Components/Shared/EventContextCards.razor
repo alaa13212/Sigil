@@ -99,15 +99,14 @@
     /// <summary>Keys of the tags that every event of the issue has with the same value, when the page lists them elsewhere.</summary>
     [Parameter] public IReadOnlySet<string>? SharedTags { get; set; }
 
-    /// <summary>Tags with a place of their own above the stack trace.</summary>
-    private static readonly string[] HighlightedTags = ["environment", "release"];
-
     private List<TagSummary> _tags = [];
     private int _sharedCount;
 
     protected override void OnParametersSet()
     {
-        var tags = EventDetail.Tags.Where(t => !HighlightedTags.Contains(t.Key)).ToList();
+        // The facts above the stack trace already say these
+        var repeated = EventFacts.RepeatedTags(EventDetail);
+        var tags = EventDetail.Tags.Where(t => !repeated.Contains(t.Key)).ToList();
         _tags = [.. tags.Where(t => SharedTags?.Contains(t.Key) != true).OrderBy(t => t.Key)];
         _sharedCount = tags.Count - _tags.Count;
     }

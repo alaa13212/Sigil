@@ -101,12 +101,13 @@ All four are per-project, rule-based, and applied during digestion.
 - Notice of new activity while the list is open, applied when you choose
 - Sort by last seen, first seen, occurrence count, or priority
 - Activity sparkline and affected user count per issue row
+- Issues without a place in the code show the transaction, logger, release and environment of their representative event
 - Titles show the message of a representative event instead of its normalized form; the issue page also shows the pattern that groups them
 - Bulk triage: select several issues to resolve, ignore, reopen, assign or prioritize them at once, with undo for status changes
 - "Needs attention" on the overview: open issues across your projects, by most active, new, regressed or assigned to you
 
 **Issue Detail**
-- Representative event with inline stack trace viewer (in-app frame highlighting)
+- Representative event with inline stack trace viewer (in-app frame highlighting; when the SDK marked no frame as in-app, the likely starting point stands out and logging and runtime frames are folded)
 - Event summary (request, environment, release, user, browser, system, runtime), and copying the event as Markdown
 - Event timeline with navigation between events
 - List of all events that shows what differs between them: request, user, browser, environment and release
