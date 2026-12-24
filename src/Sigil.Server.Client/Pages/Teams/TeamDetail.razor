@@ -41,7 +41,7 @@ else
     </PageHeader>
 
     <div class="max-w-4xl space-y-8">
-        <TeamMembersCard TeamId="TeamId" Team="Team" AllUsers="AllUsers" CanManage="_canManage" CurrentUserId="_currentUserId" OnChanged="OnMembersChangedAsync" />
+        <TeamMembersCard TeamId="TeamId" Team="Team" AllUsers="AllUsers" CanManage="_canManage" CanManageOwners="_canManageOwners" CurrentUserId="_currentUserId" OnChanged="OnMembersChangedAsync" />
 
         <TeamProjectsCard TeamId="TeamId" Team="Team" CanManage="_canManage" />
     </div>
@@ -71,6 +71,7 @@ else
 
     private Guid _currentUserId;
     private bool _canManage;
+    private bool _canManageOwners;
     private bool _failed;
     private bool loading = true;
     private bool saving;
@@ -110,6 +111,7 @@ else
             _failed = false;
             var access = await Access.GetAsync();
             _canManage = access.OnTeam(TeamId, SigilPermissions.CanManageTeam);
+            _canManageOwners = access.OnTeam(TeamId, SigilPermissions.CanManageTeamOwners);
             Team = await TeamService.GetTeamDetailAsync(TeamId);
 
             // Only an administrator can list the accounts of the instance

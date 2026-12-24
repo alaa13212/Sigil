@@ -13,7 +13,7 @@
     </SectionHeader>
     @if (AllUsers is null)
     {
-        <p class="text-muted -mt-2 mb-3">@(CanManage ? "You can change roles and remove members. Ask an administrator to add someone, as only they can see all accounts." : "Admins and owners of the team change roles and remove members.")</p>
+        <p class="text-muted -mt-2 mb-3">@(CanManage ? $"You can change roles and remove members{(CanManageOwners ? "" : ", except owners")}. Ask an administrator to add someone, as only they can see all accounts." : "Admins and owners of the team change roles and remove members.")</p>
     }
 
     @if (Team.Members.Count == 0)
@@ -34,7 +34,7 @@
                             <div class="text-muted truncate">@member.Email</div>
                         }
                     </div>
-                    @if (!CanManage)
+                    @if (!CanManage || (member.Role is TeamRole.Owner && !CanManageOwners))
                     {
                         <span class="text-muted">@member.Role</span>
                     }
@@ -42,7 +42,7 @@
                     {
                         <select class="select select-sm w-28" aria-label="Role of @Label(member)" value="@member.Role"
                                 @onchange="e => ChangeRole(member, Enum.Parse<TeamRole>(e.Value!.ToString()!))">
-                            @foreach (var role in Enum.GetValues<TeamRole>())
+                            @foreach (var role in Enum.GetValues<TeamRole>().Where(r => r is not TeamRole.Owner || CanManageOwners))
                             {
                                 <option value="@role">@role</option>
                             }
@@ -92,6 +92,9 @@
 
     /// <summary>Whether the reader may change roles and members.</summary>
     [Parameter] public bool CanManage { get; set; }
+
+    /// <summary>Whether the reader may also decide who is an owner.</summary>
+    [Parameter] public bool CanManageOwners { get; set; }
 
     [Parameter] public Guid CurrentUserId { get; set; }
     [Parameter] public EventCallback OnChanged { get; set; }

@@ -12,6 +12,7 @@ public static class SigilPermissions
     // Team-scoped
     public const string CanViewTeam = "CanViewTeam";
     public const string CanManageTeam = "CanManageTeam";       // members, settings
+    public const string CanManageTeamOwners = "CanManageTeamOwners"; // who is an owner; checked with the member it is about
 
     // Admin
     public const string CanAccessAdmin = "CanAccessAdmin";     // admin pages
