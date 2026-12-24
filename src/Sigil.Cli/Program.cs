@@ -19,6 +19,9 @@ internal static class Program
             Settings = new SettingsStore(SettingsStore.DefaultPath()),
             Variable = Environment.GetEnvironmentVariable,
             Prompt = ConsolePrompt.Read,
+            InputRedirected = Console.IsInputRedirected,
+            OpenBrowser = Browser.Open,
+            MachineName = Environment.MachineName,
             Width = Console.IsOutputRedirected ? null : TerminalWidth(),
         });
         return await app.RunAsync(args);

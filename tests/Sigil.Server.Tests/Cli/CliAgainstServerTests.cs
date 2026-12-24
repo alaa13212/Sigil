@@ -22,6 +22,7 @@ public class CliAgainstServerTests(SigilHost host)
             Settings = new SettingsStore(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "config.json")),
             Variable = name => name switch { "SIGIL_URL" => "http://localhost", "SIGIL_TOKEN" => token, _ => null },
             Prompt = (_, _) => throw new InvalidOperationException("Nothing should be asked."),
+            OpenBrowser = _ => throw new InvalidOperationException("No page should be opened."),
         });
         return (await app.RunAsync(args), output.ToString(), error.ToString());
     }

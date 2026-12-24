@@ -1,0 +1,102 @@
+@page "/cli/login"
+@using Sigil.Application.Models.Auth
+@using Sigil.Server.Client.Services
+@layout SetupLayout
+@attribute [Authorize]
+@inject ActionRunner Actions
+@inject ICliLoginApprovalService LoginService
+
+<PageTitle>Command line login — Sigil</PageTitle>
+
+<div class="w-full max-w-sm">
+    <h1 class="mb-8 flex items-baseline justify-center gap-3 text-xl font-semibold">
+        <span class="text-3xl leading-none" lang="ar">سجل</span>Command line login
+    </h1>
+
+    <div class="panel p-6">
+        @if (_approved is { } approved)
+        {
+            <div class="space-y-1" role="status">
+                <h2 class="font-semibold flex items-center gap-2"><Icon Name="@(approved ? "circle-check" : "x")" Class="@(approved ? "size-4 text-success" : "size-4")" />@(approved ? "Login approved" : "Login refused")</h2>
+                <p class="text-muted">@(approved ? "Return to your terminal. You can close this page." : "The program got no access. You can close this page.")</p>
+            </div>
+        }
+        else if (_login is not null)
+        {
+            <div class="space-y-4">
+                <p><strong class="font-semibold break-words">@_login.ClientName</strong> asks to read data from Sigil as <AuthorizeView><strong class="font-semibold break-words">@context.User.Identity?.Name</strong></AuthorizeView>.</p>
+                <div class="text-center">
+                    <div class="text-muted">Your terminal must show this code</div>
+                    <div class="font-mono text-2xl font-semibold mt-1">@_login.UserCode</div>
+                </div>
+                <div class="alert alert-warning"><Icon Name="triangle-alert" />Approve only if you just ran sigil login yourself. If somebody sent you this link, refuse.</div>
+                <p class="text-muted">It can read what you can for 90 days and never changes your issues, projects or settings. You can revoke it in Settings → API tokens.</p>
+                @if (_error is not null)
+                {
+                    <div class="alert alert-error" role="alert"><Icon Name="circle-alert" />@_error</div>
+                }
+                <div class="flex gap-2">
+                    <button type="button" class="btn flex-1" disabled="@_busy" @onclick="() => Decide(false)">Refuse</button>
+                    <button type="button" class="btn btn-primary flex-1" disabled="@_busy" @onclick="() => Decide(true)">Approve</button>
+                </div>
+            </div>
+        }
+        else
+        {
+            <form class="space-y-4" @onsubmit="Find" @onsubmit:preventDefault>
+                <div>
+                    <label class="fieldset-legend" for="code">Code from your terminal</label>
+                    <input id="code" type="text" class="input w-full font-mono uppercase" placeholder="BCDF-GHJK" autocomplete="off" spellcheck="false" autofocus @bind="_code" @bind:event="oninput" />
+                </div>
+                @if (_error is not null)
+                {
+                    <div class="alert alert-error" role="alert"><Icon Name="circle-alert" />@_error</div>
+                }
+                <button type="submit" class="btn btn-primary w-full" disabled="@(_busy || string.IsNullOrWhiteSpace(_code))">@(_busy ? "Looking it up…" : "Continue")</button>
+            </form>
+        }
+    </div>
+</div>
+
+@code {
+    private const string NotWaiting = "No login waits under this code. It may have expired: run sigil login again.";
+
+    [SupplyParameterFromQuery] public string? Code { get; set; }
+
+    private string _code = "";
+    private PendingCliLogin? _login;
+    private bool? _approved;
+    private string? _error;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _code = Code ?? "";
+        if (!string.IsNullOrWhiteSpace(_code)) await Find();
+    }
+
+    private async Task Find()
+    {
+        _busy = true;
+        _error = await Actions.TryAsync(async () => { _login = await LoginService.FindAsync(_code.Trim()); }, "The code could not be looked up. Try again.")
+            ?? (_login is null ? NotWaiting : null);
+        _busy = false;
+    }
+
+    private async Task Decide(bool approve)
+    {
+        _busy = true;
+        var decided = false;
+        _error = await Actions.TryAsync(async () => { decided = await LoginService.DecideAsync(Guid.Empty, _login!.UserCode, approve); }, "Your answer was not saved. Try again.");
+        if (decided)
+        {
+            _approved = approve;
+        }
+        else if (_error is null)
+        {
+            _login = null;
+            _error = NotWaiting;
+        }
+        _busy = false;
+    }
+}

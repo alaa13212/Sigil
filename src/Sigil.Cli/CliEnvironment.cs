@@ -14,6 +14,14 @@ internal sealed class CliEnvironment
     /// <summary>Asks for a value. The second argument tells whether it is a secret, which is not shown.</summary>
     public required Func<string, bool, string?> Prompt { get; init; }
 
+    /// <summary>Whether the input comes from a file or another program, so nobody is there to answer.</summary>
+    public bool InputRedirected { get; init; }
+
+    /// <summary>Opens a page in the browser, if this machine has one to show.</summary>
+    public required Action<Uri> OpenBrowser { get; init; }
+
+    public string MachineName { get; init; } = "";
+
     /// <summary>Columns of the terminal, or <c>null</c> when the output goes to a file or another program.</summary>
     public int? Width { get; init; }
 

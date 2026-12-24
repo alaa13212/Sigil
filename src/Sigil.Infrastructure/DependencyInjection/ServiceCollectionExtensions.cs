@@ -76,6 +76,10 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<ICurrentUserService, CurrentUserService>();
         services.AddScoped<IApiTokenService, ApiTokenService>();
+        services.AddSingleton<CliLoginStore>();
+        services.AddScoped<CliLoginService>();
+        services.AddScoped<ICliLoginService>(UseExisting<CliLoginService>);
+        services.AddScoped<ICliLoginApprovalService>(UseExisting<CliLoginService>);
         services.AddScoped<IdentityProviderService>();
         services.AddScoped<IIdentityProviderService>(UseExisting<IdentityProviderService>);
         services.AddScoped<IIdentityProviderRuntimeConfigurationService>(UseExisting<IdentityProviderService>);

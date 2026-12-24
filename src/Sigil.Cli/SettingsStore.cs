@@ -3,7 +3,8 @@ using System.Text.Json;
 namespace Sigil.Cli;
 
 /// <summary>The server <c>sigil login</c> connected to.</summary>
-internal sealed record Settings(string Url, string Token);
+/// <param name="FromBrowser">Whether the token was made for this login, so that nothing else uses it.</param>
+internal sealed record Settings(string Url, string Token, bool FromBrowser = false);
 
 /// <summary>Keeps the settings in a file only its owner can read.</summary>
 internal sealed class SettingsStore(string path)
