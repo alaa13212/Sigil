@@ -47,6 +47,9 @@ internal class SigilDbContext(DbContextOptions<SigilDbContext> options) : Identi
     public DbSet<IssueTrackerConfig> IssueTrackerConfigs => Set<IssueTrackerConfig>();
     public DbSet<ExternalIssueLink> ExternalIssueLinks => Set<ExternalIssueLink>();
     public DbSet<ApiToken> ApiTokens => Set<ApiToken>();
+    public DbSet<IdentityProviderLink> IdentityProviderLinks => Set<IdentityProviderLink>();
+    public DbSet<IdentityProviderConnection> IdentityProviderConnections => Set<IdentityProviderConnection>();
+    public DbSet<IdentityProviderGroupMapping> IdentityProviderGroupMappings => Set<IdentityProviderGroupMapping>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

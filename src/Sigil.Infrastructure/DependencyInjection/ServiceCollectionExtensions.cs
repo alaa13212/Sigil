@@ -1,3 +1,4 @@
+using Sigil.Application.Models.IdentityProvider;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Microsoft.AspNetCore.Identity;
@@ -69,6 +70,14 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<ICurrentUserService, CurrentUserService>();
         services.AddScoped<IApiTokenService, ApiTokenService>();
+        services.AddScoped<IdentityProviderService>();
+        services.AddScoped<IIdentityProviderService>(UseExisting<IdentityProviderService>);
+        services.AddScoped<IIdentityProviderRuntimeConfigurationService>(UseExisting<IdentityProviderService>);
+        services.AddScoped<IIdentityProviderLoginService, IdentityProviderLoginService>();
+        services.AddHttpClient(IdentityProviderDocumentDownloader.ClientName, client => client.Timeout = TimeSpan.FromSeconds(30))
+            .ConfigurePrimaryHttpMessageHandler(() => RestrictedHttpHandler.Create());
+        services.AddHttpClient(IdentityProviderDefaults.OidcBackchannelClientName, client => client.Timeout = TimeSpan.FromSeconds(30))
+            .ConfigurePrimaryHttpMessageHandler(() => RestrictedHttpHandler.Create());
         services.AddScoped<TeamService>();
         services.AddScoped<ITeamService>(UseExisting<TeamService>);
         services.AddScoped<ITeamRoleService>(UseExisting<TeamService>);

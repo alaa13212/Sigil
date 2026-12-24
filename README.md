@@ -79,6 +79,7 @@ All four are per-project, rule-based, and applied during digestion.
 
 - **Email/password authentication** with cookie-based sessions for the UI
 - **Passkey Authentication**: login with a one-time passkey or with a **YubiKey**
+- **Single sign-on**: sign in through an external SAML or OpenID Connect identity provider (Okta, Entra ID, Keycloak, ADFS, …)
 - **Teams and projects**: group projects under a team and grant per-user roles (`Owner`, `Admin`, `Member`)
 - **Project-scoped authorization** enforced on every mutating API route
 - **Read-only API tokens**: create a token in **Settings → API Tokens** and present it as `Authorization: Bearer <token>`. A token authorizes `GET` and `HEAD` requests under `/api` only, never carries the admin role, and is refused by the endpoints that return a secret.
@@ -161,6 +162,49 @@ Each recommendation carries a severity, a description, an action link, and can b
 Sigil accepts events from any Sentry SDK. After creating a project, copy its DSN from the project settings page or the setup wizard.
 
 ## Configuration
+
+### Single Sign-On
+
+Identity providers are configured at runtime in **Settings → Single Sign-On**, no restart or redeploy needed.
+Set the host url first, since the URLs given to the identity provider are derived from it.
+
+#### SAML
+
+Sigil acts as a SAML service provider:
+
+1. Add a connection with the identity provider's entity id and metadata URL. The metadata is downloaded
+   immediately and refreshed every 30 minutes, so certificate rollovers are picked up automatically.
+2. Register Sigil with the identity provider using the values shown on the same page:
+
+   | Value         | URL                                    |
+   |---------------|----------------------------------------|
+   | Metadata URL  | `{host url}/saml/sp`                   |
+   | ACS URL       | `{host url}/saml/sp/Acs`               |
+   | Entity id     | `{host url}/saml/sp`                   |
+
+#### OpenID Connect
+
+1. Register a confidential web application with the identity provider, using the authorization code flow.
+2. Add a connection with the issuer URL (https), the client id and the client secret. PKCE is always used.
+   The issuer must match the one in `{issuer}/.well-known/openid-configuration`.
+3. Register the redirect URI shown on the connection: `{host url}/oidc/callback/{connection id}`.
+
+The default scopes are `openid profile email`. Add the scope your provider needs to return groups, if any.
+Users are identified by their `sub` claim, and sign-in is refused when `email_verified` is false.
+
+#### Access
+
+Map identity provider groups to Sigil teams and roles on the connection. Teams are created on demand when a
+group references a team that does not exist yet, and a group can grant the global admin role. Group names are
+matched as a whole, so distinguished names can be used.
+
+Sign-in is offered for every enabled connection on the login page. A user signing in for the first time is
+created with pending access and has to be approved by an administrator in **Settings → Single Sign-On**. An
+account is tied to the connection it was approved for; other connections cannot sign in to it.
+
+> Serve the instance over HTTPS when a SAML identity provider is on another site. Browsers only send the
+> cross-site assertion cookie over HTTPS, so a plain HTTP instance can only complete a sign-in with an
+> identity provider that shares the same site.
 
 Configuration via environment variables (see `.env.example`):
 
