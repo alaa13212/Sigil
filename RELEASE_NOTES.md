@@ -1,51 +1,74 @@
-# Sigil v0.8.2
+# Sigil v0.9.0
 
-The event listing shows the real failure, and a nested query parameter no longer crashes
-navigation.
+Single sign-on through SAML 2.0 and OpenID Connect.
 
-**1 commit · 1469 → 1484 tests · no new runtime dependency.**
+Users can sign in through an external identity provider such as Okta, Entra ID, Keycloak
+or ADFS. Providers are configured in the interface, and Sigil keeps issuing its own
+session, so roles and team permissions work as before.
+
+**1484 → 1564 tests · two new runtime dependencies: `Sustainsys.Saml2.AspNetCore2` and
+`Microsoft.AspNetCore.Authentication.OpenIdConnect`.**
 
 ---
 
-## Reliability
+## Single sign-on
 
-### The event listing shows the real failure
+### Providers are configured at runtime
 
-Razor binds a bare attribute value as a string literal when the component parameter is a
-string, so `Error="_error"` handed the event table the text "_error" instead of the
-message of the failure. The alert box was drawn on every listing, a permanent
-placeholder named nothing, and the failure that actually occurred was hidden behind it.
+An administrator adds identity providers in **Settings → Single Sign-On**, without a
+restart. Every enabled provider appears as a button on the sign-in page, next to
+email and password and passkeys.
 
-The value is bound as an expression now, so the box carries the failure that occurred
-and stays away when the listing loaded.
+- **SAML 2.0**: Sigil acts as a service provider. The metadata of the identity provider
+  is downloaded when the connection is saved and refreshed every 30 minutes, so a
+  certificate rollover is picked up automatically.
+- **OpenID Connect**: the authorization code flow with PKCE. The issuer must use https.
+  The client secret is stored encrypted and is never shown again.
 
-### Navigation no longer crashes on a nested query parameter
+The values to register with the identity provider are shown on the same page.
 
-A nested component may not declare `[SupplyParameterFromQuery]`: the provider adds it to
-the set it enumerates when the location changes, and the navigation then fails with
-`InvalidOperation_EnumFailedVersion`
-([dotnet/aspnetcore#57746](https://github.com/dotnet/aspnetcore/issues/57746)). The
-events tab of an issue and the event panel both declared the listing query keys, so
-moving between the events of an issue took the page down.
+### An administrator approves every new user
 
-Both take their values as ordinary component parameters now, and the issue detail page
-binds the listing query keys and passes them down. Only pages bind the query string.
+A user signing in for the first time is created with pending access and appears under
+**Access Requests** until an administrator approves or rejects them. A request for an
+email that already has a Sigil account is flagged, because approving it lets the
+identity provider sign in to that account.
 
-### One place builds the listing filters
+An approval holds for one connection. Another identity provider that asserts the same
+email cannot sign in to the account. With OpenID Connect the subject has to match as
+well, and an email the provider reports as unverified is refused.
 
-The listing filters were assembled in three components, each of which parsed the query
-string its own way. `EventQueryParamsFactory` builds them in one place now: a missing or
-malformed value falls back to the default, which is the newest events first, on the first
-page, without a severity, a release or a date bound.
+### Groups map to teams and roles
 
-A reflection test over the client assembly fails when a component that is not a page
-declares a query parameter, and a test over the razor files fails when a member name is
-handed to a string parameter without an `@`.
+Identity provider groups grant team memberships, roles and the global admin role. Teams
+are created on demand, and a default team can be set for users without a matching group.
+The access is reconciled on every sign-in, so it is revoked when a user leaves a group.
+Access granted by an administrator is left untouched.
+
+### Limits
+
+- Serve Sigil over HTTPS when a SAML identity provider is on another site. Browsers only
+  send the cross-site cookie it needs over HTTPS.
+- Signing out ends the Sigil session only, not the one at the identity provider.
+- Moving a user to another connection requires deleting the old connection.
+
+---
+
+## Security
+
+The session cookie is `SameSite=Lax` instead of `Strict`. With `Strict` the browser
+withheld it after the redirect from an identity provider, and when Sigil was opened from
+a link on another site. `Lax` still withholds it from cross-site POST requests.
 
 ---
 
 ## Upgrading
 
-The Docker image is published as `ghcr.io/alaa13212/sigil:0.8.2` and `:latest`.
+The Docker image is published as `ghcr.io/alaa13212/sigil:0.9.0` and `:latest`.
 
-No migration is included, and existing installations need no configuration change.
+One migration is included, `AddIdentityProviders`. It is applied by the setup wizard or by
+the maintenance migration endpoint, exactly as before. Apply it right after upgrading:
+sign in as an administrator and Sigil offers it.
+
+Existing installations need no configuration change. Set the host url before adding an
+identity provider, since the URLs to register are derived from it.
