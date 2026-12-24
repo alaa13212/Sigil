@@ -1,302 +1,261 @@
 @page "/projects/{ProjectId:int}/issues"
 @attribute [Authorize]
-@implements IShortcutTarget
-@implements IDisposable
 @using System.Web
-@using Sigil.Application.Input
+@using Sigil.Application.Models.Projects
 @using Sigil.Application.Models.Shared
 @using Sigil.Application.Models.Issues
-@using Sigil.Application.Models.Teams
 @using Sigil.Domain
 @using Sigil.Server.Client.Services
 @inject IIssueService IssueService
 @inject IBookmarkService BookmarkService
 @inject IRecommendationService RecommendationService
-@inject IProjectService ProjectService
-@inject ITeamService TeamService
-@inject ShortcutTargetRegistry ShortcutTargets
+@inject IssueTriage Triage
 @inject NavigationManager Navigation
 
 <PageTitle>Issues — Sigil</PageTitle>
 
-<PageBreadcrumb Items="@([ new PageBreadcrumb.BreadcrumbItem("Projects", "/"), new PageBreadcrumb.BreadcrumbItem("Issues") ])" />
+<PageHeader Title="Issues" ProjectId="ProjectId" Count="Response?.TotalCount">
+    @if (recommendationCount > 0)
+    {
+        <a href="@($"/projects/{ProjectId}/issues/recommendations")" class="btn btn-sm btn-ghost">
+            <Icon Name="lightbulb" Class="size-4 text-warning" />
+            @recommendationCount setup @(recommendationCount == 1 ? "recommendation" : "recommendations")
+        </a>
+    }
+</PageHeader>
 
-<!-- Recommendations banner -->
-@if (recommendationCount > 0)
-{
-    <div class="alert alert-warning shadow-sm mb-4">
-        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
-        </svg>
-        <span>
-            <strong>@recommendationCount @(recommendationCount == 1 ? "recommendation" : "recommendations")</strong>
-            to improve your error tracking setup.
-        </span>
-        <a href="@($"/projects/{ProjectId}/issues/recommendations")" class="btn btn-sm btn-warning">View</a>
-    </div>
-}
-
-<div class="bg-base-100 p-4 space-y-4">
-
-
-    <!-- Header -->
-    <div class="flex items-center justify-between">
-        <h1 class="text-2xl font-bold">Issues</h1>
-        @if (Response is not null)
-        {
-            <span class="text-sm opacity-60">@Response.TotalCount total</span>
-        }
-    </div>
-
-    <!-- Filters -->
-    <div class="flex flex-wrap gap-2 items-center">
-        <!-- Status tabs -->
-        <form >
-            <input class="btn btn-sm btn-square @(StatusFilter == null ? "bg-primary" : "")" type="reset" value="All" @onclick="() => SetStatusFilter(null)"/>
-            @foreach (var s in statusOptions)
-            {
-                <input class="btn btn-sm" type="radio" name="status" checked="@(StatusFilter == s.Value)" @onclick="() => SetStatusFilter(s.Value)" aria-label="@s.Label"/>
-            }
-        </form>
-        
-        <!-- Bookmarked filter -->
-        <button class="btn btn-sm @(BookmarkedParam is true ? "btn-warning" : "")"
-                @onclick="ToggleBookmarkedFilter" title="@(BookmarkedParam is true ? "Showing bookmarked" : "Show bookmarked")">
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="@(BookmarkedParam is true ? "currentColor" : "none")" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z" />
-            </svg>
+<!-- Status -->
+<div class="flex gap-5 overflow-x-auto border-b border-line mb-4" role="group" aria-label="Status">
+    @foreach (var option in statusOptions)
+    {
+        var isActive = StatusFilter == option.Value;
+        <button type="button" aria-pressed="@(isActive ? "true" : "false")" @onclick="() => SetStatusFilter(option.Value)"
+                class="py-2 -mb-px border-b-2 font-medium whitespace-nowrap cursor-pointer transition-colors @(isActive ? "border-base-content" : "border-transparent text-muted hover:text-base-content")">
+            @option.Label
         </button>
-
-        <!-- Severity filter -->
-        <label class="select select-sm w-48">
-            <span class="label">Severity</span>
-            <select value="@(LevelParam?.ToString() ?? "")" @onchange="OnLevelChanged">
-                <option value="">All</option>
-                @foreach (Severity sev in Enum.GetValues<Severity>())
-                {
-                    <option value="@sev">@sev</option>
-                }
-            </select>
-        </label>
-
-        <!-- Sort -->
-        <label class="select select-sm w-48">
-            <span class="label">Sort @(SortDescending ? "▼" : "▲")</span>
-            <select value="@Sort" @onchange="OnSortChanged">
-                @foreach (var opt in sortOptions)
-                {
-                    <option value="@opt.Value">@opt.Label</option>
-                }
-            </select>
-        </label>
-        
-        <!-- Search -->
-        <form class="flex-1 min-w-48" @onsubmit="ApplySearch" @onsubmit:preventDefault>
-            <input type="text" placeholder="Search issues..." class="input input-sm w-full"
-                   @bind="searchText" @bind:event="oninput" />
-        </form>
-    </div>
-
-    <!-- Date range -->
-    <DateRangePicker Since="SinceParam" Until="UntilParam" RangeChanged="OnRangeChanged" />
-
-    <!-- Active filter chips -->
-    <ActiveFilterChips Chips="ActiveChips" Dismissed="DismissChip" />
-
-    <!-- Content -->
-    @if (loading)
-    {
-        <div class="flex justify-center py-16">
-            <span class="loading loading-spinner loading-lg"></span>
-        </div>
-    }
-    else if (loadError is not null)
-    {
-        <div class="alert alert-error">
-            <span>@loadError</span>
-            <button class="btn btn-sm" @onclick="LoadIssues">Retry</button>
-        </div>
-    }
-    else if (projectNotFound)
-    {
-        <EmptyState Title="Project not found" Description="This project does not exist or you do not have access to it." />
-    }
-    else if (Response is null || Response.Items.Count == 0)
-    {
-        <EmptyState Title="No issues found" Description="Try adjusting your filters or wait for events to come in." />
-    }
-    else
-    {
-        <fieldset class="fieldset" disabled="@(!HasSelection)">
-            <div class="flex flex-wrap items-center gap-2 p-3 bg-base-200 rounded-lg">
-                <span class="text-sm font-medium">@_selected.Count selected</span>
-
-                <button type="button" class="btn btn-primary btn-sm" @onclick="() => RunBulkStatus(IssueStatus.Resolved)">Resolve</button>
-                <button type="button" class="btn btn-sm" @onclick="() => RunBulkStatus(IssueStatus.Ignored)">Ignore</button>
-                <button type="button" class="btn btn-sm" @onclick="() => RunBulkStatus(IssueStatus.Ignored, true)">Ignore + future events</button>
-                <button type="button" class="btn btn-sm" @onclick="RunBulkBookmark">Bookmark</button>
-
-                <select class="select select-sm w-48" @onchange="OnAssigneeChanged">
-                    <option value="">Assign to…</option>
-                    @foreach (var member in _assignees)
-                    {
-                        <option value="@member.UserId">@(member.DisplayName ?? member.Email ?? "Unnamed member")</option>
-                    }
-                </select>
-                <button type="button" class="btn btn-sm" @onclick="RunBulkAssign" disabled="@(!HasAssignee)">Assign</button>
-                <button type="button" class="btn btn-sm" @onclick="RunBulkUnassign">Unassign</button>
-
-                <button type="button" class="btn btn-ghost btn-sm" @onclick="ClearSelection">Clear</button>
-
-                @if (!string.IsNullOrEmpty(_bulkError))
-                {
-                    <span class="text-sm text-error">@_bulkError</span>
-                }
-            </div>
-        </fieldset>
-
-        <div class="overflow-x-auto">
-            <table class="table table-zebra table-sm">
-                <thead>
-                    <tr>
-                        <th class="w-8">
-                            <input type="checkbox" class="checkbox checkbox-sm"
-                                   checked="@AllOnPageSelected"
-                                   @onchange="e => ToggleSelectAll((bool)(e.Value ?? false))"
-                                   title="Select every issue on this page" />
-                        </th>
-                        <th class="w-8"></th>
-                        <th>Issue</th>
-                        <SortableHeader Label="Severity"
-                                        Active="@(Sort == IssueSortBy.Level)"
-                                        Descending="@SortDescending"
-                                        Disabled="@SearchHasFreeText"
-                                        Title="@SortTitle"
-                                        OnClick="@(() => ToggleSort(IssueSortBy.Level))" />
-                        <th>Status</th>
-                        <SortableHeader Label="Priority"
-                                        Active="@(Sort == IssueSortBy.Priority)"
-                                        Descending="@SortDescending"
-                                        Disabled="@SearchHasFreeText"
-                                        Title="@SortTitle"
-                                        OnClick="@(() => ToggleSort(IssueSortBy.Priority))" />
-                        <SortableHeader Label="Events" Class="text-right"
-                                        Active="@(Sort == IssueSortBy.OccurrenceCount)"
-                                        Descending="@SortDescending"
-                                        Disabled="@SearchHasFreeText"
-                                        Title="@SortTitle"
-                                        OnClick="@(() => ToggleSort(IssueSortBy.OccurrenceCount))" />
-                        <th class="w-28">Last 14d</th>
-                        <SortableHeader Label="Last Seen"
-                                        Active="@(Sort == IssueSortBy.LastSeen)"
-                                        Descending="@SortDescending"
-                                        Disabled="@SearchHasFreeText"
-                                        Title="@SortTitle"
-                                        OnClick="@(() => ToggleSort(IssueSortBy.LastSeen))" />
-                        <th>Assigned</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var issue in Response.Items)
-                    {
-                        var isMerged = issue.MergeSetId.HasValue;
-                        var targetUrl = $"/projects/{ProjectId}/issues/{issue.Id}";
-                        var isBookmarked = bookmarkedIssueIds.Contains(issue.Id);
-                        <tr id="@($"issue-row-{issue.Id}")" class="hover:bg-base-300 relative @(_selected.Contains(issue.Id) ? "bg-primary/5" : "") @FocusRowClass(issue.Id)">
-                            <td @onclick:stopPropagation="true">
-                                <input type="checkbox" class="checkbox checkbox-sm"
-                                       checked="@_selected.Contains(issue.Id)"
-                                       @onchange="e => ToggleSelect(issue.Id, (bool)(e.Value ?? false))" />
-                            </td>
-                            <td @onclick:stopPropagation="true">
-                                <button class="btn btn-ghost btn-xs p-0" @onclick="() => ToggleIssueBookmark(issue.Id)"
-                                        title="@(isBookmarked ? "Remove bookmark" : "Bookmark")">
-                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 @(isBookmarked ? "text-warning" : "opacity-30")"
-                                         fill="@(isBookmarked ? "currentColor" : "none")" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z" />
-                                    </svg>
-                                </button>
-                            </td>
-                            <td>
-                                <a href="@targetUrl" class="stretched-link after:start-20! cursor-pointer"></a>
-                                <div class="font-semibold flex items-center gap-1.5">
-                                    @if (issue.IsUnviewed)
-                                    {
-                                        <span class="w-2 h-2 rounded-full bg-primary shrink-0" title="New activity since your last visit"></span>
-                                    }
-                                    @if (isMerged && issue.MergeSetSize > 1)
-                                    {
-                                        <!-- Stacked layers icon for merged issues -->
-                                        <span class="badge badge-sm badge-neutral gap-1" title="Merged issue group (@issue.MergeSetSize members)">
-                                            <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
-                                            </svg>
-                                            @issue.MergeSetSize
-                                        </span>
-                                    }
-                                    @if (issue.SystemTagKeys is not null)
-                                    {
-                                        @foreach (var tagKey in issue.SystemTagKeys)
-                                        {
-                                            var label = tagKey[SystemTags.Prefix.Length..];
-                                            var css = tagKey == SystemTags.Regression ? "badge-error"
-                                                    : tagKey == SystemTags.HighVolume  ? "badge-info"
-                                                    : "badge-warning";
-                                            <span class="badge badge-sm text-nowrap @css">@label</span>
-                                        }
-                                    }
-                                    @if (!string.IsNullOrEmpty(issue.ExceptionType))
-                                    {
-                                        <span class="opacity-80">@issue.ExceptionType: </span>
-                                    }
-                                    @if (!string.IsNullOrEmpty(issue.Title))
-                                    {
-                                        <p class="line-clamp-1">@issue.Title</p>
-                                    }
-                                    else
-                                    {
-                                        <p class="line-clamp-1 opacity-50 italic">No message</p>
-                                    }
-                                </div>
-                                @if (!string.IsNullOrEmpty(issue.Culprit))
-                                {
-                                    <div class="text-xs opacity-60">@issue.Culprit</div>
-                                }
-                            </td>
-                            <td><SeverityBadge Level="issue.Level" /></td>
-                            <td><StatusBadge Status="issue.Status" /></td>
-                            <td class="text-sm @(@issue.Priority == Priority.Low? "opacity-70" : "")">@issue.Priority</td>
-                            <td class="text-right font-mono">@issue.OccurrenceCount</td>
-                            <td class="opacity-60">
-                                @if (_histograms.TryGetValue(issue.Id, out var hist))
-                                {
-                                    <Sparkline Data="hist" Width="100" Height="20" />
-                                }
-                            </td>
-                            <td><RelativeTime Value="issue.LastSeen" /></td>
-                            <td class="text-sm opacity-70">@(issue.AssignedToName ?? "—")</td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
-
-        <Pagination Page="currentPage" TotalCount="Response.TotalCount" PageSize="PageSize"/>
     }
 </div>
 
-@if (_toast is not null)
+<!-- Filters -->
+<div class="flex flex-wrap gap-2 items-center mb-3">
+    <form class="flex-1 basis-64" @onsubmit="ApplySearch" @onsubmit:preventDefault>
+        <label class="input input-sm w-full">
+            <Icon Name="search" Class="size-4 text-muted" />
+            <input type="search" placeholder="Search text, or key:value such as environment:production" aria-label="Search issues"
+                   data-search @bind="searchText" @bind:event="oninput" />
+            <kbd class="kbd kbd-xs max-sm:hidden">/</kbd>
+        </label>
+    </form>
+
+    <select class="select select-sm w-36" aria-label="Severity" value="@(LevelParam?.ToString() ?? "")" @onchange="OnLevelChanged">
+        <option value="">Any severity</option>
+        @foreach (Severity sev in Enum.GetValues<Severity>().Reverse())
+        {
+            <option value="@sev">@sev</option>
+        }
+    </select>
+
+    <select class="select select-sm w-40" aria-label="Sort by" value="@Sort" @onchange="OnSortChanged">
+        @foreach (var opt in sortOptions)
+        {
+            <option value="@opt.Value">@opt.Label</option>
+        }
+    </select>
+
+    <button type="button" class="btn btn-sm btn-square @(BookmarkedParam is true ? "btn-primary" : "bg-base-100 border-line")"
+            aria-pressed="@(BookmarkedParam is true ? "true" : "false")" aria-label="Bookmarked only" title="Bookmarked only"
+            @onclick="ToggleBookmarkedFilter">
+        <Icon Name="star" Filled="@(BookmarkedParam is true)" />
+    </button>
+
+    <DateRangePicker Since="SinceParam" Until="UntilParam" RangeChanged="OnRangeChanged" />
+</div>
+
+@if (ActiveChips.Count > 0)
 {
-    <div class="toast toast-end z-50">
-        <div class="alert alert-success shadow-sm">
-            <span class="text-sm">@_toast</span>
-            @if (_toastUndoIssueId is { } undoIssueId)
-            {
-                <button type="button" class="btn btn-xs btn-ghost" @onclick="() => UndoResolveAsync(undoIssueId)">Undo</button>
-            }
-            <button type="button" class="btn btn-xs btn-ghost btn-circle" @onclick="DismissToast">×</button>
-        </div>
+    <div class="mb-3">
+        <ActiveFilterChips Chips="ActiveChips" Dismissed="DismissChip" />
     </div>
+}
+
+<!-- Content -->
+@if (loadError is not null)
+{
+    <div class="alert alert-error">
+        <Icon Name="circle-alert" />
+        <span>@loadError</span>
+        <button class="btn btn-sm" @onclick="LoadIssues">Retry</button>
+    </div>
+}
+else if (projectNotFound)
+{
+    <div class="panel">
+        <EmptyState Icon="folder-plus" Title="Project not found" Description="This project does not exist or you do not have access to it.">
+            <a href="/" class="btn btn-sm">All projects</a>
+        </EmptyState>
+    </div>
+}
+else if (Response is null)
+{
+    <SkeletonRows Count="8" />
+}
+else if (Response.Items.Count == 0)
+{
+    <div class="panel">
+        @if (ActiveChips.Count > 0 || !string.IsNullOrWhiteSpace(SearchParam))
+        {
+            <EmptyState Icon="search" Title="No issues match these filters" Description="Remove a filter, or search every status.">
+                <a href="/projects/@ProjectId/issues?status=all" class="btn btn-sm">Clear filters</a>
+            </EmptyState>
+        }
+        else if (StatusFilter == DefaultStatus)
+        {
+            <EmptyState Icon="circle-check" Title="No open issues" Description="New errors appear here as soon as your application reports them.">
+                <button type="button" class="btn btn-sm" @onclick="() => SetStatusFilter(null)">Show all issues</button>
+                <a href="/projects/@ProjectId/settings" class="btn btn-sm btn-ghost">SDK setup</a>
+            </EmptyState>
+        }
+        else
+        {
+            <EmptyState Icon="circle-dot" Title="No issues here" Description="No issue of this project has this status." />
+        }
+    </div>
+}
+else
+{
+    <div class="panel overflow-clip transition-opacity @(loading ? "opacity-60" : "")" aria-busy="@(loading ? "true" : "false")">
+        @if (selectedIds.Count > 0)
+        {
+            <div class="sticky top-13 lg:top-0 z-20 flex flex-wrap items-center gap-1.5 min-h-10 px-3 py-1 bg-base-200 border-b border-line" role="toolbar" aria-label="Change the selected issues">
+                <input type="checkbox" class="checkbox checkbox-sm" checked="@AllSelected" @onchange="ToggleAll" aria-label="Select all issues on this page" />
+                <span class="font-medium tabular-nums ml-1 mr-2">@selectedIds.Count selected</span>
+                @if (StatusFilter is IssueStatus.Resolved or IssueStatus.Ignored or IssueStatus.ResolvedInFuture)
+                {
+                    <button type="button" class="btn btn-sm btn-primary" disabled="@updating" @onclick="() => ChangeStatus(IssueStatus.Open)"><Icon Name="rotate-ccw" />Reopen</button>
+                }
+                else
+                {
+                    <button type="button" class="btn btn-sm btn-primary" disabled="@updating" data-shortcut="e" @onclick="() => ChangeStatus(IssueStatus.Resolved)"><Icon Name="check" />Resolve</button>
+                    <button type="button" class="btn btn-sm btn-ghost" disabled="@updating" data-shortcut="i" @onclick="() => ChangeStatus(IssueStatus.Ignored)"><Icon Name="eye-off" />Ignore</button>
+                }
+                <AssigneeMenu ProjectId="ProjectId" CurrentUserId="currentUserId" Assigned="ChangeAssignee" Disabled="updating" TriggerClass="btn btn-sm btn-ghost">
+                    <Icon Name="user" />Assign
+                </AssigneeMenu>
+                <Menu TriggerClass="btn btn-sm btn-ghost" Disabled="updating">
+                    <Trigger><Icon Name="flame" />Priority</Trigger>
+                    <ChildContent>
+                        @foreach (var priority in Enum.GetValues<Priority>().Reverse())
+                        {
+                            <MenuItem OnClick="() => ChangePriority(priority)">@priority</MenuItem>
+                        }
+                    </ChildContent>
+                </Menu>
+                <button type="button" class="btn btn-sm btn-ghost ml-auto" @onclick="selectedIds.Clear">Clear</button>
+            </div>
+        }
+        <table class="table table-sm table-fixed">
+            <colgroup>
+                <col class="w-20 max-sm:w-11" />
+                <col />
+                <col class="w-32 max-lg:hidden" />
+                <col class="w-20 max-sm:w-16" />
+                <col class="w-24 max-sm:hidden" />
+                <col class="w-24 max-xl:hidden" />
+                <col class="w-20 max-md:hidden" />
+            </colgroup>
+            <thead class="@(selectedIds.Count > 0 ? "sr-only" : "")">
+                <tr>
+                    <th class="pl-3!"><input type="checkbox" class="checkbox checkbox-sm" checked="@AllSelected" @onchange="ToggleAll" aria-label="Select all issues on this page" /></th>
+                    <th class="px-0!">Issue</th>
+                    <th class="max-lg:hidden">Last 14 days</th>
+                    @SortHeader("Events", IssueSortBy.OccurrenceCount, "text-right")
+                    @SortHeader("Last seen", IssueSortBy.LastSeen, "max-sm:hidden")
+                    @SortHeader("Priority", IssueSortBy.Priority, "max-xl:hidden")
+                    <th class="max-md:hidden">Owner</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var issue in Response.Items)
+                {
+                    var isBookmarked = bookmarkedIssueIds.Contains(issue.Id);
+                    var isSelected = selectedIds.Contains(issue.Id);
+                    <tr @key="issue.Id" data-row class="relative hover:bg-base-content/4 @(isSelected ? "bg-accent/8" : "")">
+                        <td class="pl-3! align-top">
+                            <div class="relative z-2 w-fit flex items-center gap-2 pt-0.5">
+                                <input type="checkbox" class="checkbox checkbox-sm" data-row-select checked="@isSelected"
+                                       @onchange="() => ToggleSelection(issue.Id)" aria-label="Select this issue" />
+                                <button type="button" class="cursor-pointer max-sm:hidden @(isBookmarked ? "text-warning" : "text-muted/50 hover:text-base-content")" @onclick="() => ToggleIssueBookmark(issue.Id)"
+                                        aria-pressed="@(isBookmarked ? "true" : "false")" aria-label="Bookmark" title="@(isBookmarked ? "Remove bookmark" : "Bookmark")">
+                                    <Icon Name="star" Filled="isBookmarked" />
+                                </button>
+                            </div>
+                        </td>
+                        <td class="align-top px-0!">
+                            <a href="/projects/@ProjectId/issues/@issue.Id" data-row-link class="stretched-link flex items-baseline gap-1.5 min-w-0 focus-visible:outline-offset-4">
+                                @if (issue.IsUnviewed)
+                                {
+                                    <span class="size-2 rounded-full bg-accent shrink-0 self-center" title="New activity since your last visit"><span class="sr-only">New activity.</span></span>
+                                }
+                                <span class="truncate">
+                                    @if (!string.IsNullOrEmpty(issue.ExceptionType))
+                                    {
+                                        <span class="font-semibold mr-1">@issue.ExceptionType</span>
+                                        <span class="text-muted">@issue.Title</span>
+                                    }
+                                    else if (!string.IsNullOrEmpty(issue.Title))
+                                    {
+                                        <span class="font-semibold">@issue.Title</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="italic text-muted">No message</span>
+                                    }
+                                </span>
+                            </a>
+                            <div class="flex items-center gap-2 mt-1 min-w-0 text-[0.8125rem] text-muted">
+                                <SeverityBadge Level="issue.Level" />
+                                @if (StatusFilter is null)
+                                {
+                                    <StatusBadge Status="issue.Status" />
+                                }
+                                @if (issue.MergeSetId.HasValue && issue.MergeSetSize > 1)
+                                {
+                                    <span class="tint" title="Merged group of @issue.MergeSetSize issues"><Icon Name="layers" Class="size-3" />@issue.MergeSetSize</span>
+                                }
+                                @foreach (var tagKey in issue.SystemTagKeys ?? new HashSet<string>())
+                                {
+                                    <span class="tint" style="--tint: @(tagKey == SystemTags.Regression ? "var(--color-error)" : "var(--color-warning)")">@tagKey[SystemTags.Prefix.Length..]</span>
+                                }
+                                <span class="sm:hidden"><RelativeTime Value="issue.LastSeen" /></span>
+                                <span class="truncate" title="@issue.Culprit">@issue.Culprit</span>
+                            </div>
+                        </td>
+                        <td class="max-lg:hidden text-muted">
+                            @if (_histograms.TryGetValue(issue.Id, out var hist))
+                            {
+                                <Sparkline Data="hist" Width="100" Height="24" Class="w-full h-6" />
+                            }
+                        </td>
+                        <td class="text-right font-medium">@issue.OccurrenceCount.ToString("N0")</td>
+                        <td class="max-sm:hidden text-muted"><RelativeTime Value="issue.LastSeen" /></td>
+                        <td class="max-xl:hidden"><PriorityLabel Value="issue.Priority" /></td>
+                        <td class="max-md:hidden">
+                            @if (issue.AssignedToName is { } assignee)
+                            {
+                                <span title="@assignee"><Avatar Name="@assignee" /><span class="sr-only">@assignee</span></span>
+                            }
+                            else
+                            {
+                                <span class="text-muted" title="Unassigned">—</span>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <Pagination Page="currentPage" TotalCount="Response.TotalCount" PageSize="PageSize"/>
 }
 
 @code {
@@ -369,11 +328,13 @@
 
     private bool SortDescending => DirectionParam is not IssueSortDirection.Ascending;
 
-    private bool SearchHasFreeText => !string.IsNullOrWhiteSpace(IssueSearchParser.Parse(SearchParam).FreeText);
+    /// <summary>A free text search is ranked by relevance on the server, which ignores the selected column.</summary>
+    private bool RankedByRelevance => !string.IsNullOrWhiteSpace(IssueSearchParser.Parse(SearchParam).FreeText);
 
-    private string SortTitle => SearchHasFreeText
-        ? "Search results are ranked by relevance, not by this column."
-        : "Sort by this column.";
+    private RenderFragment SortHeader(string label, IssueSortBy sort, string cssClass) =>
+        @<SortableHeader Label="@label" Class="@cssClass" Active="@(Sort == sort && !RankedByRelevance)" Descending="SortDescending"
+                         Disabled="RankedByRelevance" Title="@(RankedByRelevance ? "Search results are ranked by relevance" : null)"
+                         OnClick="() => ToggleSort(sort)" />;
 
     /// <summary>One chip per filter the listing is showing.</summary>
     private IReadOnlyList<ActiveFilterChip> ActiveChips => IssueFilterChips.Describe(
@@ -386,46 +347,34 @@
     private HashSet<int> bookmarkedIssueIds = [];
     private Guid currentUserId;
 
-    // Bulk selection: IDs of the issues ticked on the current page
-    private HashSet<int> _selected = [];
-    private string? _bulkError;
-    private bool _assigneesLoaded;
-    private List<TeamMemberResponse> _assignees = [];
-    private Guid? _assigneeId;
-
-    // Keyboard focus: the row the shortcuts act on
-    private readonly ListFocusState _focus = new();
-    private string? _toast;
-    private int? _toastUndoIssueId;
-    private System.Timers.Timer? _toastTimer;
-
-    private bool HasSelection => _selected.Count > 0;
-
-    private bool HasAssignee => _assigneeId.HasValue;
-
-    private bool AllOnPageSelected =>
-        Response is not null && Response.Items.Count > 0 && Response.Items.All(issue => _selected.Contains(issue.Id));
-
     // Histograms: issueId → daily event counts for last 14 days
     private Dictionary<int, TimeSeries> _histograms = [];
 
     [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = null!;
 
     private int recommendationCount;
+    private int _loadedProjectId;
+
+    /// <summary>Issues of the current page the next triage action applies to.</summary>
+    private readonly HashSet<int> selectedIds = [];
+    private bool updating;
+
+    private bool AllSelected => Response is { Items.Count: > 0 } && selectedIds.Count == Response.Items.Count;
 
     private static readonly (string Label, IssueStatus? Value)[] statusOptions =
     [
+        ("All", null),
         ("Open", IssueStatus.Open),
         ("Resolved", IssueStatus.Resolved),
-        ("Next Release", IssueStatus.ResolvedInFuture),
+        ("Next release", IssueStatus.ResolvedInFuture),
         ("Ignored", IssueStatus.Ignored),
     ];
 
     private static readonly (string Label, IssueSortBy Value)[] sortOptions =
     [
-        ("Last Seen", IssueSortBy.LastSeen),
-        ("First Seen", IssueSortBy.FirstSeen),
-        ("Occurrences", IssueSortBy.OccurrenceCount),
+        ("Last seen", IssueSortBy.LastSeen),
+        ("First seen", IssueSortBy.FirstSeen),
+        ("Events", IssueSortBy.OccurrenceCount),
         ("Severity", IssueSortBy.Level),
         ("Priority", IssueSortBy.Priority),
     ];
@@ -452,8 +401,14 @@
             return;
         }
         _lastQueryState = queryState;
-        _selected.Clear();
-        _focus.Reset();
+
+        if (_loadedProjectId != ProjectId)
+        {
+            // Rows of another project must not stay on screen while this one loads
+            _loadedProjectId = ProjectId;
+            Response = null;
+            recommendationCount = 0;
+        }
 
         await LoadIssues();
         StateHasChanged();
@@ -481,7 +436,7 @@
             };
 
             Response = await IssueService.GetIssueSummariesAsync(ProjectId, query);
-            _focus.ClampTo(Response.Items.Count);
+            selectedIds.IntersectWith(Response.Items.Select(i => i.Id));
 
             // Load histograms in background (fire and don't block UI)
             _ = LoadHistogramsAsync(Response.Items.Select(i => i.Id).ToList());
@@ -531,16 +486,8 @@
 
     private void ToggleSort(IssueSortBy sort)
     {
-        if (Sort == sort)
-        {
-            DirectionParam = SortDescending ? IssueSortDirection.Ascending : null;
-        }
-        else
-        {
-            SortParam = sort == IssueSortBy.LastSeen ? null : sort;
-            DirectionParam = null;
-        }
-
+        DirectionParam = Sort == sort && SortDescending ? IssueSortDirection.Ascending : null;
+        SortParam = sort == IssueSortBy.LastSeen ? null : sort;
         NavigateToFilters();
     }
 
@@ -610,7 +557,7 @@
         var qs = HttpUtility.ParseQueryString(string.Empty);
         qs["page"] = Math.Max(1, PageParam).ToString();
         if (!string.IsNullOrWhiteSpace(SearchParam)) qs["q"] = SearchParam;
-        if (StatusParam is { } rawStatus) qs["status"] = rawStatus;
+        qs["status"] = StatusFilter?.ToString() ?? AllStatuses;
         if (LevelParam is { } level) qs["level"] = level.ToString();
         if (SortParam is { } sort) qs["sort"] = sort.ToString();
         if (DirectionParam is { } direction) qs["dir"] = direction.ToString();
@@ -633,6 +580,60 @@
         }
     }
 
+    private void ToggleSelection(int issueId)
+    {
+        if (!selectedIds.Remove(issueId))
+            selectedIds.Add(issueId);
+    }
+
+    private void ToggleAll()
+    {
+        if (AllSelected)
+            selectedIds.Clear();
+        else
+            selectedIds.UnionWith(Response!.Items.Select(i => i.Id));
+    }
+
+    private Task ChangeStatus(IssueStatus status)
+    {
+        var previous = Response!.Items
+            .Where(i => selectedIds.Contains(i.Id) && i.Status != status)
+            .GroupBy(i => i.Status, i => i.Id)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        return ApplyToSelection(ids => new BulkIssueActionRequest(ids, Status: status), IssueTriage.Outcome(status),
+            async () =>
+            {
+                foreach (var (oldStatus, ids) in previous)
+                    await Triage.ApplyAsync(ProjectId, new BulkIssueActionRequest(ids, Status: oldStatus), "restored");
+                await InvokeAsync(ReloadAsync);
+            });
+    }
+
+    private Task ChangePriority(Priority priority) =>
+        ApplyToSelection(ids => new BulkIssueActionRequest(ids, Priority: priority), $"set to {priority.ToString().ToLowerInvariant()} priority");
+
+    private Task ChangeAssignee(ProjectMemberResponse? member) =>
+        ApplyToSelection(ids => new BulkIssueActionRequest(ids, AssignToUserId: member?.UserId, Unassign: member is null),
+            member is null ? "unassigned" : $"assigned to {member.Label}");
+
+    private async Task ApplyToSelection(Func<List<int>, BulkIssueActionRequest> createRequest, string outcome, Func<Task>? undo = null)
+    {
+        updating = true;
+        var succeeded = await Triage.ApplyAsync(ProjectId, createRequest([.. selectedIds]), outcome, undo);
+        updating = false;
+        if (!succeeded) return;
+
+        selectedIds.Clear();
+        await LoadIssues();
+    }
+
+    private async Task ReloadAsync()
+    {
+        await LoadIssues();
+        StateHasChanged();
+    }
+
     private async Task ToggleIssueBookmark(int issueId)
     {
         var isNowBookmarked = await BookmarkService.ToggleBookmarkAsync(issueId, currentUserId);
@@ -644,172 +645,5 @@
             if (BookmarkedParam is true)
                 await LoadIssues();
         }
-    }
-
-    private async Task ToggleSelect(int issueId, bool selected)
-    {
-        if (selected)
-            _selected.Add(issueId);
-        else
-            _selected.Remove(issueId);
-
-        await EnsureAssigneesAsync();
-    }
-
-    private async Task ToggleSelectAll(bool selected)
-    {
-        if (Response is null) return;
-
-        foreach (var issue in Response.Items)
-        {
-            if (selected)
-                _selected.Add(issue.Id);
-            else
-                _selected.Remove(issue.Id);
-        }
-
-        await EnsureAssigneesAsync();
-    }
-
-    private void ClearSelection()
-    {
-        _selected.Clear();
-        _bulkError = null;
-    }
-
-    private void OnAssigneeChanged(ChangeEventArgs e)
-    {
-        _assigneeId = Guid.TryParse(e.Value?.ToString(), out var id) ? id : null;
-    }
-
-    private Task RunBulkStatus(IssueStatus status, bool ignoreFutureEvents = false) =>
-        RunBulk(new BulkIssueActionRequest(_selected.ToList(), Status: status, IgnoreFutureEvents: ignoreFutureEvents));
-
-    private Task RunBulkBookmark() =>
-        RunBulk(new BulkIssueActionRequest(_selected.ToList(), Bookmarked: true));
-
-    private Task RunBulkAssign() =>
-        RunBulk(new BulkIssueActionRequest(_selected.ToList(), AssignToUserId: _assigneeId));
-
-    private Task RunBulkUnassign() =>
-        RunBulk(new BulkIssueActionRequest(_selected.ToList(), Unassign: true));
-
-    private async Task RunBulk(BulkIssueActionRequest request)
-    {
-        _bulkError = null;
-        try
-        {
-            await IssueService.BulkUpdateIssuesAsync(ProjectId, request, currentUserId);
-            await LoadIssues();
-            _selected.Clear();
-        }
-        catch (HttpRequestException ex)
-        {
-            _bulkError = ex.StatusCode switch
-            {
-                System.Net.HttpStatusCode.Forbidden => "You do not have permission to change these issues.",
-                System.Net.HttpStatusCode.BadRequest => ex.Message,
-                _ => "The bulk action failed.",
-            };
-        }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
-        {
-            _bulkError = ex.Message;
-        }
-    }
-
-    private async Task EnsureAssigneesAsync()
-    {
-        if (_assigneesLoaded || !HasSelection) return;
-        _assigneesLoaded = true;
-
-        try
-        {
-            var project = await ProjectService.GetProjectDetailAsync(ProjectId);
-            if (project?.TeamId is not { } teamId) return;
-
-            var team = await TeamService.GetTeamDetailAsync(teamId);
-            _assignees = team?.Members ?? [];
-        }
-        catch (Exception ex) when (ex is HttpRequestException or ArgumentException)
-        {
-            _assignees = [];
-        }
-    }
-
-    protected override void OnInitialized() => ShortcutTargets.Register(this);
-
-    public void Dispose()
-    {
-        ShortcutTargets.Unregister(this);
-        _toastTimer?.Dispose();
-    }
-
-    public async Task<string?> MoveFocusAsync(int delta)
-    {
-        if (Response is null) return null;
-
-        _focus.Move(delta, Response.Items.Count);
-        await InvokeAsync(StateHasChanged);
-
-        return FocusedRowId();
-    }
-
-    public async Task<bool> ResolveFocusedAsync()
-    {
-        if (Response is null || !_focus.HasFocus) return false;
-
-        var issue = Response.Items[_focus.Index];
-        await IssueService.UpdateIssueStatusAsync(issue.Id, IssueStatus.Resolved);
-        await LoadIssues();
-        ShowToast($"Issue #{issue.Id} resolved", issue.Id);
-        await InvokeAsync(StateHasChanged);
-
-        return true;
-    }
-
-    private string? FocusedRowId()
-    {
-        if (Response is null || !_focus.HasFocus || _focus.Index >= Response.Items.Count) return null;
-
-        return $"issue-row-{Response.Items[_focus.Index].Id}";
-    }
-
-    private string FocusRowClass(int issueId)
-    {
-        if (Response is null || !_focus.HasFocus || _focus.Index >= Response.Items.Count) return "";
-
-        return Response.Items[_focus.Index].Id == issueId ? "bg-base-300" : "";
-    }
-
-    private void ShowToast(string message, int? undoIssueId = null)
-    {
-        _toast = message;
-        _toastUndoIssueId = undoIssueId;
-
-        _toastTimer?.Stop();
-        _toastTimer?.Dispose();
-        _toastTimer = new System.Timers.Timer(8000) { AutoReset = false };
-        _toastTimer.Elapsed += async (_, _) => await InvokeAsync(() =>
-        {
-            _toast = null;
-            _toastUndoIssueId = null;
-            StateHasChanged();
-        });
-        _toastTimer.Start();
-    }
-
-    private void DismissToast()
-    {
-        _toast = null;
-        _toastUndoIssueId = null;
-        _toastTimer?.Stop();
-    }
-
-    private async Task UndoResolveAsync(int issueId)
-    {
-        await IssueService.UpdateIssueStatusAsync(issueId, IssueStatus.Open);
-        await LoadIssues();
-        DismissToast();
     }
 }

@@ -1,32 +1,26 @@
 @page "/projects/{ProjectId:int}/settings/auto-tags"
 @attribute [Authorize]
 @using Sigil.Application.Models.AutoTags
+@using Sigil.Server.Client.Services
+@inject ActionRunner Actions
 @inject IAutoTagService AutoTagService
 
 @layout ProjectSettingsLayout
 
-<PageTitle>Auto Tags — Sigil</PageTitle>
+<PageTitle>Auto tags — Sigil</PageTitle>
 
 <div class="space-y-6">
-    <div class="flex items-center justify-between">
-        <div>
-            <h2 class="text-lg font-bold">Auto-Tag Rules</h2>
-            <p class="text-sm opacity-60 mt-1">Rules are evaluated in priority order (highest first). Matching events get the specified tag applied before storage.</p>
-        </div>
-        <button class="btn btn-primary btn-sm" @onclick="() => { _editingRule = null; _modalOpen = true; }">
-            Add Rule
-        </button>
-    </div>
+    <SectionHeader Title="Auto tags" Description="Tag events as they arrive. Rules run from the highest priority to the lowest.">
+        <button type="button" class="btn btn-primary btn-sm" @onclick="() => { _editingRule = null; _modalOpen = true; }"><Icon Name="plus" />Add rule</button>
+    </SectionHeader>
 
     @if (loading)
     {
-        <div class="flex justify-center py-8">
-            <span class="loading loading-spinner"></span>
-        </div>
+        <SkeletonRows Count="4" />
     }
     else if (rules.Count == 0)
     {
-        <EmptyState Title="No auto-tag rules" Description="Add a rule to automatically tag events during ingestion." />
+        <div class="panel"><EmptyState Icon="tags" Title="No auto-tag rules" Description="Add a rule to automatically tag events during ingestion." /></div>
     }
     else
     {
@@ -47,30 +41,28 @@
                         @foreach (var rule in rules)
                         {
                             <tr>
-                                <td class="opacity-70">@(rule.Description ?? "—")</td>
+                                <td class="text-muted">@(rule.Description ?? "—")</td>
                                 <td class="font-mono text-xs">
-                                    <span class="opacity-70">@rule.Field</span>
-                                    <span class="badge badge-xs badge-ghost mx-1">@rule.Operator</span>
+                                    <span class="text-muted">@rule.Field</span>
+                                    <span class="tint mx-1">@rule.Operator</span>
                                     <span title="@rule.Value">@TruncateValue(rule.Value)</span>
                                 </td>
                                 <td class="font-mono text-xs">
-                                    <span class="badge badge-sm badge-neutral">@rule.TagKey</span>
-                                    <span class="opacity-50 mx-1">=</span>
+                                    <span class="tint">@rule.TagKey</span>
+                                    <span class="text-muted mx-1">=</span>
                                     <span>@rule.TagValue</span>
                                 </td>
                                 <td class="text-sm">@rule.Priority</td>
                                 <td>
-                                    <input type="checkbox" class="toggle toggle-sm"
-                                           checked="@rule.Enabled"
-                                           @onchange="() => ToggleEnabled(rule)" />
+                                    <Toggle Value="rule.Enabled" Label="Enabled" Changed="() => ToggleEnabled(rule)" />
                                 </td>
-                                <td class="flex gap-1">
+                                <td class="text-right whitespace-nowrap">
                                     <button class="btn btn-ghost btn-xs"
                                             @onclick="() => { _editingRule = rule; _modalOpen = true; }">
                                         Edit
                                     </button>
                                     <button class="btn btn-ghost btn-xs text-error"
-                                            @onclick="() => DeleteRule(rule.Id)">
+                                            @onclick="() => DeleteRule(rule)">
                                         Delete
                                     </button>
                                 </td>
@@ -99,7 +91,7 @@
     {
         loading = true;
         try { rules = await AutoTagService.GetRulesForProjectAsync(ProjectId); }
-        catch { rules = []; }
+        catch (HttpRequestException) { rules = []; Actions.ReportLoadFailure(); }
         loading = false;
     }
 
@@ -112,32 +104,24 @@
         _modalOpen = false;
     }
 
-    private async Task ToggleEnabled(AutoTagRuleResponse rule)
-    {
-        try
+    private Task ToggleEnabled(AutoTagRuleResponse rule) =>
+        Actions.RunAsync(async () =>
         {
-            var req = new UpdateAutoTagRuleRequest(
-                rule.Field, rule.Operator, rule.Value,
-                rule.TagKey, rule.TagValue,
-                !rule.Enabled, rule.Priority, rule.Description);
-            var updated = await AutoTagService.UpdateRuleAsync(ProjectId, rule.Id, req);
-            if (updated is not null)
-            {
-                var idx = rules.IndexOf(rule);
-                if (idx >= 0) rules[idx] = updated;
-            }
-        }
-        catch { /* keep current state */ }
-    }
+            var updated = await AutoTagService.UpdateRuleAsync(ProjectId, rule.Id, new UpdateAutoTagRuleRequest(
+                rule.Field, rule.Operator, rule.Value, rule.TagKey, rule.TagValue,
+                !rule.Enabled, rule.Priority, rule.Description));
+            if (updated is null) return false;
+            rules[rules.IndexOf(rule)] = updated;
+            return true;
+        }, "The rule was not changed.");
 
-    private async Task DeleteRule(int ruleId)
+    private async Task DeleteRule(AutoTagRuleResponse rule)
     {
-        try
-        {
-            if (await AutoTagService.DeleteRuleAsync(ProjectId, ruleId))
-                rules.RemoveAll(r => r.Id == ruleId);
-        }
-        catch { /* ignore */ }
+        var deleted = await Actions.ConfirmAndRunAsync(
+            new ConfirmRequest("Delete this rule?", "New events are no longer tagged by it. Events that already carry the tag keep it.", "Delete rule"),
+            () => AutoTagService.DeleteRuleAsync(ProjectId, rule.Id), "The rule was not deleted.", "Rule deleted.");
+        if (deleted)
+            rules.Remove(rule);
     }
 
     private static string TruncateValue(string value) =>

@@ -2,19 +2,19 @@
 @attribute [Authorize]
 @using Sigil.Application.Models.Projects
 @using Sigil.Application.Services
+@using Sigil.Server.Client.Services
+@inject ActionRunner Actions
 @inject IProjectService ProjectService
-@inject NavigationManager NavigationManager
+@inject ProjectDirectory Projects
 @inject PlatformInfoProvider PlatformInfoProvider
 
 @layout ProjectSettingsLayout
 
-<PageTitle>Project Settings — Sigil</PageTitle>
+<PageTitle>Project settings — Sigil</PageTitle>
 
 @if (loading)
 {
-    <div class="flex justify-center py-16">
-        <span class="loading loading-spinner loading-lg"></span>
-    </div>
+    <SkeletonRows Count="4" />
 }
 else if (Project is null)
 {
@@ -23,35 +23,30 @@ else if (Project is null)
 else
 {
     <div class="max-w-2xl space-y-6">
-        <h2 class="text-lg font-bold">General Settings</h2>
-        
         <!-- Project Name -->
         <div class="card bg-base-100">
             <div class="card-body p-5 space-y-3">
                 <h2 class="font-semibold">General</h2>
-                <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Project Name</legend>
-                    <div class="join w-full">
-                        <input type="text" class="input join-item flex-1" @bind="editName" />
-                        <button class="btn join-item" @onclick="SaveName" disabled="@saving">
-                            @(saving ? "Saving..." : "Save")
+                <form class="fieldset" @onsubmit="SaveName" @onsubmit:preventDefault>
+                    <label class="fieldset-legend" for="project-name">Project name</label>
+                    <div class="flex gap-2">
+                        <input id="project-name" type="text" class="input flex-1 min-w-0" @bind="editName" @bind:event="oninput" />
+                        <button type="submit" class="btn btn-primary" disabled="@(saving || string.IsNullOrWhiteSpace(editName) || editName == Project.Name)">
+                            @(saving ? "Saving…" : "Save")
                         </button>
                     </div>
-                </fieldset>
-                <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Platform</legend>
-                    <input type="text" class="input" value="@Project.Platform" disabled />
-                </fieldset>
+                </form>
+                <div><span class="text-muted">Platform</span> <span class="ml-2 font-medium">@Project.Platform</span></div>
             </div>
         </div>
 
         <!-- API Key & DSN -->
         <div class="card bg-base-100">
             <div class="card-body p-5 space-y-3">
-                <h2 class="font-semibold">Integration</h2>
+                <h2 class="font-semibold">Keys</h2>
 
                 <fieldset class="fieldset">
-                    <legend class="fieldset-legend">API Key</legend>
+                    <legend class="fieldset-legend">API key</legend>
                     <div class="join w-full">
                         <input type="text" class="input join-item flex-1 font-mono text-sm"
                                value="@Project.ApiKey" readonly />
@@ -71,19 +66,12 @@ else
                     </fieldset>
                 }
 
-                <div class="divider"></div>
-
-                <div>
-                    <button class="btn btn-warning btn-sm" @onclick="RotateKey" disabled="@rotating">
-                        @(rotating ? "Rotating..." : "Rotate API Key")
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-2 pt-4 border-t border-line">
+                    <p class="text-muted flex-1 basis-64">Replace the key if it leaked. SDKs that use the old one stop reporting.</p>
+                    <button type="button" class="btn btn-sm" @onclick="RotateKey" disabled="@rotating">
+                        <Icon Name="refresh-cw" />@(rotating ? "Rotating…" : "Rotate API key")
                     </button>
-                    <p class="text-xs opacity-60 mt-1">This will invalidate the current key. Update your SDK configuration after rotating.</p>
                 </div>
-
-                @if (!string.IsNullOrEmpty(actionMessage))
-                {
-                    <div class="alert alert-info text-sm">@actionMessage</div>
-                }
             </div>
         </div>
 
@@ -93,20 +81,20 @@ else
         }
         <div class="card bg-base-100">
             <div class="card-body p-5 space-y-3">
-                <h2 class="font-semibold">SDK Integration</h2>
+                <h2 class="font-semibold">SDK setup</h2>
                 <div class="space-y-3 text-sm">
                     <div>
-                        <div class="font-semibold opacity-70">Install (@platformInfo.SdkPackage)</div>
+                        <div class="font-semibold text-muted">Install (@platformInfo.SdkPackage)</div>
                         <pre class="bg-base-300 p-2 rounded text-xs overflow-x-auto"><code>@platformInfo.InstallCommand</code></pre>
                     </div>
                     <div>
-                        <div class="font-semibold opacity-70">Initialize (@platformInfo.DisplayName)</div>
+                        <div class="font-semibold text-muted">Initialize (@platformInfo.DisplayName)</div>
                         <pre class="bg-base-300 p-2 rounded text-xs overflow-x-auto"><code>@PlatformInfoProvider.FormatSnippet(Project.Platform, Project.Dsn ?? "")</code></pre>
                     </div>
                     @if (platformInfo.DocumentationUrl is not null)
                     {
-                        <a href="@platformInfo.DocumentationUrl" target="_blank" class="link link-hover text-sm">
-                            Full documentation →
+                        <a href="@platformInfo.DocumentationUrl" target="_blank" class="link">
+                            Read the full documentation
                         </a>
                     }
                 </div>
@@ -118,22 +106,15 @@ else
 @code {
     [Parameter] public int ProjectId { get; set; }
 
-    [PersistentState] public ProjectDetailResponse? Project { get; set; }
+    private ProjectDetailResponse? Project { get; set; }
     private string editName = "";
     private bool loading = true;
     private bool saving;
     private bool rotating;
-    private string? actionMessage;
 
     protected override async Task OnParametersSetAsync()
     {
-        if (Project is not null)
-        {
-            // Restored from persistent state after SSR prerender — skip the fetch
-            editName = Project.Name;
-            loading = false;
-            return;
-        }
+        if (Project?.Id == ProjectId) return;
 
         loading = true;
         await LoadProject();
@@ -156,49 +137,24 @@ else
 
     private async Task SaveName()
     {
-        if (string.IsNullOrWhiteSpace(editName)) return;
-
         saving = true;
-        actionMessage = null;
-        try
+        var name = editName.Trim();
+        if (await Actions.RunAsync(async () => await ProjectService.UpdateProjectAsync(ProjectId, name), "The project was not renamed.", "Project renamed."))
         {
-            await ProjectService.UpdateProjectAsync(ProjectId, editName);
             await LoadProject();
-            actionMessage = "Project name updated.";
-            StateHasChanged();
-            
-            await Task.Delay(1000);
-            NavigationManager.Refresh(true);
+            Projects.Refresh();
         }
-        catch
-        {
-            actionMessage = "Failed to update project name.";
-        }
-        finally
-        {
-            saving = false;
-        }
+        saving = false;
     }
 
     private async Task RotateKey()
     {
         rotating = true;
-        actionMessage = null;
-        try
-        {
-            await ProjectService.RotateApiKeyAsync(ProjectId);
+        var rotated = await Actions.ConfirmAndRunAsync(
+            new ConfirmRequest("Rotate the API key?", "The current key stops working at once. Every application that reports to this project needs the new DSN.", "Rotate key"),
+            async () => await ProjectService.RotateApiKeyAsync(ProjectId), "The API key was not rotated.", "API key rotated. Update the DSN in your applications.");
+        if (rotated)
             await LoadProject();
-            actionMessage = "API key rotated successfully. Update your SDK configuration.";
-        }
-        catch
-        {
-            actionMessage = "Failed to rotate API key.";
-        }
-        finally
-        {
-            rotating = false;
-        }
+        rotating = false;
     }
-
-
 }

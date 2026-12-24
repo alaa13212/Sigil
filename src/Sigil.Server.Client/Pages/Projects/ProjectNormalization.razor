@@ -3,35 +3,31 @@
 @using Sigil.Application.Models.NormalizationRules
 @using Sigil.Domain.Entities
 @using Sigil.Domain.Interfaces
+@using Sigil.Server.Client.Services
+@inject ActionRunner Actions
 @inject INormalizationRuleService NormalizationService
 @inject IMessageNormalizer MessageNormalizer
 
 @layout ProjectSettingsLayout
 
-<PageTitle>Message Normalization — Sigil</PageTitle>
+<PageTitle>Message normalization — Sigil</PageTitle>
 
 <div class="space-y-6">
-    <div class="flex items-center justify-between">
-        <div>
-            <h2 class="text-lg font-bold">Message Normalization Rules</h2>
-            <p class="text-sm opacity-60 mt-1">Custom rules are applied after the built-in defaults (UUIDs, numbers, emails, etc.). Higher priority number = applied first.</p>
-        </div>
-        <button class="btn btn-primary btn-sm" @onclick="() => { _editingRule = null; _modalOpen = true; }">
-            Add Rule
-        </button>
-    </div>
+    <SectionHeader Title="Normalization" Description="Replace the parts of a message that change between events, so they group into one issue. Your rules run after the built-in ones for UUIDs, numbers and emails, from the highest priority to the lowest.">
+        <button type="button" class="btn btn-primary btn-sm" @onclick="() => { _editingRule = null; _modalOpen = true; }"><Icon Name="plus" />Add rule</button>
+    </SectionHeader>
 
     <!-- Preview -->
     <div class="card bg-base-100">
         <div class="card-body p-5 space-y-3">
-            <h2 class="font-semibold">Test Normalization</h2>
-            <p class="text-sm opacity-60">Enter a message to see how it looks after all normalization rules are applied.</p>
-            <div class="flex gap-2">
-                <input type="text" class="input input-sm flex-1 font-mono"
+            <h2 class="font-semibold">Try a message</h2>
+
+            <form class="flex gap-2" @onsubmit="RunPreview" @onsubmit:preventDefault>
+                <input type="text" class="input input-sm flex-1 min-w-0 font-mono" aria-label="Message to normalize"
                        placeholder="e.g. Failed to process order-12345 for user abc@example.com"
                        @bind="previewInput" />
-                <button class="btn btn-ghost btn-sm" @onclick="RunPreview">Preview</button>
-            </div>
+                <button type="submit" class="btn btn-sm">Preview</button>
+            </form>
             @if (previewResult is not null)
             {
                 <div class="bg-base-300 rounded p-3 font-mono text-sm break-all">
@@ -43,13 +39,11 @@
 
     @if (loading)
     {
-        <div class="flex justify-center py-8">
-            <span class="loading loading-spinner"></span>
-        </div>
+        <SkeletonRows Count="4" />
     }
     else if (rules.Count == 0)
     {
-        <EmptyState Title="No custom rules" Description="Add a rule to normalize project-specific patterns like order IDs, user tokens, or internal codes." />
+        <div class="panel"><EmptyState Icon="wand-sparkles" Title="No custom rules" Description="Add a rule to normalize project-specific patterns like order IDs, user tokens, or internal codes." /></div>
     }
     else
     {
@@ -70,22 +64,20 @@
                         @foreach (var rule in rules)
                         {
                             <tr>
-                                <td class="opacity-70">@(rule.Description ?? "—")</td>
+                                <td class="text-muted">@(rule.Description ?? "—")</td>
                                 <td class="font-mono text-xs" title="@rule.Pattern">@TruncateValue(rule.Pattern)</td>
                                 <td class="font-mono text-xs">@rule.Replacement</td>
                                 <td class="text-sm">@rule.Priority</td>
                                 <td>
-                                    <input type="checkbox" class="toggle toggle-sm"
-                                           checked="@rule.Enabled"
-                                           @onchange="() => ToggleEnabled(rule)" />
+                                    <Toggle Value="rule.Enabled" Label="Enabled" Changed="() => ToggleEnabled(rule)" />
                                 </td>
-                                <td class="flex gap-1">
+                                <td class="text-right whitespace-nowrap">
                                     <button class="btn btn-ghost btn-xs"
                                             @onclick="() => { _editingRule = rule; _modalOpen = true; }">
                                         Edit
                                     </button>
                                     <button class="btn btn-ghost btn-xs text-error"
-                                            @onclick="() => DeleteRule(rule.Id)">
+                                            @onclick="() => DeleteRule(rule)">
                                         Delete
                                     </button>
                                 </td>
@@ -116,7 +108,7 @@
     {
         loading = true;
         try { rules = await NormalizationService.GetRulesAsync(ProjectId); }
-        catch { rules = []; }
+        catch (HttpRequestException) { rules = []; Actions.ReportLoadFailure(); }
         loading = false;
     }
 
@@ -134,29 +126,23 @@
         previewResult = MessageNormalizer.NormalizeMessage(rules, previewInput);
     }
 
-    private async Task ToggleEnabled(TextNormalizationRule rule)
-    {
-        try
+    private Task ToggleEnabled(TextNormalizationRule rule) =>
+        Actions.RunAsync(async () =>
         {
-            var req = new UpdateNormalizationRuleRequest(rule.Pattern, rule.Replacement, rule.Priority, !rule.Enabled, rule.Description);
-            var updated = await NormalizationService.UpdateRuleAsync(ProjectId, rule.Id, req);
-            if (updated is not null)
-            {
-                var idx = rules.IndexOf(rule);
-                if (idx >= 0) rules[idx] = updated;
-            }
-        }
-        catch { /* keep current state */ }
-    }
+            var updated = await NormalizationService.UpdateRuleAsync(ProjectId, rule.Id, new UpdateNormalizationRuleRequest(
+                rule.Pattern, rule.Replacement, rule.Priority, !rule.Enabled, rule.Description));
+            if (updated is null) return false;
+            rules[rules.IndexOf(rule)] = updated;
+            return true;
+        }, "The rule was not changed.");
 
-    private async Task DeleteRule(int ruleId)
+    private async Task DeleteRule(TextNormalizationRule rule)
     {
-        try
-        {
-            if (await NormalizationService.DeleteRuleAsync(ProjectId, ruleId))
-                rules.RemoveAll(r => r.Id == ruleId);
-        }
-        catch { /* ignore */ }
+        var deleted = await Actions.ConfirmAndRunAsync(
+            new ConfirmRequest("Delete this rule?", "New events may group into different issues. Existing issues stay as they are until you re-ingest.", "Delete rule"),
+            () => NormalizationService.DeleteRuleAsync(ProjectId, rule.Id), "The rule was not deleted.", "Rule deleted.");
+        if (deleted)
+            rules.Remove(rule);
     }
 
     private static string TruncateValue(string value) =>

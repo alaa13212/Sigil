@@ -5,13 +5,9 @@
 
 @if (_ready)
 {
+    @* Its presence hides the boot screen rendered by App.razor *@
+    <div id="app-ready" hidden></div>
     @ChildContent
-}
-else
-{
-    <div class="flex items-center justify-center min-h-screen">
-        <span class="loading loading-spinner loading-lg"></span>
-    </div>
 }
 
 @code {

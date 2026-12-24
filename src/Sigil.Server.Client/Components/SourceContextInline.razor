@@ -5,69 +5,38 @@
 
 @if (HasSdkContext)
 {
-    <div class="mt-1 bg-base-300 rounded px-3 py-2 text-xs font-mono overflow-x-auto">
-        @{ var sdkLines = BuildSdkLines().ToList(); }
-        @for (var i = 0; i < sdkLines.Count; i++)
-        {
-            var line = sdkLines[i];
-            var isTarget = line.LineNumber == Frame.LineNumber;
-            var highlighted = _highlightedLines != null && i < _highlightedLines.Length
-                ? _highlightedLines[i] : null;
-            <div class="@(isTarget ? "bg-warning/20 font-bold" : "")">
-                <span class="opacity-50 select-none mr-2 inline-block w-8 text-right">@line.LineNumber</span>@if (highlighted != null)
-                {<span>@((MarkupString)highlighted)</span>}else{@line.Content}
-            </div>
-        }
-    </div>
+    @CodeLines(BuildSdkLines().ToList(), Frame.LineNumber)
 }
 else if (CanLoadFromVcs)
 {
     @if (_loading)
     {
-        <span class="mt-1 text-xs opacity-50">Loading…</span>
+        <div class="px-10 py-2 text-xs text-muted" role="status">Loading source…</div>
     }
     else if (_failed)
     {
-        <span class="mt-1 text-xs text-error">Could not load source.</span>
+        <div class="px-10 py-2 text-xs text-error">The source of this frame could not be loaded.</div>
     }
-    else if (_context != null && _context.Lines.Count == 0 && _context.IsSourceMapped)
+    else if (_context is not null)
     {
-        <div class="mt-1 text-xs opacity-70">
-            <span class="badge badge-sm badge-accent mr-1">mapped</span>
-            @_context.Filename<span class="opacity-50">:@_context.TargetLine</span>
-        </div>
-    }
-    else if (_context != null)
-    {
-        <div class="mt-1 bg-base-300 rounded whitespace-pre px-3 py-2 text-xs font-mono overflow-x-auto relative">
-            @if (_context.IsSourceMapped)
-            {
-                <span class="badge badge-sm badge-accent mb-1">mapped</span>
-            }
-            @if(_context.FileUrl != null)
-            {
-                <a class="stretched-link" href="@_context.FileUrl" target="_blank"></a>
-            }
-            @for (var i = 0; i < _context.Lines.Count; i++)
-            {
-                var line = _context.Lines[i];
-                var isTarget = line.LineNumber == _context.TargetLine;
-                var highlighted = _highlightedLines != null && i < _highlightedLines.Length
-                    ? _highlightedLines[i]
-                    : null;
-                <div class="@(isTarget ? "bg-warning/20 font-bold" : "")">
-                    <span class="opacity-50 select-none mr-2 inline-block w-8 text-right">@line.LineNumber</span>
-                    @if (highlighted != null)
-                    {
-                        <span>@((MarkupString)highlighted)</span>
-                    }
-                    else
-                    {
-                        @line.Content
-                    }
-                </div>
-            }
-        </div>
+        @if (_context.IsSourceMapped || _context.FileUrl is not null)
+        {
+            <div class="flex items-center gap-3 px-3 py-1.5 border-t border-line text-xs">
+                @if (_context.IsSourceMapped)
+                {
+                    <span class="tint">Source mapped</span>
+                    <span class="truncate text-muted">@_context.Filename:@_context.TargetLine</span>
+                }
+                @if (_context.FileUrl is not null)
+                {
+                    <a class="ml-auto inline-flex items-center gap-1 font-sans underline underline-offset-4" href="@_context.FileUrl" target="_blank" rel="noopener">Open in repository<Icon Name="external-link" Class="size-3" /></a>
+                }
+            </div>
+        }
+        @if (_context.Lines.Count > 0)
+        {
+            @CodeLines(_context.Lines, _context.TargetLine)
+        }
     }
 }
 
@@ -183,4 +152,26 @@ else if (CanLoadFromVcs)
         }
         catch { /* hljs not available */ }
     }
+
+    private RenderFragment CodeLines(IReadOnlyList<SourceLine> lines, int? targetLine) =>
+        @<div class="bg-base-300 border-t border-line py-2 text-xs leading-5 overflow-x-auto">
+            <div class="w-max min-w-full">
+                @for (var i = 0; i < lines.Count; i++)
+                {
+                    var line = lines[i];
+                    var isTarget = line.LineNumber == targetLine;
+                    <div class="flex pr-4 @(isTarget ? "bg-error/15" : "")">
+                        <span class="w-14 shrink-0 pr-4 text-right select-none tabular-nums @(isTarget ? "text-error font-semibold" : "text-muted")">@line.LineNumber</span>
+                        @if (_highlightedLines is not null && i < _highlightedLines.Length)
+                        {
+                            <span class="whitespace-pre">@((MarkupString)_highlightedLines[i])</span>
+                        }
+                        else
+                        {
+                            <span class="whitespace-pre">@line.Content</span>
+                        }
+                    </div>
+                }
+            </div>
+        </div>;
 }

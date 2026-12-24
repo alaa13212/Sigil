@@ -1,7 +1,7 @@
 @using Sigil.Application.Models.IssueTrackers
 @inject IIssueTrackerService IssueTrackerService
 
-<ModalBase IsOpen="IsOpen" Title="@(Config == null ? "Add Integration" : "Edit Integration")" Size="ModalSize.Medium" OnClose="OnClose">
+<ModalBase IsOpen="IsOpen" Title="@(Config == null ? "Add integration" : "Edit integration")" Size="ModalSize.Medium" OnClose="OnClose">
     <div class="space-y-4">
         @if (Config == null)
         {
@@ -19,15 +19,15 @@
         @if (_trackerType == TrackerType.GitHub)
         {
             <fieldset class="fieldset">
-                <legend class="fieldset-legend">Repository Owner</legend>
+                <legend class="fieldset-legend">Repository owner</legend>
                 <input class="input input-sm w-full" @bind="_owner" placeholder="e.g. my-org" />
             </fieldset>
             <fieldset class="fieldset">
-                <legend class="fieldset-legend">Repository Name</legend>
+                <legend class="fieldset-legend">Repository name</legend>
                 <input class="input input-sm w-full" @bind="_repo" placeholder="e.g. my-app" />
             </fieldset>
             <fieldset class="fieldset">
-                <legend class="fieldset-legend">Personal Access Token</legend>
+                <legend class="fieldset-legend">Personal access token</legend>
                 <input class="input input-sm w-full" type="password" @bind="_pat" placeholder="ghp_..." />
                 <label class="fieldset-label">Requires <code>repo</code> scope</label>
             </fieldset>
@@ -35,7 +35,7 @@
         else if (_trackerType == TrackerType.Jira)
         {
             <fieldset class="fieldset">
-                <legend class="fieldset-legend">Jira Base URL</legend>
+                <legend class="fieldset-legend">Jira base URL</legend>
                 <input class="input input-sm w-full" @bind="_baseUrl" placeholder="https://yourcompany.atlassian.net" />
             </fieldset>
             <fieldset class="fieldset">
@@ -43,19 +43,19 @@
                 <input class="input input-sm w-full" @bind="_email" placeholder="your@email.com" />
             </fieldset>
             <fieldset class="fieldset">
-                <legend class="fieldset-legend">API Token</legend>
+                <legend class="fieldset-legend">API token</legend>
                 <input class="input input-sm w-full" type="password" @bind="_apiToken" />
                 <label class="fieldset-label">Generate at <a href="https://id.atlassian.com/manage-profile/security/api-tokens" target="_blank" class="link">Atlassian Account Settings</a></label>
             </fieldset>
             <fieldset class="fieldset">
-                <legend class="fieldset-legend">Project Key</legend>
+                <legend class="fieldset-legend">Project key</legend>
                 <input class="input input-sm w-full" @bind="_projectKey" placeholder="e.g. PROJ" />
             </fieldset>
         }
         else if (_trackerType == TrackerType.Linear)
         {
             <fieldset class="fieldset">
-                <legend class="fieldset-legend">API Key</legend>
+                <legend class="fieldset-legend">API key</legend>
                 <input class="input input-sm w-full" type="password" @bind="_apiKey" placeholder="lin_api_..." />
                 <label class="fieldset-label">Generate at <a href="https://linear.app/settings/api" target="_blank" class="link">Linear Settings → API</a></label>
             </fieldset>
@@ -67,7 +67,7 @@
         else if (_trackerType == TrackerType.Asana)
         {
             <fieldset class="fieldset">
-                <legend class="fieldset-legend">Personal Access Token</legend>
+                <legend class="fieldset-legend">Personal access token</legend>
                 <input class="input input-sm w-full" type="password" @bind="_pat" placeholder="1/..." />
                 <label class="fieldset-label">Generate at <a href="https://app.asana.com/0/developer-console" target="_blank" class="link">Asana Developer Console</a></label>
             </fieldset>
@@ -85,7 +85,6 @@
     <div class="modal-action">
         <button class="btn btn-ghost" @onclick="OnClose" disabled="@_submitting">Cancel</button>
         <button class="btn btn-primary" @onclick="Submit" disabled="@_submitting">
-            @if (_submitting) { <span class="loading loading-spinner loading-sm"></span> }
             @(Config == null ? "Add" : "Save")
         </button>
     </div>

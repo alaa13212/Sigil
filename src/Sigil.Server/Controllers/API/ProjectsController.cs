@@ -40,6 +40,13 @@ public class ProjectsController(IProjectService projectService, IProjectEntityAc
         return detail is not null ? Ok(detail) : NotFound();
     }
 
+    [Authorize(Policy = SigilPermissions.CanViewProject)]
+    [HttpGet("{projectId:int}/members")]
+    public async Task<IActionResult> Members(int projectId)
+    {
+        return Ok(await projectService.GetProjectMembersAsync(projectId));
+    }
+
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateProjectRequest request)
     {

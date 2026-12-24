@@ -6,27 +6,22 @@
 @inject ITeamService TeamService
 @inject NavigationManager Nav
 
-<PageTitle>Invite User — Sigil</PageTitle>
+<PageTitle>Invite user — Sigil</PageTitle>
 
-<div class="max-w-lg space-y-6 mx-auto">
-    <div class="flex items-center justify-between">
-        <h1 class="text-2xl font-bold">Invite User</h1>
-        @if (inviteLink is null)
-        {
-            <a href="/admin/users" class="btn btn-ghost btn-sm">Cancel</a>
-        }
-    </div>
+<PageHeader Title="Invite user" Parents="@([new PageBreadcrumb.BreadcrumbItem("Users", "/admin/users")])" />
 
+<div class="max-w-lg">
     @if (inviteLink is not null)
     {
-        <div class="alert alert-success flex flex-col items-start mb-2">
-            <p class="font-semibold">Invitation created. Share this link with the user:</p>
+        <div class="panel p-5">
+            <h2 class="font-semibold">Send this link to @email</h2>
+            <p class="text-muted mt-1 mb-4">They choose a password with it. You can copy the link again from the list of users until they do.</p>
+            <div class="join w-full">
+                <input readonly value="@inviteLink" aria-label="Invite link" class="input join-item flex-1 min-w-0 font-mono text-xs" />
+                <CopyButton Text="@inviteLink" Class="btn btn-primary join-item" />
+            </div>
+            <a href="/admin/users" class="btn btn-sm mt-5">Back to users</a>
         </div>
-        <div class="join w-full">
-            <input readonly value="@inviteLink" class="input join-item flex-1 font-mono text-sm" />
-            <CopyButton Text="@inviteLink" Class="btn join-item" />
-        </div>
-        <a href="/admin/users" class="btn btn-primary">Back to Users</a>
     }
     else
     {
@@ -37,13 +32,13 @@
                     <input type="email" class="input w-full" @bind="email" placeholder="user@example.com" />
                 </fieldset>
                 <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Display Name</legend>
-                    <input type="text" class="input w-full" @bind="displayName" placeholder="John Doe" />
+                    <legend class="fieldset-legend">Display name</legend>
+                    <input type="text" class="input w-full" @bind="displayName" placeholder="Optional" />
                 </fieldset>
                 <fieldset class="fieldset">
                     <legend class="fieldset-legend">Team (optional)</legend>
                     <select class="select select-sm w-full" @bind="selectedTeamId">
-                        <option value="0">— No team —</option>
+                        <option value="0">No team</option>
                         @foreach (var team in _teams)
                         {
                             <option value="@team.Id">@team.Name</option>
@@ -53,7 +48,7 @@
                 @if (selectedTeamId > 0)
                 {
                     <fieldset class="fieldset">
-                        <legend class="fieldset-legend">Team Role</legend>
+                        <legend class="fieldset-legend">Team role</legend>
                         <select class="select select-sm w-full" @bind="selectedTeamRole">
                             <option value="@TeamRole.Member">Member</option>
                             <option value="@TeamRole.Admin">Admin</option>
@@ -63,14 +58,14 @@
                 }
                 <label class="flex items-center gap-2 cursor-pointer">
                     <input type="checkbox" class="checkbox checkbox-sm" @bind="isAdmin" />
-                    <span class="text-sm">Grant global Admin role</span>
+                    <span class="text-sm">Give administrator rights on this whole instance</span>
                 </label>
                 @if (!string.IsNullOrEmpty(error))
                 {
                     <div class="alert alert-error text-sm">@error</div>
                 }
                 <button type="submit" class="btn btn-primary" disabled="@submitting">
-                    @(submitting ? "Creating invite..." : "Create Invite")
+                    @(submitting ? "Creating…" : "Create invite")
                 </button>
             </form>
         </div>
@@ -122,7 +117,7 @@
         }
         catch
         {
-            error = "Failed to create invite.";
+            error = "The invite was not created. Try again.";
         }
         finally
         {

@@ -1,27 +1,22 @@
 @page "/projects/{ProjectId:int}/settings/cors"
 @attribute [Authorize]
 @using Sigil.Application.Models.Projects
+@using Sigil.Server.Client.Services
+@inject ToastService Toasts
 @inject IProjectCorsService ProjectCorsService
 
 @layout ProjectSettingsLayout
 
-<PageTitle>CORS Origins — Sigil</PageTitle>
+<PageTitle>CORS origins — Sigil</PageTitle>
 
 @if (_loading)
 {
-    <div class="flex justify-center py-16">
-        <span class="loading loading-spinner loading-lg"></span>
-    </div>
+    <SkeletonRows Count="4" />
 }
 else
 {
     <div class="max-w-2xl space-y-6">
-        <h2 class="text-lg font-bold">CORS Origins</h2>
-        <p class="text-sm opacity-60">
-            Browser SDKs submit events from your application's own origin. List the origins allowed to post
-            envelopes to <code>POST /api/@ProjectId/envelope</code>. A request from any other origin is rejected
-            with <code>403</code>.
-        </p>
+<SectionHeader Title="CORS origins" Description="Browsers send events from the origin of your application. Only the origins listed here may report to this project; others get a 403 response." />
 
         <div class="card bg-base-100">
             <div class="card-body p-5 space-y-3">
@@ -29,22 +24,18 @@ else
                     <legend class="fieldset-legend">Allowed origins</legend>
                     <textarea class="textarea textarea-sm w-full font-mono"
                               rows="6"
-                              placeholder="https://app.example.com&#10;https://admin.example.com"
+                              placeholder="@("https://app.example.com\nhttps://admin.example.com")"
                               @bind="_origins"></textarea>
                     <p class="fieldset-label text-xs block">
                         One origin per line, written as <code>scheme://host[:port]</code> using <code>http</code>
                         or <code>https</code>. Use <code>*</code> to allow every origin. Requests without an
-                        <code>Origin</code> header — server-side SDKs, native apps, curl — are never blocked.
+                        <code>Origin</code> header, such as server-side SDKs, native apps and curl, are never blocked.
                     </p>
                 </fieldset>
 
                 @if (!string.IsNullOrEmpty(_error))
                 {
-                    <div class="alert alert-error text-sm py-2">@_error</div>
-                }
-                else if (!string.IsNullOrEmpty(_success))
-                {
-                    <div class="alert alert-success text-sm py-2">@_success</div>
+                    <div class="alert alert-error">@_error</div>
                 }
 
                 <div class="flex justify-end">
@@ -64,13 +55,11 @@ else
     private bool _loading = true;
     private bool _saving;
     private string _error = "";
-    private string _success = "";
 
     protected override async Task OnParametersSetAsync()
     {
         _loading = true;
         _error = "";
-        _success = "";
 
         var origins = await ProjectCorsService.GetOriginsAsync(ProjectId);
         _origins = string.Join("\n", origins);
@@ -82,7 +71,6 @@ else
     {
         _saving = true;
         _error = "";
-        _success = "";
 
         try
         {
@@ -93,7 +81,7 @@ else
             var saved = await ProjectCorsService.SetOriginsAsync(ProjectId, new SetCorsOriginsRequest { Origins = lines });
 
             _origins = string.Join("\n", saved);
-            _success = "Origins saved.";
+            Toasts.Success("Origins saved.");
         }
         catch (Exception ex)
         {

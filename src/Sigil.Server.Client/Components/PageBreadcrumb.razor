@@ -1,22 +1,27 @@
 @if (Items.Count > 0)
 {
-    <div class="breadcrumbs text-sm mb-4">
-        <ul>
-            @foreach (var item in Items)
+    <nav aria-label="Breadcrumb" class="mb-1">
+        <ol class="flex items-center gap-1.5 text-[0.8125rem] text-muted min-w-0">
+            @for (var i = 0; i < Items.Count; i++)
             {
-                <li>
+                var item = Items[i];
+                <li class="flex items-center gap-1.5 min-w-0">
+                    @if (i > 0)
+                    {
+                        <Icon Name="chevron-right" Class="size-3" />
+                    }
                     @if (!string.IsNullOrEmpty(item.Href))
                     {
-                        <a href="@item.Href">@item.Label</a>
+                        <a href="@item.Href" class="truncate hover:text-base-content hover:underline underline-offset-4">@item.Label</a>
                     }
                     else
                     {
-                        <span class="opacity-70">@item.Label</span>
+                        <span class="truncate">@item.Label</span>
                     }
                 </li>
             }
-        </ul>
-    </div>
+        </ol>
+    </nav>
 }
 
 @code {

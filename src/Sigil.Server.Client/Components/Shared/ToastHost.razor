@@ -1,0 +1,35 @@
+@using Sigil.Server.Client.Services
+@implements IDisposable
+@inject ToastService Toasts
+
+<div class="fixed bottom-4 right-4 left-4 sm:left-auto z-[60] flex flex-col gap-2 sm:w-88 pointer-events-none" role="status" aria-live="polite">
+    @foreach (var toast in Toasts.Toasts)
+    {
+        <div @key="toast.Id" class="toast-item panel pointer-events-auto flex items-start gap-3 px-4 py-3 shadow-lg">
+            <Icon Name="@(toast.Kind == ToastKind.Error ? "circle-alert" : "circle-check")"
+                  Class="@(toast.Kind == ToastKind.Error ? "size-4 mt-0.5 text-error" : "size-4 mt-0.5 text-success")" />
+            <span class="flex-1 min-w-0 break-words">@toast.Message</span>
+            @if (toast.Action is not null)
+            {
+                <button type="button" class="font-medium underline underline-offset-4 cursor-pointer" @onclick="() => RunAsync(toast)">@toast.ActionLabel</button>
+            }
+            <button type="button" class="text-muted hover:text-base-content cursor-pointer mt-0.5" aria-label="Dismiss" @onclick="() => Toasts.Dismiss(toast.Id)">
+                <Icon Name="x" />
+            </button>
+        </div>
+    }
+</div>
+
+@code {
+    protected override void OnInitialized() => Toasts.Changed += Refresh;
+
+    private async Task RunAsync(Toast toast)
+    {
+        Toasts.Dismiss(toast.Id);
+        await toast.Action!();
+    }
+
+    private void Refresh() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Toasts.Changed -= Refresh;
+}

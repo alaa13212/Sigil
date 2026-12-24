@@ -1,0 +1,26 @@
+@using Sigil.Server.Client.Services
+@implements IDisposable
+@inject ConfirmService Confirm
+
+<ModalBase IsOpen="Confirm.Current is not null" Title="@_shown?.Title" OnClose="() => Confirm.Answer(false)" Size="ModalSize.Small">
+    <p class="text-muted">@_shown?.Message</p>
+    <div class="modal-action">
+        <button type="button" class="btn btn-ghost" @onclick="() => Confirm.Answer(false)">Cancel</button>
+        <button type="button" class="btn btn-error" @onclick="() => Confirm.Answer(true)">@_shown?.ConfirmLabel</button>
+    </div>
+</ModalBase>
+
+@code {
+    /// <summary>Last request, kept while the dialog closes so its text does not vanish mid-transition.</summary>
+    private ConfirmRequest? _shown;
+
+    protected override void OnInitialized() => Confirm.Changed += Refresh;
+
+    private void Refresh()
+    {
+        _shown = Confirm.Current ?? _shown;
+        InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose() => Confirm.Changed -= Refresh;
+}

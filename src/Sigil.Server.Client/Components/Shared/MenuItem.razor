@@ -1,0 +1,22 @@
+<button type="button" class="flex items-center gap-2.5 w-full min-h-8 px-2.5 py-1.5 rounded-field text-left cursor-pointer hover:bg-base-content/8 focus-visible:bg-base-content/8 @(Danger ? "text-error" : "")"
+        popovertarget="@Menu.Id" popovertargetaction="hide" aria-current="@(Selected ? "true" : null)" @onclick="OnClick">
+    @if (!string.IsNullOrEmpty(Icon))
+    {
+        <Icon Name="@Icon" Class="@(Danger ? "size-4" : "size-4 text-muted")" />
+    }
+    <span class="flex-1 min-w-0">@ChildContent</span>
+    @if (Selected)
+    {
+        <Icon Name="check" />
+    }
+</button>
+
+@code {
+    [CascadingParameter] private Menu Menu { get; set; } = default!;
+
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+    [Parameter] public EventCallback OnClick { get; set; }
+    [Parameter] public string? Icon { get; set; }
+    [Parameter] public bool Selected { get; set; }
+    [Parameter] public bool Danger { get; set; }
+}

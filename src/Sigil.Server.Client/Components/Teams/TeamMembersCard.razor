@@ -1,84 +1,75 @@
 @using Sigil.Application.Models.Auth
 @using Sigil.Application.Models.Teams
+@using Sigil.Server.Client.Services
 @inject ITeamService TeamService
+@inject ActionRunner Actions
 
-<div class="card bg-base-100">
-    <div class="card-body p-5 space-y-4">
-        <div class="flex items-center justify-between">
-            <h2 class="font-semibold">Members</h2>
-            <button class="btn btn-ghost btn-xs" @onclick="() => _showAdd = !_showAdd">
-                @(_showAdd ? "Cancel" : "Add Member")
-            </button>
-        </div>
+<section>
+    <SectionHeader Title="Members">
+        <button type="button" class="btn btn-sm" @onclick="OpenAdd"><Icon Name="user-plus" />Add member</button>
+    </SectionHeader>
 
-        @if (_showAdd)
-        {
-            <form class="flex gap-2 items-end" @onsubmit="AddMember" @onsubmit:preventDefault>
-                <fieldset class="fieldset flex-1">
-                    <legend class="fieldset-legend">User</legend>
-                    <select class="select w-full" @bind="_selectedUserId">
-                        <option value="">Select a user...</option>
-                        @if (AllUsers is not null)
+    @if (Team.Members.Count == 0)
+    {
+        <div class="panel"><EmptyState Icon="user" Title="No members yet" Description="Members see and triage the issues of this team's projects." /></div>
+    }
+    else
+    {
+        <ul class="panel divide-y divide-line">
+            @foreach (var member in Team.Members)
+            {
+                <li class="flex flex-wrap items-center gap-3 px-4 py-2.5">
+                    <Avatar Name="@Label(member)" Class="size-8 text-xs" />
+                    <div class="flex-1 min-w-0 basis-40">
+                        <div class="font-medium truncate">@Label(member)</div>
+                        @if (!string.IsNullOrWhiteSpace(member.DisplayName))
                         {
-                            @foreach (var user in AllUsers.Where(u => Team.Members.All(m => m.UserId != u.Id)))
-                            {
-                                <option value="@user.Id">@(user.DisplayName ?? user.Email)</option>
-                            }
+                            <div class="text-muted truncate">@member.Email</div>
+                        }
+                    </div>
+                    <select class="select select-sm w-28" aria-label="Role of @Label(member)" value="@member.Role"
+                            @onchange="e => ChangeRole(member, Enum.Parse<TeamRole>(e.Value!.ToString()!))">
+                        @foreach (var role in Enum.GetValues<TeamRole>())
+                        {
+                            <option value="@role">@role</option>
                         }
                     </select>
-                </fieldset>
-                <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Role</legend>
-                    <EnumSelect TEnum="TeamRole" @bind-Value="_selectedRole" Class="select" />
-                </fieldset>
-                <button type="submit" class="btn btn-primary mb-1" disabled="@_adding">Add</button>
-            </form>
-        }
+                    <button type="button" class="btn btn-ghost btn-sm text-error" @onclick="() => RemoveMember(member)">Remove</button>
+                </li>
+            }
+        </ul>
+    }
+</section>
 
-        @if (!string.IsNullOrEmpty(_message))
+<ModalBase IsOpen="_showAdd" Title="Add member" Size="ModalSize.Small" OnClose="() => _showAdd = false">
+    <form class="space-y-4" @onsubmit="AddMember" @onsubmit:preventDefault>
+        @if (Candidates.Count == 0)
         {
-            <div class="alert alert-info text-sm">@_message</div>
+            <p class="text-muted">Everyone with an account is already on this team.</p>
         }
-
-        <div class="overflow-x-auto">
-            <table class="table">
-                <thead>
-                    <tr>
-                        <th>Name</th>
-                        <th>Email</th>
-                        <th>Role</th>
-                        <th></th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var member in Team.Members)
+        else
+        {
+            <fieldset class="fieldset">
+                <legend class="fieldset-legend">User</legend>
+                <select class="select w-full" @bind="_selectedUserId">
+                    <option value="">Choose a user</option>
+                    @foreach (var user in Candidates)
                     {
-                        <tr>
-                            <td>@(member.DisplayName ?? "—")</td>
-                            <td>@member.Email</td>
-                            <td>
-                                <select class="select select-sm select-ghost"
-                                        value="@member.Role"
-                                        @onchange="e => ChangeRole(member.UserId, Enum.Parse<TeamRole>(e.Value!.ToString()!))">
-                                    @foreach (var role in Enum.GetValues<TeamRole>())
-                                    {
-                                        <option value="@role" selected="@(role == member.Role)">@role</option>
-                                    }
-                                </select>
-                            </td>
-                            <td class="text-right">
-                                <button class="btn btn-ghost btn-xs text-error"
-                                        @onclick="() => RemoveMember(member.UserId)">
-                                    Remove
-                                </button>
-                            </td>
-                        </tr>
+                        <option value="@user.Id">@(user.DisplayName ?? user.Email)</option>
                     }
-                </tbody>
-            </table>
+                </select>
+            </fieldset>
+            <fieldset class="fieldset">
+                <legend class="fieldset-legend">Role</legend>
+                <EnumSelect TEnum="TeamRole" @bind-Value="_selectedRole" Class="select w-full" />
+            </fieldset>
+        }
+        <div class="modal-action">
+            <button type="button" class="btn" @onclick="() => _showAdd = false">Cancel</button>
+            <button type="submit" class="btn btn-primary" disabled="@(_adding || string.IsNullOrEmpty(_selectedUserId))">Add member</button>
         </div>
-    </div>
-</div>
+    </form>
+</ModalBase>
 
 @code {
     [Parameter, EditorRequired] public int TeamId { get; set; }
@@ -90,62 +81,44 @@
     private bool _adding;
     private string _selectedUserId = "";
     private TeamRole _selectedRole = TeamRole.Member;
-    private string? _message;
+
+    private List<UserInfo> Candidates => AllUsers?.Where(u => Team.Members.All(m => m.UserId != u.Id)).ToList() ?? [];
+
+    private void OpenAdd()
+    {
+        _selectedUserId = "";
+        _selectedRole = TeamRole.Member;
+        _showAdd = true;
+    }
 
     private async Task AddMember()
     {
-        if (string.IsNullOrEmpty(_selectedUserId)) return;
+        if (!Guid.TryParse(_selectedUserId, out var userId)) return;
+
         _adding = true;
-        _message = null;
-        try
+        if (await Actions.RunAsync(() => TeamService.AddMemberAsync(TeamId, userId, _selectedRole), "The member was not added. They may already be on the team.", "Member added."))
         {
-            var added = await TeamService.AddMemberAsync(TeamId, Guid.Parse(_selectedUserId), _selectedRole);
-            if (added)
-            {
-                _selectedUserId = "";
-                _showAdd = false;
-                await OnChanged.InvokeAsync();
-            }
-            else
-            {
-                _message = "Could not add member. They may already be on the team.";
-            }
-        }
-        catch
-        {
-            _message = "Failed to add member.";
-        }
-        finally
-        {
-            _adding = false;
-        }
-    }
-
-    private async Task ChangeRole(Guid userId, TeamRole newRole)
-    {
-        _message = null;
-        try
-        {
-            await TeamService.UpdateMemberRoleAsync(TeamId, userId, newRole);
+            _showAdd = false;
             await OnChanged.InvokeAsync();
         }
-        catch
-        {
-            _message = "Failed to update role.";
-        }
+        _adding = false;
     }
 
-    private async Task RemoveMember(Guid userId)
+    private async Task ChangeRole(TeamMemberResponse member, TeamRole role)
     {
-        _message = null;
-        try
-        {
-            await TeamService.RemoveMemberAsync(TeamId, userId);
-            await OnChanged.InvokeAsync();
-        }
-        catch
-        {
-            _message = "Failed to remove member.";
-        }
+        await Actions.RunAsync(() => TeamService.UpdateMemberRoleAsync(TeamId, member.UserId, role), "The role was not changed.", $"{Label(member)} is now {role}.");
+        await OnChanged.InvokeAsync();
     }
+
+    private async Task RemoveMember(TeamMemberResponse member)
+    {
+        var removed = await Actions.ConfirmAndRunAsync(
+            new ConfirmRequest($"Remove {Label(member)}?", "They lose the access to projects that they have through this team.", "Remove member"),
+            () => TeamService.RemoveMemberAsync(TeamId, member.UserId), "The member was not removed.", "Member removed.");
+        if (removed)
+            await OnChanged.InvokeAsync();
+    }
+
+    private static string Label(TeamMemberResponse member) =>
+        (string.IsNullOrWhiteSpace(member.DisplayName) ? member.Email : member.DisplayName) ?? "Unknown user";
 }

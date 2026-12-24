@@ -1,47 +1,54 @@
 @using Sigil.Server.Client.Extensions
 @inherits LayoutComponentBase
-
 @layout MainLayout
 
-<div class="space-y-6">
-    <h1 class="text-2xl font-bold">Project Settings</h1>
-    
-    <!-- Navigation -->
-    <div class="flex flex-wrap gap-2 bg-base-100 p-2 rounded-lg">
-        <NavLink href="@($"/projects/{ProjectId}/settings")" class="btn btn-sm btn-ghost" ActiveClass="btn-active" Match="NavLinkMatch.All">General</NavLink>
-        <NavLink href="@($"/projects/{ProjectId}/settings/filters")" class="btn btn-sm btn-ghost" ActiveClass="btn-active">Inbound Filters</NavLink>
-        <NavLink href="@($"/projects/{ProjectId}/settings/stack-trace-filters")" class="btn btn-sm btn-ghost" ActiveClass="btn-active">Stack Trace Filters</NavLink>
-        <NavLink href="@($"/projects/{ProjectId}/settings/auto-tags")" class="btn btn-sm btn-ghost" ActiveClass="btn-active">Auto Tags</NavLink>
-        <NavLink href="@($"/projects/{ProjectId}/settings/normalization")" class="btn btn-sm btn-ghost" ActiveClass="btn-active">Normalization</NavLink>
-        <NavLink href="@($"/projects/{ProjectId}/settings/alerts")" class="btn btn-sm btn-ghost" ActiveClass="btn-active">Alerts</NavLink>
-        <NavLink href="@($"/projects/{ProjectId}/settings/alert-history")" class="btn btn-sm btn-ghost" ActiveClass="btn-active">Alert History</NavLink>
-        <NavLink href="@($"/projects/{ProjectId}/settings/limits")" class="btn btn-sm btn-ghost" ActiveClass="btn-active">Limits</NavLink>
-        <NavLink href="@($"/projects/{ProjectId}/settings/cors")" class="btn btn-sm btn-ghost" ActiveClass="btn-active">CORS Origins</NavLink>
-        <NavLink href="@($"/projects/{ProjectId}/settings/source-code")" class="btn btn-sm btn-ghost" ActiveClass="btn-active">Source Code</NavLink>
-        <NavLink href="@($"/projects/{ProjectId}/settings/source-maps")" class="btn btn-sm btn-ghost" ActiveClass="btn-active">Source Maps</NavLink>
-        <NavLink href="@($"/projects/{ProjectId}/settings/integrations")" class="btn btn-sm btn-ghost" ActiveClass="btn-active">Integrations</NavLink>
-        <NavLink href="@($"/projects/{ProjectId}/settings/reingestion")" class="btn btn-sm btn-ghost" ActiveClass="btn-active">Re-ingestion</NavLink>
-    </div>
-    
-    <div>
+<PageHeader Title="Settings" ProjectId="ProjectId" />
+
+<div class="grid grid-cols-1 md:grid-cols-[11rem_minmax(0,1fr)] md:gap-10 items-start">
+    <SettingsNav Groups="Groups" />
+    <div class="min-w-0 max-w-4xl">
         @Body
     </div>
-  
 </div>
 
 @code {
+    [Parameter] public int ProjectId { get; set; }
 
-    [Parameter]
-    public long ProjectId { get; set; }
-    
-    
+    private IReadOnlyList<SettingsNav.SettingsGroup> Groups =>
+    [
+        new("Project",
+        [
+            Link("General", ""),
+            Link("Limits and retention", "/limits"),
+            Link("CORS origins", "/cors"),
+        ]),
+        new("Processing",
+        [
+            Link("Inbound filters", "/filters"),
+            Link("Stack trace filters", "/stack-trace-filters"),
+            Link("Normalization", "/normalization"),
+            Link("Auto tags", "/auto-tags"),
+            Link("Re-ingestion", "/reingestion"),
+        ]),
+        new("Alerts",
+        [
+            Link("Alert rules", "/alerts"),
+            Link("Alert history", "/alert-history"),
+        ]),
+        new("Connections",
+        [
+            Link("Repositories", "/source-code"),
+            Link("Source maps", "/source-maps"),
+            Link("Issue trackers", "/integrations"),
+        ]),
+    ];
+
+    private SettingsNav.SettingsLink Link(string label, string path) => new(label, $"/projects/{ProjectId}/settings{path}");
+
     protected override void OnParametersSet()
     {
-        // pull out the "Slug" parameter from the route data
-        if (Body != null && Body.TryGetRouteData(out var routeData) && routeData.RouteValues.TryGetValue(nameof(ProjectId), out object? projectId))
-        {
-            ProjectId = Convert.ToInt64(projectId);
-        }
+        // A layout gets no route parameters of its own, so the id is read from the page it wraps
+        if (Body != null && Body.TryGetRouteData(out var routeData) && routeData.RouteValues.TryGetValue(nameof(ProjectId), out var projectId))
+            ProjectId = Convert.ToInt32(projectId);
     }
-
 }

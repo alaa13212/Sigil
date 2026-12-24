@@ -2,18 +2,18 @@
 @attribute [Authorize]
 @using Sigil.Domain
 @using Sigil.Application.Models.Projects
+@using Sigil.Server.Client.Services
+@inject ActionRunner Actions
 @inject IProjectConfigEditorService ProjectConfigService
 @inject IProjectLimitsService ProjectLimitsService
 
 @layout ProjectSettingsLayout
 
-<PageTitle>Project Limits — Sigil</PageTitle>
+<PageTitle>Project limits — Sigil</PageTitle>
 
 @if (loading)
 {
-    <div class="flex justify-center py-16">
-        <span class="loading loading-spinner loading-lg"></span>
-    </div>
+    <SkeletonRows Count="4" />
 }
 else if (loadError is not null)
 {
@@ -27,11 +27,7 @@ else if (loadError is not null)
 else
 {
     <div class="max-w-2xl space-y-6">
-        <h2 class="text-lg font-bold">Rate Limiting & Retention</h2>
-        <p class="text-sm opacity-60">
-            Override the <a href="/admin/settings" class="link">global defaults</a> for this project.
-            Leave a field blank to inherit the global default.
-        </p>
+<SectionHeader Title="Limits and retention" Description="Leave a field empty to use the default of this Sigil instance." />
 
         <!-- Prioritization -->
         <div class="card bg-base-100">
@@ -50,8 +46,8 @@ else
         <!-- Rate Limiting -->
         <div class="card bg-base-100">
             <div class="card-body p-5 space-y-3">
-                <h2 class="font-semibold">Rate Limiting</h2>
-                <ConfigField Label="Max events per window (override)"
+                <h2 class="font-semibold">Rate limiting</h2>
+                <ConfigField Label="Max events per window"
                              Description="Maximum events accepted for this project per rate-limit window"
                              Value="@GetProject(ProjectConfigKeys.RateLimitMaxEventsPerWindow)"
                              OnSave='v => SaveProject(ProjectConfigKeys.RateLimitMaxEventsPerWindow, v)'
@@ -64,24 +60,21 @@ else
         <!-- Retention -->
         <div class="card bg-base-100">
             <div class="card-body p-5 space-y-3">
-                <h2 class="font-semibold">Event Retention</h2>
-
-                <div class="alert alert-info text-sm flex-col items-start gap-1">
-                    <span class="font-semibold">What is enforced right now</span>
+                <h2 class="font-semibold">Event retention</h2>
+                <div class="text-muted space-y-1">
                     @foreach (var line in notice)
                     {
-                        <span>@line</span>
+                        <p>@line</p>
                     }
                 </div>
-
-                <ConfigField Label="Max event age (days, override)"
+                <ConfigField Label="Max event age (days)"
                              Description="Events older than this are deleted"
                              Value="@GetProject(ProjectConfigKeys.RetentionMaxAgeDays)"
                              OnSave='v => SaveProject(ProjectConfigKeys.RetentionMaxAgeDays, v)'
                              Saving="@IsSaving(ProjectConfigKeys.RetentionMaxAgeDays)"
                              GlobalDefault="@retentionMaxAgeDaysDefault"
                              InputType="number" />
-                <ConfigField Label="Max event count (override)"
+                <ConfigField Label="Max event count"
                              Description="When exceeded, the oldest events are deleted first"
                              Value="@GetProject(ProjectConfigKeys.RetentionMaxEventCount)"
                              OnSave='v => SaveProject(ProjectConfigKeys.RetentionMaxEventCount, v)'
@@ -143,15 +136,12 @@ else
     private async Task SaveProject(string key, string? value)
     {
         _savingKeys.Add(key);
-        try
+        await Actions.RunAsync(async () =>
         {
             await ProjectConfigService.SetAsync(ProjectId, key, value);
             _projectConfig[key] = value;
             await LoadLimitsAsync();
-        }
-        finally
-        {
-            _savingKeys.Remove(key);
-        }
+        }, "The setting was not saved.", "Setting saved.");
+        _savingKeys.Remove(key);
     }
 }

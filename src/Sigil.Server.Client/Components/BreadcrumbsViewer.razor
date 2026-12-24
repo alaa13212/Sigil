@@ -3,71 +3,48 @@
 
 @if (Breadcrumbs.Count == 0)
 {
-    <p class="text-sm opacity-60">No breadcrumbs available.</p>
+    <p class="text-muted">No breadcrumbs available.</p>
 }
 else
 {
-    var visible = showAll ? Breadcrumbs : Breadcrumbs.Take(DefaultVisible).ToList();
+    var hiddenCount = showAll ? 0 : Math.Max(0, Breadcrumbs.Count - DefaultVisible);
 
-    <div class="space-y-1">
-        @foreach (var crumb in visible)
+    @* The last crumbs are the ones closest to the error, so older ones are folded away. *@
+    @if (hiddenCount > 0)
+    {
+        <button type="button" class="btn btn-ghost btn-sm -ml-3 mb-1" @onclick="() => showAll = true">Show @hiddenCount earlier</button>
+    }
+    <ol>
+        @foreach (var crumb in Breadcrumbs.Skip(hiddenCount))
         {
-            var levelColor = (crumb.Level ?? "info") switch
+            var (icon, color) = (crumb.Level ?? "info") switch
             {
-                "error" or "fatal" => "bg-error",
-                "warning" => "bg-warning",
-                "debug" => "bg-base-content/20",
-                _ => "bg-info"
+                "error" or "fatal" => ("circle-alert", "text-error"),
+                "warning" => ("triangle-alert", "text-warning"),
+                _ => ("info", "text-muted")
             };
-
-            <div class="flex gap-3 items-start text-sm py-1.5 border-b border-base-300 last:border-0">
-                <!-- Level dot -->
-                <div class="mt-1.5">
-                    <div class="w-2 h-2 rounded-full @levelColor"></div>
-                </div>
-
-                <!-- Timestamp -->
-                @if (crumb.Timestamp.HasValue && EventTimestamp.HasValue)
-                {
-                    var delta = (crumb.Timestamp.Value - EventTimestamp.Value).TotalSeconds;
-                    <div class="w-16 text-xs opacity-50 font-mono shrink-0 mt-0.5"
-                         title="@crumb.Timestamp.Value.ToString("yyyy-MM-dd HH:mm:ss")">
-                        @(delta >= 0 ? $"+{delta:F3}s" : $"{delta:F3}s")
-                    </div>
-                }
-
-                <!-- Content -->
-                <div class="flex-1 min-w-0">
-                    <div class="flex gap-2 items-center flex-wrap">
-                        @if (!string.IsNullOrEmpty(crumb.Category))
-                        {
-                            <span class="badge badge-ghost badge-xs font-mono">@crumb.Category</span>
-                        }
-                        @if (!string.IsNullOrEmpty(crumb.Message))
-                        {
-                            <span class="opacity-80 truncate">@crumb.Message</span>
-                        }
-                    </div>
+            <li class="grid grid-cols-[auto_minmax(0,1fr)_auto] sm:grid-cols-[auto_7rem_minmax(0,1fr)_auto] gap-x-3 py-2 border-t border-line">
+                <Icon Name="@icon" Class="@($"size-4 mt-0.5 {color}")" />
+                <span class="text-muted truncate max-sm:hidden" title="@crumb.Category">@crumb.Category</span>
+                <div class="min-w-0">
+                    <div class="break-words">@crumb.Message</div>
                     @if (crumb.Data is { Count: > 0 })
                     {
-                        <div class="mt-1 text-xs opacity-50 space-y-0.5">
-                            @foreach (var kv in crumb.Data.Take(5))
+                        <div class="flex flex-wrap gap-x-4 font-mono text-xs text-muted mt-0.5">
+                            @foreach (var (key, value) in crumb.Data)
                             {
-                                <div><span class="font-semibold">@kv.Key</span>: @kv.Value</div>
+                                <span class="break-all">@key=@value</span>
                             }
                         </div>
                     }
                 </div>
-            </div>
+                @if (crumb.Timestamp is { } at && EventTimestamp is { } eventAt)
+                {
+                    <time class="text-muted tabular-nums whitespace-nowrap" title="@at.ToString("yyyy-MM-dd HH:mm:ss.fff UTC")">@FormatOffset(at - eventAt)</time>
+                }
+            </li>
         }
-    </div>
-    
-    @if (!showAll && Breadcrumbs.Count > DefaultVisible)
-    {
-        <button class="btn btn-ghost btn-xs mb-2" @onclick="() => showAll = true">
-            Show all (@Breadcrumbs.Count)
-        </button>
-    }
+    </ol>
 }
 
 @code {
@@ -79,4 +56,14 @@ else
 
     private const int DefaultVisible = 10;
     private bool showAll;
+
+    /// <summary>Time relative to the event, in the coarsest unit that still tells crumbs apart.</summary>
+    private static string FormatOffset(TimeSpan offset)
+    {
+        var sign = offset < TimeSpan.Zero ? "−" : "+";
+        var size = offset.Duration();
+        if (size < TimeSpan.FromMinutes(1)) return $"{sign}{size.TotalSeconds:F2}s";
+        if (size < TimeSpan.FromHours(1)) return $"{sign}{(int)size.TotalMinutes}m {size.Seconds}s";
+        return $"{sign}{(int)size.TotalHours}h {size.Minutes}m";
+    }
 }

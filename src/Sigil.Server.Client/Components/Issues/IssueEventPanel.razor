@@ -1,119 +1,92 @@
 @using Sigil.Application.Models.Events
 @inject ISourceCodeService SourceCodeSvc
+@inject NavigationManager NavigationManager
 
-<!-- Navigation bar -->
-<div class="space-y-4">
-    
-    <div class="flex items-center gap-3 text-sm opacity-60">
-        <SeverityBadge Level="EventDetail.Level" />
-        <RelativeTime Value="EventDetail.Timestamp" />
-        <span>·</span>
-        <span>@EventDetail.Timestamp.ToString("yyyy-MM-dd HH:mm:ss UTC")</span>
-        <div class="grow"></div>
-        <code class="text-xs opacity-50">EventId: @EventDetail.EventId</code>
-    </div>
-    <div class="flex items-center justify-between">
-        <div class="flex items-center gap-2">
-            <button class="btn btn-ghost btn-sm" disabled="@(Navigation?.PreviousEventId is null || Navigating)"
+<div class="space-y-4 transition-opacity @(Navigating ? "opacity-60" : "")" aria-busy="@(Navigating ? "true" : "false")">
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div class="join">
+            <button type="button" class="btn btn-sm join-item" data-shortcut="[" disabled="@(Navigation?.PreviousEventId is null || Navigating)"
                     @onclick="() => OnNavigateEvent.InvokeAsync(Navigation!.PreviousEventId!.Value)">
-                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
-                Older
+                <Icon Name="chevron-left" />Older
             </button>
-            <TabBar TTab="EventTab" Tabs="_eventTabs" ActiveTab="_activeEventTab" TabLabel="GetEventTabLabel" TabParamName="etab" Class="tabs-border"/>
-            <button class="btn btn-ghost btn-sm" disabled="@(Navigation?.NextEventId is null || Navigating)"
+            <button type="button" class="btn btn-sm join-item" data-shortcut="]" disabled="@(Navigation?.NextEventId is null || Navigating)"
                     @onclick="() => OnNavigateEvent.InvokeAsync(Navigation!.NextEventId!.Value)">
-                Newer
-                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                Newer<Icon Name="chevron-right" />
             </button>
+        </div>
+        <SeverityBadge Level="EventDetail.Level" />
+        <span title="@EventDetail.Timestamp.ToString("yyyy-MM-dd HH:mm:ss UTC")">
+            <RelativeTime Value="EventDetail.Timestamp" />
+            <span class="text-muted max-sm:hidden">@EventDetail.Timestamp.ToString("MMM d, HH:mm:ss") UTC</span>
+        </span>
+        <span class="inline-flex items-center gap-1 min-w-0 text-muted">
+            <code class="text-xs" title="@EventDetail.EventId">@EventDetail.EventId[..Math.Min(8, EventDetail.EventId.Length)]</code>
+            <CopyButton Text="@EventDetail.EventId" Label="Copy event ID" IconOnly="true" Class="btn btn-ghost btn-xs btn-square" />
+        </span>
+        <div class="join ml-auto" role="group" aria-label="Event view">
+            <button type="button" class="btn btn-sm join-item @(_showRaw ? "" : "btn-active")" aria-pressed="@(_showRaw ? "false" : "true")" @onclick="() => ShowRaw(false)">Formatted</button>
+            <button type="button" class="btn btn-sm join-item @(_showRaw ? "btn-active" : "")" aria-pressed="@(_showRaw ? "true" : "false")" @onclick="() => ShowRaw(true)">Raw JSON</button>
         </div>
     </div>
 
-
-
-    @if (_activeEventTab == EventTab.Details)
+    @if (_showRaw)
     {
-        <div class="alert bg-base-300 flex flex-row flex-wrap items-start gap-2">
-            @if (!string.IsNullOrEmpty(EventDetail.ExceptionType))
-            {
-                <div class="font-mono text-sm font-semibold opacity-70">@EventDetail.ExceptionType</div>
-            }
-            @if (!string.IsNullOrEmpty(EventDetail.Message))
-            {
-                <div class="font-mono text-sm break-words grow-1">@EventDetail.Message</div>
-            }
-            else if (string.IsNullOrEmpty(EventDetail.ExceptionType))
-            {
-                <div class="opacity-50 italic text-sm">No message</div>
-            }
-            @if (!string.IsNullOrEmpty(EventDetail.Culprit))
-            {
-                <div class="text-xs opacity-50 mt-0.5">@EventDetail.Culprit</div>
-            }
-        </div>
-
-        @if (EventDetail.StackFrames.Count > 0)
-        {
-            <div class="card bg-base-300">
-                <div class="card-body p-4 overflow-auto">
-                    <h2 class="card-title text-base">Stack Trace</h2>
-                    <StackTraceViewer Frames="EventDetail.StackFrames" Platform="EventDetail.Platform" EventId="EventDetail.Id" HasLinkedRepository="_hasLinkedRepository" HasSourceMaps="EventDetail.HasSourceMaps"/>
-                </div>
+        <RawJsonViewer EventId="EventDetail.Id" AutoLoad="true" @key="EventDetail.Id"/>
+    }
+    else
+    {
+        <section class="panel p-4">
+            <div class="font-mono text-[0.8125rem] break-words">
+                @if (!string.IsNullOrEmpty(EventDetail.ExceptionType))
+                {
+                    <span class="font-semibold mr-1">@EventDetail.ExceptionType:</span>
+                }
+                @if (!string.IsNullOrEmpty(EventDetail.Message))
+                {
+                    <span>@EventDetail.Message</span>
+                }
+                else if (string.IsNullOrEmpty(EventDetail.ExceptionType))
+                {
+                    <span class="italic text-muted">No message</span>
+                }
             </div>
-        }
+            @if (EventDetail.StackFrames.Count > 0)
+            {
+                <div class="mt-4">
+                    <StackTraceViewer Frames="EventDetail.StackFrames" Platform="EventDetail.Platform" EventId="EventDetail.Id" HasLinkedRepository="_hasLinkedRepository" HasSourceMaps="EventDetail.HasSourceMaps" ExpandFirst="true"/>
+                </div>
+            }
+        </section>
 
         @if (EventDetail.Exceptions is { Count: > 1 })
         {
-            var others = EventDetail.Exceptions.Where(e => !e.IsPrimary).ToList();
-            <div class="card bg-base-300">
-                <div class="card-body p-4">
-                    <div class="collapse collapse-arrow bg-base-100 border-base-300 border">
-                        <input type="checkbox"/>
-                        <div class="collapse-title font-semibold">+@others.Count More Exception@(others.Count == 1 ? "" : "s")</div>
-                        <div class="collapse-content text-sm">
-                            <div class="mt-3 space-y-3">
-                                @foreach (var ex in others)
-                                {
-                                    <div class="border-l-2 border-base-content/20 pl-4">
-                                        <div class="font-mono text-sm font-semibold opacity-70">@ex.Type</div>
-                                        @if (!string.IsNullOrEmpty(ex.Value))
-                                        {
-                                            <div class="font-mono text-sm break-words opacity-60">@ex.Value</div>
-                                        }
-                                        @if (ex.StackFrames.Count > 0)
-                                        {
-                                            <div class="mt-2">
-                                                <StackTraceViewer Frames="ex.StackFrames" Platform="EventDetail.Platform" EventId="EventDetail.Id" HasLinkedRepository="_hasLinkedRepository" HasSourceMaps="EventDetail.HasSourceMaps"/>
-                                            </div>
-                                        }
-                                    </div>
-                                }
-                            </div>
+            foreach (var ex in EventDetail.Exceptions.Where(e => !e.IsPrimary))
+            {
+                <details class="panel group">
+                    <summary class="flex items-center gap-2 px-4 py-3 cursor-pointer list-none">
+                        <Icon Name="chevron-right" Class="size-4 text-muted transition-transform group-open:rotate-90" />
+                        <span class="font-mono text-[0.8125rem] truncate"><span class="font-semibold mr-1">@ex.Type:</span> @ex.Value</span>
+                        <span class="ml-auto shrink-0 text-muted">Related exception</span>
+                    </summary>
+                    @if (ex.StackFrames.Count > 0)
+                    {
+                        <div class="px-4 pb-4">
+                            <StackTraceViewer Frames="ex.StackFrames" Platform="EventDetail.Platform" EventId="EventDetail.Id" HasLinkedRepository="_hasLinkedRepository" HasSourceMaps="EventDetail.HasSourceMaps"/>
                         </div>
-                    </div>
-                </div>
-            </div>
+                    }
+                </details>
+            }
+        }
+
+        @if (Breadcrumbs is { Count: > 0 })
+        {
+            <section class="panel p-4">
+                <h2 class="font-semibold mb-2">Breadcrumbs</h2>
+                <BreadcrumbsViewer Breadcrumbs="Breadcrumbs" EventTimestamp="EventDetail.Timestamp" @key="EventDetail.Id"/>
+            </section>
         }
 
         <EventContextCards EventDetail="EventDetail" ProjectId="ProjectId"/>
-    }
-    else if (_activeEventTab == EventTab.Breadcrumbs)
-    {
-        @if (Breadcrumbs is { Count: > 0 })
-        {
-            <div class="card bg-base-300">
-                <div class="card-body p-4">
-                    <BreadcrumbsViewer Breadcrumbs="Breadcrumbs" EventTimestamp="EventDetail.Timestamp"/>
-                </div>
-            </div>
-        }
-        else
-        {
-            <EmptyState Title="No breadcrumbs" Description="This event has no breadcrumbs."/>
-        }
-    }
-    else if (_activeEventTab == EventTab.Raw)
-    {
-        <RawJsonViewer EventId="EventDetail.Id" AutoLoad="true" @key="EventDetail.Id"/>
     }
 </div>
 
@@ -137,22 +110,12 @@
         _hasLinkedRepository = repos.Count > 0;
         _linkedRepositoryProjectId = ProjectId;
     }
-    
-    private enum EventTab { Details, Breadcrumbs, Raw }
-    private static readonly EventTab[] _eventTabs = [EventTab.Details, EventTab.Breadcrumbs, EventTab.Raw];
 
-    private EventTab _activeEventTab => EventTabParam switch
-    {
-        nameof(EventTab.Breadcrumbs) => EventTab.Breadcrumbs,
-        nameof(EventTab.Raw)         => EventTab.Raw,
-        _                            => EventTab.Details
-    };
+    /// <summary>The raw payload replaces the formatted sections; every other value shows the sections.</summary>
+    private bool _showRaw => EventTabParam == RawTab;
 
-    private static string GetEventTabLabel(EventTab tab) => tab switch
-    {
-        EventTab.Details     => "Details",
-        EventTab.Breadcrumbs => "Breadcrumbs",
-        EventTab.Raw         => "Raw JSON",
-        _                    => tab.ToString()
-    };
+    private const string RawTab = "Raw";
+
+    private void ShowRaw(bool raw) =>
+        NavigationManager.NavigateTo(NavigationManager.GetUriWithQueryParameter("etab", raw ? RawTab : null), replace: true);
 }

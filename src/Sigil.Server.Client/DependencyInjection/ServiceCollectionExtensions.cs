@@ -43,7 +43,11 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ISourceMapService, ApiSourceMapService>();
         services.AddScoped<IIssueTrackerService, ApiIssueTrackerService>();
         services.AddScoped<IApiTokenService, ApiTokenClient>();
-        services.AddScoped<ShortcutTargetRegistry>();
         services.AddScoped<IIdentityProviderService, ApiIdentityProviderService>();
+        services.AddScoped<ProjectDirectory>();
+        services.AddScoped<ToastService>();
+        services.AddScoped<IssueTriage>();
+        services.AddScoped<ConfirmService>();
+        services.AddScoped<ActionRunner>();
     }
 }

@@ -1,162 +1,109 @@
 @page "/teams"
 @attribute [Authorize]
 @using Sigil.Application.Models.Teams
+@using Sigil.Server.Client.Services
 @inject ITeamService TeamService
+@inject ActionRunner Actions
 @inject NavigationManager Navigation
 
 <PageTitle>Teams — Sigil</PageTitle>
 
-<div class="space-y-6">
-    <div class="flex items-center justify-between">
-        <h1 class="text-2xl font-bold">Teams</h1>
+<PageHeader Title="Teams" Description="A team decides who can see and manage a project.">
+    <button type="button" class="btn btn-sm btn-primary" @onclick="OpenCreate"><Icon Name="plus" />Create team</button>
+</PageHeader>
+
+@if (_failed)
+{
+    <div class="alert alert-error">
+        <Icon Name="circle-alert" />
+        <span>Could not load the teams.</span>
+        <button type="button" class="btn btn-sm" @onclick="LoadAsync">Retry</button>
     </div>
-    
-    @if (loading)
-    {
-        <div class="flex justify-center py-16">
-            <span class="loading loading-spinner loading-lg"></span>
+}
+else if (_teams is null)
+{
+    <SkeletonRows Count="3" />
+}
+else if (_teams.Count == 0)
+{
+    <div class="panel">
+        <EmptyState Icon="users" Title="No teams yet" Description="Create a team, add its members, and give it the projects they work on.">
+            <button type="button" class="btn btn-primary" @onclick="OpenCreate">Create team</button>
+        </EmptyState>
+    </div>
+}
+else
+{
+    <div class="panel overflow-hidden">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Team</th>
+                    <th class="text-right">Members</th>
+                    <th class="text-right">Projects</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var team in _teams)
+                {
+                    <tr class="relative hover:bg-base-content/4" data-row>
+                        <td class="w-full"><a href="/teams/@team.Id" class="stretched-link font-medium" data-row-link>@team.Name</a></td>
+                        <td class="text-right">@team.MemberCount</td>
+                        <td class="text-right">@team.ProjectCount</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+<ModalBase IsOpen="_creating" Title="Create team" Size="ModalSize.Small" OnClose="() => _creating = false">
+    <form @onsubmit="CreateAsync" @onsubmit:preventDefault>
+        <label class="fieldset-legend" for="team-name">Team name</label>
+        <input id="team-name" type="text" class="input w-full" placeholder="Payments" @bind="_name" @bind:event="oninput" />
+        <div class="modal-action">
+            <button type="button" class="btn" @onclick="() => _creating = false">Cancel</button>
+            <button type="submit" class="btn btn-primary" disabled="@(_saving || string.IsNullOrWhiteSpace(_name))">@(_saving ? "Creating…" : "Create team")</button>
         </div>
-    }
-    else if (Teams is null || Teams.Count == 0)
-    {
-        <EmptyState Title="No teams yet" Description="Create a team to organize your projects and members." />
-        
-        <button class="btn btn-primary btn-lg mx-auto p5">
-            @(showCreate ? "Cancel" : "Create Team")
-        </button>
-        @if (showCreate)
-        {
-            <form class="card bg-base-200 mx-auto" @onsubmit="CreateTeam">
-                <div class="card-body p-5">
-                    <div class="join w-full">
-                        <input type="text" class="input join-item flex-1" placeholder="Team name"
-                               @bind="newTeamName" @onkeydown="OnCreateKeyDown" />
-                            
-                        <button class="btn join-item btn-error" @onclick="@(() => showCreate = false)">
-                            Cancel
-                        </button>
-                        <button class="btn join-item btn-primary" type="submit" disabled="@creating">
-                            @(creating ? "Creating..." : "Create")
-                        </button>
-                    </div>
-                    @if (!string.IsNullOrEmpty(error))
-                    {
-                        <div class="alert alert-error text-sm mt-2">@error</div>
-                    }
-                </div>
-            </form>
-        }
-    }
-    else
-    {
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            @foreach (var team in Teams)
-            {
-                <a href="/teams/@team.Id" class="card bg-base-100 hover:bg-base-200 transition-colors cursor-pointer">
-                    <div class="card-body p-5">
-                        <h2 class="card-title text-base">@team.Name</h2>
-                        <div class="flex gap-4 text-sm opacity-70">
-                            <div><span class="font-mono font-semibold">@team.MemberCount</span> members</div>
-                            <div><span class="font-mono font-semibold">@team.ProjectCount</span> projects</div>
-                        </div>
-                    </div>
-                </a>
-            }
-            
-            @if (showCreate)
-            {
-                <form class="card bg-base-100" @onsubmit="CreateTeam">
-                    <div class="card-body p-5">
-                        <div class="join w-full">
-                            <input type="text" class="input join-item flex-1" placeholder="Team name"
-                                   @bind="newTeamName" @onkeydown="OnCreateKeyDown" />
-                            
-                            <button class="btn join-item btn-error" @onclick="@(() => showCreate = false)">
-                                Cancel
-                            </button>
-                            <button class="btn join-item btn-primary" type="submit" disabled="@creating">
-                                @(creating ? "Creating..." : "Create")
-                            </button>
-                        </div>
-                        @if (!string.IsNullOrEmpty(error))
-                        {
-                            <div class="alert alert-error text-sm mt-2">@error</div>
-                        }
-                    </div>
-                </form>
-            }
-            else
-            {
-                <button  @onclick="() => showCreate = !showCreate" class="card hover:bg-base-300 transition-colors cursor-pointer border-dashed border-2 border-base-300/50">
-                    <div class="card-body p-5">
-                        <h2 class="card-title text-base items-center"> <span class="text-4xl font-mono">+</span> <span>Create New Team</span></h2>
-                    </div>
-                </button>
-            }
-        </div>
-    }
-</div>
+    </form>
+</ModalBase>
 
 @code {
-    [PersistentState] public List<TeamResponse>? Teams { get; set; }
-    private bool loading = true;
-    private bool showCreate;
-    private bool creating;
-    private string newTeamName = "";
-    private string? error;
+    private List<TeamResponse>? _teams;
+    private bool _failed;
+    private bool _creating;
+    private bool _saving;
+    private string _name = "";
 
-    protected override async Task OnInitializedAsync()
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
     {
-        if (Teams is not null)
-        {
-            loading = false;
-            return;
-        }
-
-        await LoadTeams();
-    }
-
-    private async Task LoadTeams()
-    {
-        loading = true;
+        _failed = false;
         try
         {
-            Teams = await TeamService.GetTeamsAsync();
+            _teams = await TeamService.GetTeamsAsync();
         }
-        catch
+        catch (HttpRequestException)
         {
-            Teams = null;
-        }
-        finally
-        {
-            loading = false;
+            _failed = true;
         }
     }
 
-    private async Task CreateTeam()
+    private void OpenCreate()
     {
-        if (string.IsNullOrWhiteSpace(newTeamName)) return;
+        _name = "";
+        _creating = true;
+    }
 
-        creating = true;
-        error = null;
-        try
+    private async Task CreateAsync()
+    {
+        _saving = true;
+        await Actions.RunAsync(async () =>
         {
-            var team = await TeamService.CreateTeamAsync(newTeamName, Guid.Empty);
+            var team = await TeamService.CreateTeamAsync(_name.Trim(), Guid.Empty);
             Navigation.NavigateTo($"/teams/{team.Id}");
-        }
-        catch(Exception)
-        {
-            error = "Failed to create team.";
-        }
-        finally
-        {
-            creating = false;
-        }
-    }
-
-    private async Task OnCreateKeyDown(KeyboardEventArgs e)
-    {
-        if (e.Key == "Enter")
-            await CreateTeam();
+        }, "The team was not created. Try again.");
+        _saving = false;
     }
 }

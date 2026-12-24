@@ -260,12 +260,18 @@ internal class IssueService(
         var ids = request.IssueIds.Distinct().ToList();
         if (ids.Count == 0)
             throw new InvalidOperationException("No issue IDs provided.");
+        if (ids.Count > BulkIssueActionRequest.MaxIssues)
+            throw new InvalidOperationException($"At most {BulkIssueActionRequest.MaxIssues} issues can be changed at once.");
 
         var actions = CountRequestedActions(request);
         if (actions == 0)
             throw new InvalidOperationException("No action was requested.");
         if (actions > 1)
             throw new InvalidOperationException("Only one action can be applied to a batch.");
+
+        if (request.AssignToUserId is { } assigneeId &&
+            !await dbContext.Users.WhoCanSeeProject(dbContext, projectId).AnyAsync(u => u.Id == assigneeId))
+            throw new InvalidOperationException("The assignee does not have access to this project.");
 
         var issues = await dbContext.Issues.AsTracking()
             .Where(i => ids.Contains(i.Id) && i.ProjectId == projectId)
@@ -279,6 +285,13 @@ internal class IssueService(
 
         if (request.AssignToUserId.HasValue || request.Unassign)
             return await BulkSetAssigneeAsync(issues, request.AssignToUserId, userId);
+
+        if (request.Priority is { } priority)
+        {
+            foreach (var issue in issues)
+                await UpdateIssuePriorityAsync(issue.Id, priority, userId);
+            return issues.Count;
+        }
 
         return await BulkSetBookmarkAsync(issues, request.Bookmarked!.Value, userId);
     }
@@ -425,6 +438,7 @@ internal class IssueService(
         if (request.Status.HasValue) count++;
         if (request.AssignToUserId.HasValue || request.Unassign) count++;
         if (request.Bookmarked.HasValue) count++;
+        if (request.Priority.HasValue) count++;
         return count;
     }
 
@@ -685,9 +699,18 @@ internal class IssueService(
                 from, to, granularity));
     }
 
-    /// <summary>Half-open UTC window covering the trailing <paramref name="days"/> calendar days, today included.</summary>
-    private (DateTimeOffset From, DateTimeOffset To) HistogramWindow(int days) =>
-        TimeSeriesWindow.CalendarDays(dateTime.UtcNow, days);
+    /// <summary>
+    /// Half-open UTC window covering the trailing <paramref name="days"/> calendar days, today included.
+    /// A single day means the last 24 hours, so the window is not empty just after midnight.
+    /// </summary>
+    private (DateTimeOffset From, DateTimeOffset To) HistogramWindow(int days)
+    {
+        if (days != 1) return TimeSeriesWindow.CalendarDays(dateTime.UtcNow, days);
+
+        var now = dateTime.UtcNow;
+        var to = new DateTimeOffset(DateTime.SpecifyKind(now.Date, DateTimeKind.Utc).AddHours(now.Hour + 1), TimeSpan.Zero);
+        return (to.AddDays(-1), to);
+    }
 
     public async Task RecordPageViewAsync(Guid userId, int projectId, PageType pageType)
     {

@@ -99,12 +99,13 @@ All four are per-project, rule-based, and applied during digestion.
 - `key:value` search grammar over tags, alongside free text
 - Sort by last seen, first seen, occurrence count, or priority
 - Activity sparkline per issue row
+- Bulk triage: select several issues to resolve, ignore, reopen, assign or prioritize them at once, with undo for status changes
 
 **Issue Detail**
 - Representative event with inline stack trace viewer (in-app frame highlighting)
 - Event timeline with navigation between events
 - Breadcrumbs viewer: vertical timeline showing the trail of actions before the error, relative timestamps, expandable data
-- Status actions: resolve, ignore, reopen
+- Status actions: resolve, resolve in the next release, ignore, reopen
 - Priority selector and assignment
 - Activity log: status changes, assignments
 - Tag display grouped by key with occurrence frequency
@@ -122,8 +123,10 @@ All four are per-project, rule-based, and applied during digestion.
 - Project settings, split into focused pages for alerts, normalization, inbound filters, auto-tags, stack trace filters, source code, source maps, issue tracker integrations, re-ingestion, limits and recommendations
 - DSN display and copy, API key rotation
 - Releases list and release detail with per-issue activity
-- Command palette (`Ctrl+K`) for issues, releases and tags
-- Home dashboard: project cards showing open issue count, recent event count, and last event time
+- Command palette (`Ctrl+K`) for issues, releases, tags and pages
+- Home dashboard: activity, events, open issues and last event of every project
+- Keyboard shortcuts for triage: `J`/`K` to move, `X` to select, `E` to resolve, `I` to ignore; press `?` for the full list
+- Light and dark themes, following the system by default
 
 ### Project Recommendations
 

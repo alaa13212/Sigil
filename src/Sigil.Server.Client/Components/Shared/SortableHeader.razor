@@ -1,19 +1,19 @@
 @* Header cell that sorts a listing when clicked. *@
 
-<th class="@Class">
-    <button type="button" class="inline-flex items-center gap-1 hover:text-primary disabled:opacity-40 disabled:hover:text-inherit"
+<th class="@Class" aria-sort="@(!Active ? null : Descending ? "descending" : "ascending")">
+    <button type="button" class="inline-flex items-center gap-1 cursor-pointer hover:text-base-content disabled:cursor-default disabled:opacity-60"
             disabled="@Disabled" @onclick="() => OnClick.InvokeAsync()" title="@Title">
         @Label
         @if (Active)
         {
-            <span aria-hidden="true">@(Descending ? "▼" : "▲")</span>
+            <Icon Name="@(Descending ? "arrow-down" : "arrow-up")" Class="size-3" />
         }
     </button>
 </th>
 
 @code {
     /// <summary>Text shown in the header cell.</summary>
-    [Parameter, EditorRequired] public string Label { get; set; }
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
 
     /// <summary>True when the listing is sorted by this column.</summary>
     [Parameter] public bool Active { get; set; }

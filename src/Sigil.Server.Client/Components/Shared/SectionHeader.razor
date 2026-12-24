@@ -1,0 +1,18 @@
+<div class="flex flex-wrap items-start gap-x-6 gap-y-3 mb-4">
+    <div class="min-w-0 mr-auto">
+        <h2 class="text-base font-semibold">@Title</h2>
+        @if (!string.IsNullOrEmpty(Description))
+        {
+            <p class="text-muted max-w-[70ch] mt-0.5">@Description</p>
+        }
+    </div>
+    @ChildContent
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public string? Description { get; set; }
+
+    /// <summary>Section actions, aligned to the end of the title row.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

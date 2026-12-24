@@ -1,56 +1,49 @@
 @page "/activate"
+@layout SetupLayout
 @attribute [AllowAnonymous]
 @using Sigil.Application.Models.Auth
 @inject IAuthService AuthService
 
-<PageTitle>Activate Account — Sigil</PageTitle>
+<PageTitle>Activate account — Sigil</PageTitle>
 
-<div class="min-h-screen flex items-center justify-center bg-base-300">
-    <div class="card w-full max-w-md bg-base-100 shadow-xl">
-        <div class="card-body gap-4">
-            <h1 class="text-2xl font-bold">Activate Your Account</h1>
+<div class="w-full max-w-sm">
+    <h1 class="mb-8 flex items-baseline justify-center gap-3 text-xl font-semibold">
+        <span class="text-3xl leading-none" lang="ar">سجل</span>Activate your account
+    </h1>
 
-            @if (activated)
-            {
-                <div class="alert alert-success">Account activated. You can now sign in.</div>
-                <a href="/login" class="btn btn-primary w-full">Go to Login</a>
-            }
-            else
-            {
-                <form @onsubmit="Activate" @onsubmit:preventDefault>
-                    <p class="text-sm opacity-70 mb-4">Set a password to activate your account.</p>
-
-                    <fieldset class="fieldset">
-                        <legend class="fieldset-legend">Email</legend>
-                        <input type="email" class="input w-full" value="@Email" disabled />
-                    </fieldset>
-                    <fieldset class="fieldset">
-                        <legend class="fieldset-legend">Password</legend>
-                        <input type="password" class="input w-full" @bind="password" placeholder="Choose a password" />
-                    </fieldset>
-                    <fieldset class="fieldset">
-                        <legend class="fieldset-legend">Confirm Password</legend>
-                        <input type="password" class="input w-full" @bind="confirmPassword" placeholder="Repeat password" />
-                    </fieldset>
-
-                    @if (!string.IsNullOrEmpty(error))
-                    {
-                        <div class="alert alert-error text-sm mt-3">@error</div>
-                    }
-
-                    @if (string.IsNullOrWhiteSpace(Email) || string.IsNullOrWhiteSpace(Token))
-                    {
-                        <div class="alert alert-warning text-sm mt-3">Invalid or missing activation link.</div>
-                    }
-                    else
-                    {
-                        <button type="submit" class="btn btn-primary w-full mt-3" disabled="@submitting">
-                            @(submitting ? "Activating..." : "Activate Account")
-                        </button>
-                    }
-                </form>
-            }
-        </div>
+    <div class="panel p-6">
+        @if (activated)
+        {
+            <p class="mb-4">Your account is ready.</p>
+            <a href="/login" class="btn btn-primary w-full">Sign in</a>
+        }
+        else if (string.IsNullOrWhiteSpace(Email) || string.IsNullOrWhiteSpace(Token))
+        {
+            <p>This activation link is incomplete. Open the whole link from your invitation, or ask an administrator for a new one.</p>
+        }
+        else
+        {
+            <form class="space-y-4" @onsubmit="Activate" @onsubmit:preventDefault>
+                <div>
+                    <label class="fieldset-legend" for="email">Email</label>
+                    <input id="email" type="email" class="input w-full" value="@Email" readonly autocomplete="username" />
+                </div>
+                <div>
+                    <label class="fieldset-legend" for="password">Password</label>
+                    <input id="password" type="password" class="input w-full" @bind="password" autocomplete="new-password" autofocus aria-describedby="password-help" />
+                    <p id="password-help" class="text-muted text-[0.8125rem] mt-1">At least 8 characters, with upper and lower case letters, a digit and a symbol.</p>
+                </div>
+                <div>
+                    <label class="fieldset-legend" for="confirm">Repeat password</label>
+                    <input id="confirm" type="password" class="input w-full" @bind="confirmPassword" autocomplete="new-password" />
+                </div>
+                @if (!string.IsNullOrEmpty(error))
+                {
+                    <div class="alert alert-error" role="alert">@error</div>
+                }
+                <button type="submit" class="btn btn-primary w-full" disabled="@submitting">@(submitting ? "Activating…" : "Activate account")</button>
+            </form>
+        }
     </div>
 </div>
 

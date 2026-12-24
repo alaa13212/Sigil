@@ -2,24 +2,22 @@
 
 @if (loading)
 {
-    <div class="flex justify-center py-8">
-        <span class="loading loading-spinner"></span>
-    </div>
+    <SkeletonRows Count="4" />
 }
 else if (error is not null)
 {
-    <div class="alert alert-error text-sm">@error</div>
+    <div class="alert alert-error"><Icon Name="circle-alert" /><span>@error</span></div>
 }
 else if (rawJson is not null)
 {
-    <div class="space-y-2">
-        <div class="flex gap-2">
+    <div class="panel overflow-hidden">
+        <div class="flex flex-wrap gap-1 px-2 py-1.5 border-b border-line">
             <CopyButton Text="@rawJson" />
-            <a href="@($"events/{EventId}/download")" class="btn btn-ghost btn-xs">Download</a>
-            <a href="@($"events/{EventId}/raw")" class="btn btn-ghost btn-xs">Raw</a>
-            <a href="@($"events/{EventId}/md")" class="btn btn-ghost btn-xs">Markdown</a>
+            <a href="@($"events/{EventId}/download")" class="btn btn-ghost btn-xs"><Icon Name="download" Class="size-3.5" />Download</a>
+            <a href="@($"events/{EventId}/raw")" target="_blank" class="btn btn-ghost btn-xs"><Icon Name="external-link" Class="size-3.5" />Open raw</a>
+            <a href="@($"events/{EventId}/md")" target="_blank" class="btn btn-ghost btn-xs"><Icon Name="file-text" Class="size-3.5" />Markdown</a>
         </div>
-        <div class="bg-base-300 rounded text-xs overflow-x-auto overflow-y-auto max-h-[70vh]">
+        <div class="text-xs p-4 overflow-auto max-h-[70vh]">
             <CodeBlock Code="@(rawJson!)" Language="json" />
         </div>
     </div>

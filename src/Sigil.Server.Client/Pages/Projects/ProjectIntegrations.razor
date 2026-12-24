@@ -1,84 +1,52 @@
 @page "/projects/{ProjectId:int}/settings/integrations"
 @attribute [Authorize]
 @using Sigil.Application.Models.IssueTrackers
+@using Sigil.Server.Client.Services
+@inject ActionRunner Actions
 @inject IIssueTrackerService IssueTrackerService
 @layout ProjectSettingsLayout
 
 <PageTitle>Integrations — Sigil</PageTitle>
 
 <div class="max-w-2xl space-y-6">
-    <div class="flex items-center justify-between">
-        <h2 class="text-lg font-bold">Issue Tracker Integrations</h2>
-        <button class="btn btn-primary btn-sm" @onclick="OpenAdd">+ Add Integration</button>
-    </div>
+    <SectionHeader Title="Issue trackers" Description="Create a ticket from a Sigil issue in GitHub Issues, Jira, Linear or Asana.">
+        <button type="button" class="btn btn-primary btn-sm" @onclick="OpenAdd"><Icon Name="plus" />Add tracker</button>
+    </SectionHeader>
 
-    <div class="alert alert-info text-sm">
-        <div>
-            <p>Connect an external issue tracker so you can create tasks directly from a Sigil issue. Supported: GitHub Issues, Jira, Linear, Asana.</p>
-        </div>
-    </div>
 
     @if (_loading)
     {
-        <div class="flex justify-center py-12"><span class="loading loading-spinner loading-lg"></span></div>
+        <SkeletonRows Count="4" />
     }
     else if (_configs.Count == 0)
     {
-        <EmptyState Title="No integrations configured" Description="Add an issue tracker integration to create tasks from Sigil issues." />
+        <div class="panel"><EmptyState Icon="plug" Title="No issue tracker connected" Description="Connect one to turn an issue into a ticket without copying anything over." /></div>
     }
     else
     {
-        <div class="space-y-3">
+        <ul class="panel divide-y divide-line">
             @foreach (var cfg in _configs)
             {
-                <div class="card bg-base-100">
-                    <div class="card-body p-4">
-                        <div class="flex items-center justify-between gap-4">
-                            <div class="flex-1 min-w-0">
-                                <div class="flex items-center gap-2 flex-wrap">
-                                    <span class="font-semibold">@cfg.TrackerType</span>
-                                    @if (cfg.Enabled)
-                                    {
-                                        <span class="badge badge-sm badge-success">Enabled</span>
-                                    }
-                                    else
-                                    {
-                                        <span class="badge badge-sm badge-ghost">Disabled</span>
-                                    }
-                                    @if (cfg.TwoWaySync)
-                                    {
-                                        <span class="badge badge-sm badge-info">Two-way sync</span>
-                                    }
-                                </div>
-                                @if (!string.IsNullOrEmpty(_testResults.GetValueOrDefault(cfg.Id)))
-                                {
-                                    var msg = _testResults[cfg.Id];
-                                    <div class="text-xs mt-1 @(msg == "OK" ? "text-success" : "text-error")">
-                                        @(msg == "OK" ? "Connection successful" : msg)
-                                    </div>
-                                }
-                            </div>
-                            <div class="flex items-center gap-1 shrink-0">
-                                <button class="btn btn-ghost btn-xs" @onclick="() => TestConfig(cfg.Id)"
-                                        disabled="@(_testing.Contains(cfg.Id))">
-                                    @if (_testing.Contains(cfg.Id))
-                                    {
-                                        <span class="loading loading-spinner loading-xs"></span>
-                                    }
-                                    else
-                                    {
-                                        <span>Test</span>
-                                    }
-                                </button>
-                                <button class="btn btn-ghost btn-xs" @onclick="() => OpenEdit(cfg)">Edit</button>
-                                <button class="btn btn-ghost btn-xs text-error"
-                                        @onclick="() => DeleteConfig(cfg.Id)">Delete</button>
-                            </div>
-                        </div>
+                <li class="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+                    <div class="flex-1 min-w-0 basis-60 flex flex-wrap items-center gap-2">
+                        <span class="font-medium">@cfg.TrackerType</span>
+                        @if (!cfg.Enabled)
+                        {
+                            <span class="tint">Disabled</span>
+                        }
+                        @if (cfg.TwoWaySync)
+                        {
+                            <span class="text-muted">Status syncs both ways</span>
+                        }
                     </div>
-                </div>
+                    <div class="flex gap-1">
+                        <button type="button" class="btn btn-ghost btn-xs" @onclick="() => TestConfig(cfg)" disabled="@_testing.Contains(cfg.Id)">@(_testing.Contains(cfg.Id) ? "Testing…" : "Test")</button>
+                        <button type="button" class="btn btn-ghost btn-xs" @onclick="() => OpenEdit(cfg)">Edit</button>
+                        <button type="button" class="btn btn-ghost btn-xs text-error" @onclick="() => DeleteConfig(cfg)">Delete</button>
+                    </div>
+                </li>
             }
-        </div>
+        </ul>
     }
 </div>
 
@@ -98,14 +66,13 @@
     private bool _showModal;
     private IssueTrackerConfigResponse? _editingConfig;
 
-    private Dictionary<int, string> _testResults = new();
     private HashSet<int> _testing = new();
 
     protected override async Task OnParametersSetAsync()
     {
         _loading = true;
         try { _configs = await IssueTrackerService.GetConfigsAsync(ProjectId); }
-        catch { _configs = []; }
+        catch (HttpRequestException) { _configs = []; Actions.ReportLoadFailure(); }
         _loading = false;
     }
 
@@ -129,29 +96,20 @@
         _configs = await IssueTrackerService.GetConfigsAsync(ProjectId);
     }
 
-    private async Task TestConfig(int configId)
+    private async Task TestConfig(IssueTrackerConfigResponse config)
     {
-        _testing.Add(configId);
-        _testResults.Remove(configId);
-        try
-        {
-            var ok = await IssueTrackerService.TestConfigAsync(ProjectId, configId);
-            _testResults[configId] = ok ? "OK" : "Connection failed";
-        }
-        catch (Exception ex)
-        {
-            _testResults[configId] = ex.Message;
-        }
-        finally
-        {
-            _testing.Remove(configId);
-        }
+        _testing.Add(config.Id);
+        await Actions.RunAsync(() => IssueTrackerService.TestConfigAsync(ProjectId, config.Id),
+            $"Could not connect to {config.TrackerType}. Check the token and its permissions.", $"Connected to {config.TrackerType}.");
+        _testing.Remove(config.Id);
     }
 
-    private async Task DeleteConfig(int configId)
+    private async Task DeleteConfig(IssueTrackerConfigResponse config)
     {
-        await IssueTrackerService.DeleteConfigAsync(ProjectId, configId);
-        _configs.RemoveAll(c => c.Id == configId);
-        _testResults.Remove(configId);
+        var deleted = await Actions.ConfirmAndRunAsync(
+            new ConfirmRequest($"Delete the {config.TrackerType} tracker?", "You can no longer create tickets there from this project. Tickets that exist stay in the tracker.", "Delete tracker"),
+            () => IssueTrackerService.DeleteConfigAsync(ProjectId, config.Id), "The tracker was not deleted.", "Tracker deleted.");
+        if (deleted)
+            _configs.Remove(config);
     }
 }

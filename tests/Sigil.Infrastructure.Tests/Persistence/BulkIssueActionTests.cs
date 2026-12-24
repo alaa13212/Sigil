@@ -119,6 +119,7 @@ public class BulkIssueActionTests(TestDatabaseFixture fixture)
         var sibling = await TestHelper.CreateIssueAsync(ctx, project.Id);
         await CreateMergeSetAsync(ctx, project.Id, selected.Id, sibling.Id);
         var assignee = await TestHelper.CreateUserAsync(ctx);
+        await TestHelper.MakeAdminAsync(ctx, assignee);
         var actor = await TestHelper.CreateUserAsync(ctx);
         var service = Create(ctx);
 
@@ -327,5 +328,47 @@ public class BulkIssueActionTests(TestDatabaseFixture fixture)
         reopened.Status.Should().Be(IssueStatus.Open);
         reopened.ResolvedAt.Should().BeNull();
         reopened.ResolvedById.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Bulk_RejectsAnAssigneeWhoCannotSeeTheProject()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var outsider = await TestHelper.CreateUserAsync(ctx);
+        var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
+
+        var act = () => Create(ctx).BulkUpdateIssuesAsync(project.Id,
+            new BulkIssueActionRequest([issue.Id], AssignToUserId: outsider.Id), outsider.Id);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Fact]
+    public async Task Bulk_RejectsTooManyIssues()
+    {
+        await using var ctx = Ctx();
+
+        var act = () => Create(ctx).BulkUpdateIssuesAsync(1,
+            new BulkIssueActionRequest([.. Enumerable.Range(1, BulkIssueActionRequest.MaxIssues + 1)], Status: IssueStatus.Resolved), Guid.NewGuid());
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Fact]
+    public async Task BulkPriority_SetsThePriorityOnEveryIssue()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var user = await TestHelper.CreateUserAsync(ctx);
+        var first = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        var second = await TestHelper.CreateIssueAsync(ctx, project.Id);
+
+        var updated = await Create(ctx).BulkUpdateIssuesAsync(project.Id,
+            new BulkIssueActionRequest([first.Id, second.Id], Priority: Priority.High), user.Id);
+
+        updated.Should().Be(2);
+        await using var verify = Ctx();
+        verify.Issues.Where(i => i.ProjectId == project.Id).ToList().Should().OnlyContain(i => i.Priority == Priority.High);
     }
 }

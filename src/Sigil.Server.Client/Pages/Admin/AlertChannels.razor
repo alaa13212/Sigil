@@ -2,55 +2,42 @@
 @attribute [Authorize]
 @layout AdminSettingsLayout
 @using Sigil.Application.Models.Alerts
+@using Sigil.Server.Client.Services
+@inject ActionRunner Actions
 @inject IAlertChannelService ChannelService
 
-<PageTitle>Alert Channels — Sigil</PageTitle>
+<PageTitle>Alert channels — Sigil</PageTitle>
 
 <div class="max-w-3xl space-y-6">
-    <div class="flex items-center justify-between">
-        <h2 class="text-lg font-bold">Alert Channels</h2>
-        <button class="btn btn-primary btn-sm" @onclick="OpenCreate">+ New Channel</button>
-    </div>
+    <SectionHeader Title="Alert channels" Description="The places alerts can go. Every project picks from these in its alert rules.">
+        <button type="button" class="btn btn-primary btn-sm" @onclick="OpenCreate"><Icon Name="plus" />Add channel</button>
+    </SectionHeader>
 
     @if (loading)
     {
-        <div class="flex justify-center py-12"><span class="loading loading-spinner loading-lg"></span></div>
+        <SkeletonRows Count="4" />
     }
     else if (channels.Count == 0)
     {
-        <EmptyState Title="No alert channels" Description="Create a channel to use with alert rules across all projects." />
+        <div class="panel"><EmptyState Icon="bell" Title="No alert channels yet" Description="Connect Slack or any webhook, then point alert rules at it." /></div>
     }
     else
     {
-        <div class="space-y-3">
+        <ul class="panel divide-y divide-line">
             @foreach (var channel in channels)
             {
-                <div class="card bg-base-100">
-                    <div class="card-body p-4">
-                        <div class="flex items-center justify-between gap-4">
-                            <div class="flex-1 min-w-0">
-                                <div class="flex items-center gap-2 flex-wrap">
-                                    <span class="font-semibold">@channel.Name</span>
-                                    <span class="badge badge-sm badge-info">@channel.Type</span>
-                                </div>
-                                <div class="text-xs opacity-60 mt-1">
-                                    Created @channel.CreatedAt.ToString("yyyy-MM-dd HH:mm") UTC
-                                </div>
-                            </div>
-                            <div class="flex gap-1 shrink-0">
-                                <button class="btn btn-ghost btn-xs" @onclick="() => OpenEdit(channel)">Edit</button>
-                                <button class="btn btn-ghost btn-xs text-error" @onclick="() => DeleteChannel(channel.Id)">Delete</button>
-                            </div>
-                        </div>
-
-                        @if (deleteError == channel.Id)
-                        {
-                            <div class="text-xs text-error mt-1">Cannot delete — channel is in use by one or more alert rules.</div>
-                        }
+                <li class="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+                    <div class="flex-1 min-w-0 basis-60">
+                        <div class="font-medium">@channel.Name</div>
+                        <div class="text-muted">@channel.Type, added <RelativeTime Value="channel.CreatedAt" /></div>
                     </div>
-                </div>
+                    <div class="flex gap-1">
+                        <button type="button" class="btn btn-ghost btn-xs" @onclick="() => OpenEdit(channel)">Edit</button>
+                        <button type="button" class="btn btn-ghost btn-xs text-error" @onclick="() => DeleteChannel(channel)">Delete</button>
+                    </div>
+                </li>
             }
-        </div>
+        </ul>
     }
 </div>
 
@@ -58,30 +45,30 @@
 @if (showModal)
 {
     <ModalBase IsOpen="true" OnClose="CloseModal"
-               Title="@(editingChannel is null ? "New Channel" : "Edit Channel")"
+               Title="@(editingChannel is null ? "New channel" : "Edit channel")"
                Size="ModalSize.Small">
         <form class="space-y-4" @onsubmit="SaveChannel" @onsubmit:preventDefault>
             <fieldset class="fieldset">
                 <legend class="fieldset-legend">Name</legend>
-                <input class="input input-bordered w-full" @bind="formName" placeholder="e.g. #alerts-prod" />
+                <input class="input w-full" @bind="formName" placeholder="e.g. #alerts-prod" />
             </fieldset>
 
             <fieldset class="fieldset">
                 <legend class="fieldset-legend">Type</legend>
-                <EnumSelect TEnum="AlertChannelType" @bind-Value="formType" Class="select select-bordered w-full" />
+                <EnumSelect TEnum="AlertChannelType" @bind-Value="formType" Class="select w-full" />
             </fieldset>
 
             @if (formType == AlertChannelType.Slack)
             {
                 <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Slack Webhook URL</legend>
-                    <input class="input input-bordered w-full font-mono text-sm" @bind="formSlackUrl"
+                    <legend class="fieldset-legend">Slack webhook URL</legend>
+                    <input class="input w-full font-mono text-sm" @bind="formSlackUrl"
                            placeholder="https://hooks.slack.com/services/..." />
                 </fieldset>
 
-                <details class="collapse collapse-arrow bg-base-200 rounded-box">
+                <details class="collapse collapse-arrow bg-base-300 rounded-box">
                     <summary class="collapse-title text-sm font-medium">How to get a Slack Webhook URL</summary>
-                    <div class="collapse-content text-sm space-y-2 opacity-80">
+                    <div class="collapse-content text-sm space-y-2 text-muted">
                         <ol class="list-decimal list-inside space-y-1">
                             <li>Go to <strong><a href="https://api.slack.com/apps" target="_blank">api.slack.com/apps</a></strong> and click <em>Create New App → From scratch</em>.</li>
                             <li>Give it a name (e.g. "Sigil Alerts") and select your workspace.</li>
@@ -96,18 +83,18 @@
             {
                 <fieldset class="fieldset">
                     <legend class="fieldset-legend">Webhook URL</legend>
-                    <input class="input input-bordered w-full font-mono text-sm" @bind="formWebhookUrl"
+                    <input class="input w-full font-mono text-sm" @bind="formWebhookUrl"
                            placeholder="https://example.com/webhook" />
                 </fieldset>
                 <fieldset class="fieldset">
-                    <legend class="fieldset-legend">HMAC Secret (optional)</legend>
-                    <input class="input input-bordered w-full font-mono text-sm" @bind="formWebhookSecret"
+                    <legend class="fieldset-legend">HMAC secret (optional)</legend>
+                    <input class="input w-full font-mono text-sm" @bind="formWebhookSecret"
                            placeholder="Optional signing secret" />
                 </fieldset>
 
-                <details class="collapse collapse-arrow bg-base-200 rounded-box">
+                <details class="collapse collapse-arrow bg-base-300 rounded-box">
                     <summary class="collapse-title text-sm font-medium">Webhook payload format</summary>
-                    <div class="collapse-content text-sm opacity-80 space-y-1">
+                    <div class="collapse-content text-muted space-y-1">
                         <p>Sigil sends a <code>POST</code> request with a JSON body:</p>
                         <pre class="bg-base-300 rounded p-2 text-xs overflow-x-auto">{
   "trigger": "NewIssue",
@@ -142,7 +129,6 @@
 @code {
     private List<AlertChannelResponse> channels = [];
     private bool loading = true;
-    private int? deleteError;
 
     // Modal state
     private bool showModal;
@@ -256,14 +242,13 @@
         }
     }
 
-    private async Task DeleteChannel(int id)
+    private async Task DeleteChannel(AlertChannelResponse channel)
     {
-        deleteError = null;
-        var deleted = await ChannelService.DeleteChannelAsync(id);
+        var deleted = await Actions.ConfirmAndRunAsync(
+            new ConfirmRequest($"Delete {channel.Name}?", "Alert rules can no longer send to it.", "Delete channel"),
+            () => ChannelService.DeleteChannelAsync(channel.Id), "The channel was not deleted. Alert rules that use it have to be changed first.", "Channel deleted.");
         if (deleted)
-            channels.RemoveAll(c => c.Id == id);
-        else
-            deleteError = id;
+            channels.Remove(channel);
     }
 
     private string? BuildConfig() => formType switch

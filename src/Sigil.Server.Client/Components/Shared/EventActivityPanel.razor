@@ -1,0 +1,27 @@
+<section class="panel px-4 py-3 mb-5" aria-label="Event activity">
+    @if (Failed)
+    {
+        <div class="flex items-center justify-between gap-3">
+            <span class="text-error">Could not load the event activity.</span>
+            <button type="button" class="btn btn-sm" @onclick="Retry">Retry</button>
+        </div>
+    }
+    else if (Data is null)
+    {
+        <div class="h-44 grid items-end" role="status" aria-label="Loading"><div class="skeleton-line h-28!"></div></div>
+    }
+    else
+    {
+        <TimeSeriesChart Data="Data" Height="140" RangeDays="View.RangeDays" Granularity="View.Granularity"
+                         Mode="View.Mode" ViewChanged="ViewChanged" />
+    }
+</section>
+
+@code {
+    /// <summary>Series to chart, or <c>null</c> while it loads.</summary>
+    [Parameter] public TimeSeries? Data { get; set; }
+    [Parameter] public bool Failed { get; set; }
+    [Parameter] public EventCallback Retry { get; set; }
+    [Parameter, EditorRequired] public TimeSeriesChartView View { get; set; } = default!;
+    [Parameter] public EventCallback<TimeSeriesChartView> ViewChanged { get; set; }
+}

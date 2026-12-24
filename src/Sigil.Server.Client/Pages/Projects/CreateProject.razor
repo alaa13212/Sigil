@@ -1,20 +1,22 @@
 @page "/projects/create"
 @attribute [Authorize]
 @using Sigil.Application.Models.Teams
+@using Sigil.Server.Client.Services
+@inject ProjectDirectory Projects
 @inject IProjectService ProjectService
 @inject ITeamService TeamService
 @inject NavigationManager Navigation
 
-<PageTitle>Create Project — Sigil</PageTitle>
+<PageTitle>Create project — Sigil</PageTitle>
 
-<div class="max-w-lg space-y-6">
-    <h1 class="text-2xl font-bold">Create Project</h1>
+<div class="max-w-lg">
+    <PageHeader Title="Create project" Description="A project collects the errors of one application." />
 
     <div class="card bg-base-100">
         <form class="card-body p-5 space-y-4" @onsubmit="Submit" @onsubmit:preventDefault>
             <fieldset class="fieldset">
-                <legend class="fieldset-legend">Project Name</legend>
-                <input type="text" class="input w-full" placeholder="My Project" @bind="name" />
+                <legend class="fieldset-legend">Project name</legend>
+                <input type="text" class="input w-full" placeholder="Checkout API" autofocus @bind="name" />
             </fieldset>
 
             <fieldset class="fieldset">
@@ -42,7 +44,7 @@
             }
 
             <button type="submit" class="btn btn-primary w-full" disabled="@creating">
-                @(creating ? "Creating..." : "Create Project")
+                @(creating ? "Creating…" : "Create project")
             </button>
         </form>
     </div>
@@ -87,11 +89,12 @@
         {
             int? teamId = int.TryParse(selectedTeamId, out var tid) ? tid : null;
             var project = await ProjectService.CreateProjectAsync(name, platform, teamId);
-            Navigation.NavigateTo($"/projects/{project.Id}/settings", forceLoad: true);
+            Projects.Refresh();
+            Navigation.NavigateTo($"/projects/{project.Id}/settings");
         }
         catch
         {
-            error = "Failed to create project.";
+            error = "The project was not created. Try again.";
         }
         finally
         {

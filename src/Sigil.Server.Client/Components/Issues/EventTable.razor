@@ -5,113 +5,125 @@
 @inject IReleaseHealthService ReleaseHealthService
 @inject NavigationManager NavigationManager
 
-<!-- Filters -->
-<div class="flex flex-wrap gap-2 items-center">
-    <label class="select select-sm w-40">
-        <span class="label">Severity</span>
-        <select value="@(Query.Level?.ToString() ?? "")" @onchange="OnLevelChanged">
-            <option value="">All</option>
-            @foreach (Severity sev in Enum.GetValues<Severity>())
-            {
-                <option value="@sev">@sev</option>
-            }
-        </select>
-    </label>
-
-    <label class="select select-sm w-48">
-        <span class="label">Release</span>
-        <select value="@(Query.ReleaseId?.ToString() ?? "")" @onchange="OnReleaseChanged">
-            <option value="">All</option>
-            @foreach (var release in _releases)
-            {
-                <option value="@release.Id">@release.RawName</option>
-            }
-        </select>
-    </label>
-
-    <label class="select select-sm w-48">
-        <span class="label">Sort</span>
-        <select value="@SortValue" @onchange="OnSortChanged">
-            @foreach (var option in SortOptions)
-            {
-                <option value="@SortKey(option)">@option.Label</option>
-            }
-        </select>
-    </label>
-
-    <form class="flex-1 min-w-48" @onsubmit="ApplySearch" @onsubmit:preventDefault>
-        <input type="text" class="input input-sm w-full" placeholder="Search events — free text or tag:value"
-               aria-label="Search events" @bind="searchText" @bind:event="oninput" />
+<div class="flex flex-wrap gap-2 items-center mb-3">
+    <form class="flex-1 basis-64 max-sm:basis-full min-w-0" role="search" @onsubmit="ApplySearch" @onsubmit:preventDefault>
+        <label class="input input-sm w-full">
+            <Icon Name="search" Class="size-4 text-muted" />
+            <input type="text" placeholder="Search text, or key:value" aria-label="Search events" data-search @bind="searchText" @bind:event="oninput" />
+            <kbd class="kbd kbd-xs max-md:hidden">/</kbd>
+        </label>
     </form>
-
-    <form class="min-w-48" @onsubmit="ApplyEventId" @onsubmit:preventDefault>
+    <form class="basis-44 max-sm:basis-full" @onsubmit="ApplyEventId" @onsubmit:preventDefault>
         <input type="text" class="input input-sm w-full font-mono" placeholder="Event ID" aria-label="Event ID"
                @bind="eventIdText" @bind:event="oninput" />
     </form>
+    <select class="select select-sm w-36" aria-label="Severity" value="@(Query.Level?.ToString() ?? "")" @onchange="OnLevelChanged">
+        <option value="">Any severity</option>
+        @foreach (var severity in Enum.GetValues<Severity>())
+        {
+            <option value="@severity">@severity</option>
+        }
+    </select>
+    <select class="select select-sm w-40" aria-label="Release" value="@(Query.ReleaseId?.ToString() ?? "")" @onchange="OnReleaseChanged">
+        <option value="">Any release</option>
+        @foreach (var release in _releases)
+        {
+            <option value="@release.Id">@release.RawName</option>
+        }
+    </select>
+    <select class="select select-sm w-44" aria-label="Sort" value="@SortValue" @onchange="OnSortChanged">
+        @foreach (var option in SortOptions)
+        {
+            <option value="@SortKey(option)">@option.Label</option>
+        }
+    </select>
+    <DateRangePicker Since="Query.Since" Until="Query.Until" RangeChanged="OnRangeChanged" />
 </div>
-
-<DateRangePicker Since="Query.Since" Until="Query.Until" RangeChanged="OnRangeChanged" />
 
 <ActiveFilterChips Chips="SearchChips" Dismissed="RemoveTagFilter" />
 
-<!-- Content -->
-@if (Loading)
-{
-    <div class="flex justify-center py-16">
-        <span class="loading loading-spinner loading-lg"></span>
-    </div>
-}
-else if (Error is not null)
+@if (Error is not null)
 {
     <div class="alert alert-error">
+        <Icon Name="circle-alert" />
         <span>@Error</span>
-        <button class="btn btn-sm" @onclick="Retry">Retry</button>
+        <button type="button" class="btn btn-sm" @onclick="Retry">Retry</button>
     </div>
 }
-else if (Events is null || Events.Items.Count == 0)
+else if (Events is null)
 {
-    <EmptyState Title="No events" Description="No events match the current filters. Widen the date range or clear a filter." />
+    <SkeletonRows Count="8" />
+}
+else if (Events.Items.Count == 0)
+{
+    <div class="panel">
+        @if (IsFiltered)
+        {
+            <EmptyState Icon="funnel" Title="No events match these filters" Description="Widen the time range or remove a filter.">
+                <button type="button" class="btn btn-sm" @onclick="ClearFilters">Clear filters</button>
+            </EmptyState>
+        }
+        else
+        {
+            <EmptyState Icon="list" Title="No events yet" Description="Events appear here seconds after an SDK sends them." />
+        }
+    </div>
 }
 else
 {
-    <div class="overflow-x-auto">
-        <table class="table table-zebra table-sm">
+    <div class="panel overflow-hidden transition-opacity @(Loading ? "opacity-60" : "")" aria-busy="@(Loading ? "true" : "false")">
+        <table class="table table-sm table-fixed">
+            <colgroup>
+                <col class="w-24" />
+                <col class="w-24 max-sm:hidden" />
+                <col />
+                <col class="w-44 @LoggerClass" />
+                <col class="w-36 max-md:hidden" />
+                <col class="w-28 max-xl:hidden" />
+            </colgroup>
             <thead>
                 <tr>
-                    <SortableHeader Label="Time"
-                                    Active="@(Query.SortBy == EventSortBy.Timestamp)"
-                                    Descending="@Query.SortDescending"
-                                    OnClick="@(() => ToggleSort(EventSortBy.Timestamp))" />
-                    <th>Exception</th>
-                    <th>Message</th>
-                    <th>Culprit</th>
-                    <th>Logger</th>
-                    <SortableHeader Label="Severity"
-                                    Active="@(Query.SortBy == EventSortBy.Level)"
-                                    Descending="@Query.SortDescending"
-                                    OnClick="@(() => ToggleSort(EventSortBy.Level))" />
-                    <th>Release</th>
-                    <th>Event ID</th>
+                    <SortableHeader Label="Time" Active="@(Query.SortBy == EventSortBy.Timestamp)"
+                                    Descending="@Query.SortDescending" OnClick="@(() => ToggleSort(EventSortBy.Timestamp))" />
+                    <SortableHeader Label="Severity" Class="max-sm:hidden" Active="@(Query.SortBy == EventSortBy.Level)"
+                                    Descending="@Query.SortDescending" OnClick="@(() => ToggleSort(EventSortBy.Level))" />
+                    <th>Event</th>
+                    <th class="@LoggerClass">Logger</th>
+                    <th class="max-md:hidden">Release</th>
+                    <th class="max-xl:hidden">Event ID</th>
                 </tr>
             </thead>
             <tbody>
                 @foreach (var evt in Events.Items)
                 {
-                    <tr class="hover:bg-base-300 relative">
-                        <td>
-                            <a href="@EventUrl(evt)" class="stretched-link">
-                                <span title="@AbsoluteTime(evt.Timestamp)">
-                                    <RelativeTime Value="evt.Timestamp" />
-                                </span>
-                            </a>
+                    <tr class="relative hover:bg-base-content/4" data-row>
+                        <td class="whitespace-nowrap">
+                            <a href="@EventUrl(evt)" class="stretched-link" title="@AbsoluteTime(evt.Timestamp)" data-row-link><RelativeTime Value="evt.Timestamp" /></a>
                         </td>
-                        <td class="text-sm font-mono opacity-80">@(evt.ExceptionType ?? "—")</td>
-                        <td class="line-clamp-1" title="@evt.Message">@(evt.Message ?? "—")</td>
-                        <td class="text-sm opacity-60 line-clamp-1" title="@evt.Culprit">@(evt.Culprit ?? "—")</td>
-                        <td class="text-sm font-mono opacity-60 line-clamp-1" title="@evt.Logger">@(evt.Logger ?? "—")</td>
-                        <td><SeverityBadge Level="evt.Level" /></td>
-                        <td class="text-sm font-mono opacity-70">@(evt.Release ?? "—")</td>
-                        <td class="text-xs font-mono opacity-50">@evt.EventId</td>
+                        <td class="max-sm:hidden"><SeverityBadge Level="evt.Level" /></td>
+                        <td>
+                            <div class="truncate" title="@evt.Message">
+                                @if (!string.IsNullOrEmpty(evt.ExceptionType))
+                                {
+                                    <span class="font-semibold mr-1">@evt.ExceptionType</span>
+                                }
+                                @if (!string.IsNullOrEmpty(evt.Message))
+                                {
+                                    @evt.Message
+                                }
+                                else if (string.IsNullOrEmpty(evt.ExceptionType))
+                                {
+                                    <span class="italic text-muted">No message</span>
+                                }
+                            </div>
+                            @if (!string.IsNullOrEmpty(evt.Culprit))
+                            {
+                                <div class="truncate text-xs text-muted" title="@evt.Culprit">@evt.Culprit</div>
+                            }
+                        </td>
+                        <td class="truncate text-muted @LoggerClass" title="@evt.Logger">@(evt.Logger ?? "—")</td>
+                        <td class="truncate font-mono text-xs text-muted max-md:hidden" title="@evt.Release">@(evt.Release ?? "—")</td>
+                        <td class="truncate font-mono text-xs text-muted max-xl:hidden" title="@evt.EventId">@evt.EventId</td>
                     </tr>
                 }
             </tbody>
@@ -144,6 +156,9 @@ else
         ("Event ID ascending", EventSortBy.EventId, false),
         ("Event ID descending", EventSortBy.EventId, true),
     ];
+
+    /// <summary>One issue rarely has events from more than one logger, and its table is narrower.</summary>
+    private string LoggerClass => IssueId is null ? "max-lg:hidden" : "hidden";
 
     private List<ReleaseHealthSummary> _releases = [];
     private bool _releasesLoaded;
@@ -246,6 +261,12 @@ else
                 $"/projects/{ProjectId}/issues/{issueId}",
                 new Dictionary<string, object?> { ["tab"] = "SuggestedEvent", ["event"] = evt.Id });
     }
+
+    private bool IsFiltered => Query.Level is not null || Query.ReleaseId is not null || Query.Since is not null || Query.Until is not null
+                               || !string.IsNullOrEmpty(Query.Search) || !string.IsNullOrEmpty(Query.EventId);
+
+    private Task ClearFilters() =>
+        Emit(Query with { Level = null, ReleaseId = null, Since = null, Until = null, Search = null, EventId = null });
 
     private static string AbsoluteTime(DateTime timestamp) =>
         $"{timestamp:yyyy-MM-dd HH:mm:ss} UTC";

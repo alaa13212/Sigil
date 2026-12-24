@@ -3,6 +3,8 @@
 @using Sigil.Application.Models.Auth
 @using Sigil.Application.Models.Teams
 
+@using Sigil.Server.Client.Services
+@inject ActionRunner Actions
 @inject ITeamService TeamService
 @inject IAuthService AuthService
 @inject NavigationManager Navigation
@@ -11,9 +13,7 @@
 
 @if (loading)
 {
-    <div class="flex justify-center py-16">
-        <span class="loading loading-spinner loading-lg"></span>
-    </div>
+    <SkeletonRows Count="4" />
 }
 else if (Team is null)
 {
@@ -21,59 +21,42 @@ else if (Team is null)
 }
 else
 {
-    <div class="max-w-4xl space-y-6">
-        <!-- Team Name -->
-        <div class="flex items-center justify-between">
-            <div class="flex items-center gap-3">
-                @if (editingName)
-                {
-                    <form class="join" @onsubmit="SaveName" @onsubmit:preventDefault>
-                        <input type="text" class="input join-item" @bind="editName" />
-                        <button type="submit" class="btn join-item btn-primary" disabled="@saving">Save</button>
-                        <button type="button" class="btn join-item" @onclick="() => editingName = false">Cancel</button>
-                    </form>
-                }
-                else
-                {
-                    <h1 class="text-2xl font-bold">@Team.Name</h1>
-                    <button class="btn btn-ghost btn-xs" @onclick="StartEditName">Edit</button>
-                }
-            </div>
-            <button class="btn btn-error btn-sm" @onclick="DeleteTeam" disabled="@deleting">
-                @(deleting ? "Deleting..." : "Delete Team")
-            </button>
-        </div>
+    <PageHeader Title="@Team.Name" Parents="@([new PageBreadcrumb.BreadcrumbItem("Teams", "/teams")])">
+        <button type="button" class="btn btn-sm" @onclick="StartEditName"><Icon Name="pencil" />Rename</button>
+        <button type="button" class="btn btn-sm text-error" @onclick="DeleteTeam"><Icon Name="trash-2" />Delete team</button>
+    </PageHeader>
 
-        @if (!string.IsNullOrEmpty(message))
-        {
-            <div class="alert alert-info text-sm">@message</div>
-        }
-
+    <div class="max-w-4xl space-y-8">
         <TeamMembersCard TeamId="TeamId" Team="Team" AllUsers="AllUsers" OnChanged="LoadTeam" />
 
         <TeamProjectsCard TeamId="TeamId" Team="Team" />
     </div>
+
+    <ModalBase IsOpen="editingName" Title="Rename team" Size="ModalSize.Small" OnClose="() => editingName = false">
+        <form @onsubmit="SaveName" @onsubmit:preventDefault>
+            <label class="fieldset-legend" for="team-name">Team name</label>
+            <input id="team-name" type="text" class="input w-full" @bind="editName" @bind:event="oninput" />
+            <div class="modal-action">
+                <button type="button" class="btn" @onclick="() => editingName = false">Cancel</button>
+                <button type="submit" class="btn btn-primary" disabled="@(saving || string.IsNullOrWhiteSpace(editName))">@(saving ? "Saving…" : "Rename")</button>
+            </div>
+        </form>
+    </ModalBase>
 }
 
 @code {
     [Parameter] public int TeamId { get; set; }
 
-    [PersistentState] public TeamDetailResponse? Team { get; set; }
-    [PersistentState] public List<UserInfo>? AllUsers { get; set; }
+    private TeamDetailResponse? Team { get; set; }
+    private List<UserInfo>? AllUsers { get; set; }
     private bool loading = true;
     private bool saving;
-    private bool deleting;
     private bool editingName;
     private string editName = "";
-    private string? message;
 
     protected override async Task OnParametersSetAsync()
     {
-        if (Team is not null)
-        {
-            loading = false;
-            return;
-        }
+        if (Team?.Id == TeamId) return;
 
         loading = true;
         await LoadTeam();
@@ -101,38 +84,21 @@ else
 
     private async Task SaveName()
     {
-        if (string.IsNullOrWhiteSpace(editName)) return;
         saving = true;
-        message = null;
-        try
+        if (await Actions.RunAsync(async () => await TeamService.UpdateTeamAsync(TeamId, editName.Trim()) is not null, "The team was not renamed.", "Team renamed."))
         {
-            await TeamService.UpdateTeamAsync(TeamId, editName);
             await LoadTeam();
             editingName = false;
-            message = "Team name updated.";
         }
-        catch
-        {
-            message = "Failed to update team name.";
-        }
-        finally
-        {
-            saving = false;
-        }
+        saving = false;
     }
 
     private async Task DeleteTeam()
     {
-        deleting = true;
-        try
-        {
-            await TeamService.DeleteTeamAsync(TeamId);
+        var deleted = await Actions.ConfirmAndRunAsync(
+            new ConfirmRequest($"Delete {Team!.Name}?", "Its members lose the access they have through this team. This cannot be undone.", "Delete team"),
+            () => TeamService.DeleteTeamAsync(TeamId), "The team was not deleted.", "Team deleted.");
+        if (deleted)
             Navigation.NavigateTo("/teams");
-        }
-        catch
-        {
-            message = "Failed to delete team.";
-            deleting = false;
-        }
     }
 }

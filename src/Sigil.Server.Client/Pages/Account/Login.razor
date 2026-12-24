@@ -7,51 +7,38 @@
 @inject IIdentityProviderService IdentityProviderService
 @inject NavigationManager Navigation
 
-<PageTitle>Sign In — Sigil</PageTitle>
+<PageTitle>Sign in — Sigil</PageTitle>
 
-<div class="flex min-h-screen items-center justify-center">
-    <div class="card w-96 bg-base-300 shadow-xl">
-        <div class="card-body">
-            <h2 class="card-title text-2xl justify-center mb-4">Sign in to Sigil</h2>
+<div class="w-full max-w-sm">
+    <h1 class="mb-8 flex items-baseline justify-center gap-3 text-xl font-semibold">
+        <span class="text-3xl leading-none" lang="ar">سجل</span>Sign in to Sigil
+    </h1>
 
+    <div class="panel p-6">
+        <EditForm Model="Model" OnValidSubmit="@LoginUser" FormName="login-form" Enhance class="space-y-4">
+            <DataAnnotationsValidator />
             @if (!string.IsNullOrEmpty(errorMessage))
             {
-                <div class="alert alert-error">@errorMessage</div>
+                <div class="alert alert-error" role="alert"><Icon Name="circle-alert" />@errorMessage</div>
             }
-            <EditForm Model="Model" OnValidSubmit="@LoginUser" FormName="login-form" Enhance>
-                <DataAnnotationsValidator />
-                <ValidationSummary />
-                <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Email</legend>
-                    <InputText type="email" class="input" placeholder="you@example.com" @bind-Value="Model!.Email"/>
-                </fieldset>
-                <fieldset class="fieldset mt-4">
-                    <legend class="fieldset-legend">Password</legend>
-                    <InputText type="password" class="input" placeholder="••••••••" @bind-Value="Model.Password"/>
-                </fieldset>
-                <div class="mt-6">
-                    <button class="btn btn-primary w-full" type="submit">
-                        Sign In
-                    </button>
-                </div>
-            </EditForm>
-            <div class="divider">OR</div>
-            <PasskeyLoginButton ReturnUrl="@ReturnUrl" />
-
-            @if (identityProviders.Count > 0)
-            {
-                <div class="divider">OR</div>
-                <div class="space-y-2">
-                    @foreach (var connection in identityProviders)
-                    {
-                        <button type="button" class="btn btn-outline w-full"
-                                @onclick="() => SignInWith(connection)">
-                            Sign in with @((connection.DisplayName ?? connection.Name))
-                        </button>
-                    }
-                </div>
-            }
-        </div>
+            <div>
+                <label class="fieldset-legend" for="email">Email</label>
+                <InputText id="email" type="email" class="input w-full" autocomplete="username webauthn" autofocus @bind-Value="Model!.Email" />
+                <ValidationMessage For="() => Model!.Email" class="text-error mt-1" />
+            </div>
+            <div>
+                <label class="fieldset-legend" for="password">Password</label>
+                <InputText id="password" type="password" class="input w-full" autocomplete="current-password" @bind-Value="Model!.Password" />
+                <ValidationMessage For="() => Model!.Password" class="text-error mt-1" />
+            </div>
+            <button class="btn btn-primary w-full" type="submit" disabled="@submitting">@(submitting ? "Signing in…" : "Sign in")</button>
+        </EditForm>
+        <div class="divider text-muted text-[0.8125rem]">or</div>
+        <PasskeyLoginButton ReturnUrl="@ReturnUrl" />
+        @foreach (var connection in identityProviders)
+        {
+            <button type="button" class="btn w-full mt-2" @onclick="() => SignInWith(connection)">Sign in with @(connection.DisplayName ?? connection.Name)</button>
+        }
     </div>
 </div>
 
@@ -61,6 +48,7 @@
     [SupplyParameterFromForm] private LoginRequest? Model { get; set; }
     private string? errorMessage;
     private List<IdentityProviderLoginOptionResponse> identityProviders = [];
+    private bool submitting;
 
     protected override async Task OnInitializedAsync()
     {
@@ -95,6 +83,7 @@
             return;
         }
 
+        submitting = true;
         try
         {
             var result = await AuthService.LoginAsync(Model);
@@ -106,11 +95,13 @@
             else
             {
                 errorMessage = result.Errors.FirstOrDefault() ?? "Invalid email or password.";
+                submitting = false;
             }
         }
         catch
         {
-            errorMessage = "Unable to connect to the server.";
+            errorMessage = "Could not reach the server. Try again.";
+            submitting = false;
         }
     }
 }

@@ -560,6 +560,23 @@ public class EventServiceTests(TestDatabaseFixture fixture)
     }
 
     [Fact]
+    public async Task GetEventSummaries_IncludesReleaseName()
+    {
+        await using var arrange = Ctx();
+        var project = await TestHelper.CreateProjectAsync(arrange);
+        var issue = await TestHelper.CreateIssueAsync(arrange, project.Id);
+        var rawName = $"app@{Guid.NewGuid():N}";
+        var release = await TestHelper.CreateReleaseAsync(arrange, project.Id, rawName);
+        await TestHelper.CreateEventAsync(arrange, project.Id, issue.Id, releaseId: release.Id);
+
+        // A fresh context: the arranging one already tracks the release and would fill it in
+        await using var ctx = Ctx();
+        var result = await Create(ctx).GetEventSummariesAsync(issue.Id, new EventQueryParams { Page = 1, PageSize = 10 });
+
+        result.Items.Should().ContainSingle().Which.Release.Should().Be(rawName);
+    }
+
+    [Fact]
     public async Task GetEventSummaries_Paginated_ReturnsCorrectSlice()
     {
         await using var ctx = Ctx();

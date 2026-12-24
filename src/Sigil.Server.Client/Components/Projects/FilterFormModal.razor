@@ -1,7 +1,7 @@
 @using Sigil.Application.Models.Filters
 @inject IEventFilterService FilterService
 
-<ModalBase IsOpen="IsOpen" OnClose="OnClosed" Title="@(EditingFilter is null ? "New Filter" : "Edit Filter")" Size="ModalSize.Medium">
+<ModalBase IsOpen="IsOpen" OnClose="OnClosed" Title="@(EditingFilter is null ? "New filter" : "Edit filter")" Size="ModalSize.Medium">
     <form class="space-y-4" @onsubmit="Save" @onsubmit:preventDefault>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <fieldset class="fieldset">
@@ -34,7 +34,7 @@
             </fieldset>
 
             <fieldset class="fieldset sm:col-span-2">
-                <legend class="fieldset-legend">Description <span class="opacity-50">(optional)</span></legend>
+                <legend class="fieldset-legend">Description <span class="text-muted">(optional)</span></legend>
                 <input type="text" class="input input-sm w-full"
                        placeholder="What does this filter do?"
                        @bind="_description" />
@@ -49,7 +49,7 @@
         <div class="modal-action">
             <button type="button" class="btn btn-ghost" @onclick="() => OnClosed.InvokeAsync()">Cancel</button>
             <button type="submit" class="btn btn-primary" disabled="@_saving">
-                @(_saving ? "Saving…" : (EditingFilter is null ? "Add Filter" : "Save"))
+                @(_saving ? "Saving…" : (EditingFilter is null ? "Add filter" : "Save"))
             </button>
         </div>
     </form>

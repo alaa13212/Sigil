@@ -2,7 +2,7 @@
 @using Sigil.Application.Models.Issues
 @inject IIssueTrackerService IssueTrackerService
 
-<ModalBase IsOpen="IsOpen" Title="@($"Create {TrackerConfig?.TrackerType} Task")" OnClose="OnClose">
+<ModalBase IsOpen="IsOpen" Title="@($"Create {TrackerConfig?.TrackerType} ticket")" OnClose="OnClose">
     @if (TrackerConfig != null)
     {
         <div class="space-y-4">
@@ -22,10 +22,6 @@
         <div class="modal-action">
             <button class="btn btn-ghost" @onclick="OnClose" disabled="@_submitting">Cancel</button>
             <button class="btn btn-primary" @onclick="Submit" disabled="@_submitting">
-                @if (_submitting)
-                {
-                    <span class="loading loading-spinner loading-sm"></span>
-                }
                 Create
             </button>
         </div>

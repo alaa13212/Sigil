@@ -22,7 +22,13 @@ public interface IIssueService
     Task<Issue> UpdateIssuePriorityAsync(int issueId, Priority priority, Guid? userId = null);
     Task<bool> DeleteIssueAsync(int issueId);
 
-    /// <summary>Applies one action to a batch of issues and returns how many were affected.</summary>
+    /// <summary>
+    /// Applies one action to a batch of issues of <paramref name="projectId"/> and returns how many it covered.
+    /// The batch is rejected as a whole when any issue is not in the project.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The batch is empty or too large, names no action or several, or names an assignee who cannot see the project.
+    /// </exception>
     Task<int> BulkUpdateIssuesAsync(int projectId, BulkIssueActionRequest request, Guid userId);
 
     // Discovery

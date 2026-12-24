@@ -311,4 +311,41 @@ public class ProjectServiceTests(TestDatabaseFixture fixture)
 
         overviews.Select(o => o.Id).Should().ContainInOrder(busy.Id, quiet.Id);
     }
+
+    [Fact]
+    public async Task Overviews_CountOpenIssuesAndReportTheLastEvent()
+    {
+        await using var context = CreateContext();
+        var project = await TestHelper.CreateProjectAsync(context);
+        var open = await TestHelper.CreateIssueAsync(context, project.Id);
+        var resolved = await TestHelper.CreateIssueAsync(context, project.Id);
+        resolved.Status = IssueStatus.Resolved;
+        await context.SaveChangesAsync();
+        var lastEventAt = new DateTime(2025, 5, 31, 12, 0, 0, DateTimeKind.Utc);
+        await TestHelper.CreateEventAsync(context, project.Id, open.Id, timestamp: lastEventAt);
+        var service = CreateService(context, new StubProjectAccessService(project.Id));
+
+        var overview = (await service.GetAllProjectOverviewsAsync()).Single();
+
+        overview.IssueCount.Should().Be(2);
+        overview.OpenIssueCount.Should().Be(1);
+        overview.LastEventAt.Should().Be(lastEventAt);
+    }
+
+    [Fact]
+    public async Task GetProjectMembers_ReturnsTeamMembersAndAdministratorsOnly()
+    {
+        await using var context = CreateContext();
+        var service = CreateService(context, new StubProjectAccessService());
+        var project = await TestHelper.CreateProjectAsync(context);
+        var member = await TestHelper.CreateUserAsync(context);
+        var admin = await TestHelper.CreateUserAsync(context);
+        var outsider = await TestHelper.CreateUserAsync(context);
+        await TestHelper.AddToNewTeamAsync(context, project, member);
+        await TestHelper.MakeAdminAsync(context, admin);
+
+        var ids = (await service.GetProjectMembersAsync(project.Id)).Select(m => m.UserId).ToList();
+
+        ids.Should().Contain([member.Id, admin.Id]).And.NotContain(outsider.Id);
+    }
 }

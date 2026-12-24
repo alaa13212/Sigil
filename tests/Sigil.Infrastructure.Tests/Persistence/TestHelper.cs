@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Sigil.Application.Models;
@@ -55,6 +56,29 @@ internal static class TestHelper
         context.Users.Add(user);
         await context.SaveChangesAsync();
         return user;
+    }
+
+    /// <summary>Puts <paramref name="project"/> under a new team that <paramref name="member"/> belongs to.</summary>
+    public static async Task AddToNewTeamAsync(SigilDbContext context, Project project, User member)
+    {
+        var team = new Team { Name = $"Team-{Guid.NewGuid():N}" };
+        context.Teams.Add(team);
+        await context.SaveChangesAsync();
+        context.TeamMemberships.Add(new TeamMembership { TeamId = team.Id, UserId = member.Id, Role = TeamRole.Member });
+        await context.SaveChangesAsync();
+        await context.Projects.Where(p => p.Id == project.Id)
+            .ExecuteUpdateAsync(p => p.SetProperty(x => x.TeamId, team.Id));
+    }
+
+    public static async Task MakeAdminAsync(SigilDbContext context, User user)
+    {
+        // Tests share the database, so another one may have added the role already.
+        await context.Database.ExecuteSqlAsync(
+            $"""INSERT INTO "Roles" ("Id", "Name", "NormalizedName") VALUES ({Guid.NewGuid()}, 'Admin', 'ADMIN') ON CONFLICT DO NOTHING""");
+        var role = await context.Roles.SingleAsync(r => r.NormalizedName == "ADMIN");
+
+        context.UserRoles.Add(new IdentityUserRole<Guid> { UserId = user.Id, RoleId = role.Id });
+        await context.SaveChangesAsync();
     }
 
     public static async Task<Issue> CreateIssueAsync(SigilDbContext context, int projectId, string? title = null)

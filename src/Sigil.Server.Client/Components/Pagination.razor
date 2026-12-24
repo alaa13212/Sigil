@@ -2,15 +2,21 @@
 
 @if (TotalPages > 1)
 {
-    <div class="join mt-4">
-        <a class="join-item btn btn-sm" disabled="@(!HasPrevious)" href="@NavigationManager.GetUriWithQueryParameter("page", Page - 1)">«</a>
-        @for (int i = StartPage; i <= EndPage; i++)
-        {
-            var pageNum = i;
-            <a class="join-item btn btn-sm @(pageNum == Page ? "btn-primary" : "")" href="@NavigationManager.GetUriWithQueryParameter("page", pageNum)">@pageNum</a>
-        }
-        <a class="join-item btn btn-sm" disabled="@(!HasNext)" href="@NavigationManager.GetUriWithQueryParameter("page", Page + 1)">»</a>
-    </div>
+    <nav class="flex flex-wrap items-center justify-between gap-3 mt-4" aria-label="Pages">
+        <span class="text-muted tabular-nums">
+            @(((Page - 1) * PageSize + 1).ToString("N0"))–@Math.Min(Page * PageSize, TotalCount).ToString("N0") of @TotalCount.ToString("N0")
+        </span>
+        <div class="flex items-center gap-1">
+            @PageLink(Page - 1, HasPrevious, "chevron-left", "Previous page")
+            @for (int i = StartPage; i <= EndPage; i++)
+            {
+                var pageNum = i;
+                <a class="btn btn-sm btn-square w-auto min-w-8 px-1.5 tabular-nums @(pageNum == Page ? "btn-active" : "btn-ghost")" aria-current="@(pageNum == Page ? "page" : null)"
+                   href="@NavigationManager.GetUriWithQueryParameter("page", pageNum)">@pageNum</a>
+            }
+            @PageLink(Page + 1, HasNext, "chevron-right", "Next page")
+        </div>
+    </nav>
 }
 
 @code {
@@ -24,4 +30,10 @@
 
     private int StartPage => Math.Max(1, Page - 3);
     private int EndPage => Math.Min(TotalPages, Page + 3);
+
+    private RenderFragment PageLink(int page, bool enabled, string icon, string label) =>
+        @<a class="btn btn-sm btn-ghost btn-square @(enabled ? "" : "btn-disabled")" aria-label="@label" aria-disabled="@(enabled ? null : "true")"
+            href="@(enabled ? NavigationManager.GetUriWithQueryParameter("page", page) : null)">
+            <Icon Name="@icon" />
+        </a>;
 }

@@ -1,30 +1,26 @@
 @page "/projects/{ProjectId:int}/settings/stack-trace-filters"
 @attribute [Authorize]
 @using Sigil.Application.Models.Filters
+@using Sigil.Server.Client.Services
+@inject ActionRunner Actions
 @inject IStackTraceFilterService FilterService
 
 @layout ProjectSettingsLayout
 
-<PageTitle>Stack Trace Filters — Sigil</PageTitle>
+<PageTitle>Stack trace filters — Sigil</PageTitle>
 
 <div class="space-y-6">
-    <div class="flex items-center justify-between">
-        <div>
-            <h2 class="text-lg font-bold">Stack Trace Filters</h2>
-            <p class="text-sm opacity-60 mt-1">Remove matching stack frames before fingerprinting. Affects issue grouping.</p>
-        </div>
-        <button class="btn btn-primary btn-sm" @onclick="() => { _editingFilter = null; _modalOpen = true; }">
-            Add Filter
-        </button>
-    </div>
+    <SectionHeader Title="Stack trace filters" Description="Remove matching frames before an event is fingerprinted. This changes how events group into issues.">
+        <button type="button" class="btn btn-primary btn-sm" @onclick="() => { _editingFilter = null; _modalOpen = true; }"><Icon Name="plus" />Add filter</button>
+    </SectionHeader>
 
     @if (_loading)
     {
-        <div class="flex justify-center py-8"><span class="loading loading-spinner"></span></div>
+        <SkeletonRows Count="4" />
     }
     else if (_filters.Count == 0)
     {
-        <EmptyState Title="No filters" Description="Add a filter to strip unwanted stack frames." />
+        <div class="panel"><EmptyState Icon="funnel" Title="No filters" Description="Add a filter to strip unwanted stack frames." /></div>
     }
     else
     {
@@ -45,22 +41,20 @@
                         @foreach (var filter in _filters)
                         {
                             <tr>
-                                <td class="opacity-70">@(filter.Description ?? "—")</td>
-                                <td class="font-mono text-sm">@filter.Field</td>
+                                <td class="text-muted">@(filter.Description ?? "—")</td>
+                                <td class="font-mono text-xs">@filter.Field</td>
                                 <td class="text-sm">@filter.Operator</td>
-                                <td class="font-mono text-sm line-clamp-1" title="@filter.Value">@filter.Value</td>
+                                <td class="font-mono text-xs break-all">@filter.Value</td>
                                 <td>
-                                    <input type="checkbox" class="toggle toggle-sm"
-                                           checked="@filter.Enabled"
-                                           @onchange="() => ToggleEnabled(filter)" />
+                                    <Toggle Value="filter.Enabled" Label="Enabled" Changed="() => ToggleEnabled(filter)" />
                                 </td>
-                                <td class="flex gap-1">
+                                <td class="text-right whitespace-nowrap">
                                     <button class="btn btn-ghost btn-xs"
                                             @onclick="() => { _editingFilter = filter; _modalOpen = true; }">
                                         Edit
                                     </button>
                                     <button class="btn btn-ghost btn-xs text-error"
-                                            @onclick="() => DeleteFilter(filter.Id)">
+                                            @onclick="() => DeleteFilter(filter)">
                                         Delete
                                     </button>
                                 </td>
@@ -89,7 +83,7 @@
     {
         _loading = true;
         try { _filters = await FilterService.GetFiltersAsync(ProjectId); }
-        catch { _filters = []; }
+        catch (HttpRequestException) { _filters = []; Actions.ReportLoadFailure(); }
         _loading = false;
     }
 
@@ -101,28 +95,22 @@
         _modalOpen = false;
     }
 
-    private async Task ToggleEnabled(StackTraceFilterResponse filter)
-    {
-        try
+    private Task ToggleEnabled(StackTraceFilterResponse filter) =>
+        Actions.RunAsync(async () =>
         {
-            var updated = await FilterService.UpdateFilterAsync(ProjectId, filter.Id,
-                new UpdateStackTraceFilterRequest(filter.Field, filter.Operator, filter.Value, !filter.Enabled, filter.Priority, filter.Description));
-            if (updated is not null)
-            {
-                var idx = _filters.IndexOf(filter);
-                if (idx >= 0) _filters[idx] = updated;
-            }
-        }
-        catch { /* keep current state */ }
-    }
+            var updated = await FilterService.UpdateFilterAsync(ProjectId, filter.Id, new UpdateStackTraceFilterRequest(
+                filter.Field, filter.Operator, filter.Value, !filter.Enabled, filter.Priority, filter.Description));
+            if (updated is null) return false;
+            _filters[_filters.IndexOf(filter)] = updated;
+            return true;
+        }, "The filter was not changed.");
 
-    private async Task DeleteFilter(int id)
+    private async Task DeleteFilter(StackTraceFilterResponse filter)
     {
-        try
-        {
-            if (await FilterService.DeleteFilterAsync(ProjectId, id))
-                _filters.RemoveAll(f => f.Id == id);
-        }
-        catch { /* ignore */ }
+        var deleted = await Actions.ConfirmAndRunAsync(
+            new ConfirmRequest("Delete this filter?", "New events may group into different issues. Existing issues stay as they are until you re-ingest.", "Delete filter"),
+            () => FilterService.DeleteFilterAsync(ProjectId, filter.Id), "The filter was not deleted.", "Filter deleted.");
+        if (deleted)
+            _filters.Remove(filter);
     }
 }

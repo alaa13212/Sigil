@@ -3,86 +3,62 @@
 @layout AdminSettingsLayout
 @using Sigil.Application.Models.SourceCode
 @using Sigil.Domain.Entities
+@using Sigil.Server.Client.Services
+@inject ActionRunner Actions
+@inject ToastService Toasts
 @inject ISourceCodeService SourceCodeService
 
-<PageTitle>Source Code Providers — Sigil</PageTitle>
+<PageTitle>Source code providers — Sigil</PageTitle>
 
 <div class="max-w-3xl space-y-6">
-    <div class="flex items-center justify-between">
-        <h2 class="text-lg font-bold">Source Code Providers</h2>
-        <button class="btn btn-primary btn-sm" @onclick="OpenCreate">+ New Provider</button>
-    </div>
+    <SectionHeader Title="Source code providers" Description="Projects link repositories through these, to show source next to stack frames and commits on releases.">
+        <button type="button" class="btn btn-primary btn-sm" @onclick="OpenCreate"><Icon Name="plus" />Add provider</button>
+    </SectionHeader>
 
-    <div class="alert alert-info text-sm">
-        <div>
-            <p class="font-semibold mb-1">Personal Access Tokens (PAT) only</p>
-            <p>All integrations use PATs — not OAuth. Generate a token from your provider's settings and paste it here. Tokens are encrypted at rest.</p>
-        </div>
-    </div>
 
     @if (loading)
     {
-        <div class="flex justify-center py-12"><span class="loading loading-spinner loading-lg"></span></div>
+        <SkeletonRows Count="4" />
     }
     else if (providers.Count == 0)
     {
-        <EmptyState Title="No providers configured" Description="Add a source code provider to enable source context in stack traces and commit info on releases." />
+        <div class="panel"><EmptyState Icon="code" Title="No provider connected" Description="Connect GitHub, GitLab or Bitbucket with a personal access token." /></div>
     }
     else
     {
-        <div class="space-y-3">
+        <ul class="panel divide-y divide-line">
             @foreach (var provider in providers)
             {
-                <div class="card bg-base-100">
-                    <div class="card-body p-4">
-                        <div class="flex items-center justify-between gap-4">
-                            <div class="flex-1 min-w-0">
-                                <div class="flex items-center gap-2 flex-wrap">
-                                    <span class="font-semibold">@provider.Name</span>
-                                    <span class="badge badge-sm badge-info">@provider.Type</span>
-                                    <span class="text-xs opacity-50 font-mono">@provider.BaseUrl</span>
-                                </div>
-                                <div class="text-xs opacity-60 mt-1">
-                                    Added @provider.CreatedAt.ToString("yyyy-MM-dd HH:mm") UTC
-                                </div>
-                            </div>
-                            <div class="flex gap-1 shrink-0">
-                                <button class="btn btn-ghost btn-xs" @onclick="() => OpenTest(provider)">Test</button>
-                                <button class="btn btn-ghost btn-xs text-error" @onclick="() => DeleteProvider(provider.Id)">Delete</button>
-                            </div>
-                        </div>
-                        @if (deleteError == provider.Id)
-                        {
-                            <div class="text-xs text-error mt-1">Cannot delete — provider is linked to one or more repositories.</div>
-                        }
-                        @if (testResult.ContainsKey(provider.Id))
-                        {
-                            <div class="text-xs mt-1 @(testResult[provider.Id] ? "text-success" : "text-error")">
-                                @(testResult[provider.Id] ? "Connection successful." : "Connection failed. Check token and permissions.")
-                            </div>
-                        }
+                <li class="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+                    <div class="flex-1 min-w-0 basis-60">
+                        <div class="font-medium">@provider.Name</div>
+                        <div class="text-muted">@provider.Type at @provider.BaseUrl, added <RelativeTime Value="provider.CreatedAt" /></div>
                     </div>
-                </div>
+                    <div class="flex gap-1">
+                        <button type="button" class="btn btn-ghost btn-xs" @onclick="() => OpenTest(provider)">Test</button>
+                        <button type="button" class="btn btn-ghost btn-xs text-error" @onclick="() => DeleteProvider(provider)">Delete</button>
+                    </div>
+                </li>
             }
-        </div>
+        </ul>
     }
 </div>
 
 @if (showModal)
 {
     <ModalBase IsOpen="true" OnClose="CloseModal"
-               Title="@(isTestModal ? "Test Connection" : "New Source Code Provider")"
+               Title="@(isTestModal ? "Test connection" : "Add provider")"
                Size="ModalSize.Medium">
         @if (isTestModal)
         {
             <form class="space-y-4" @onsubmit="RunTest" @onsubmit:preventDefault>
-                <p class="text-sm opacity-70">Enter a repository you have access to for testing the connection.</p>
+                <p class="text-muted">Enter a repository you have access to for testing the connection.</p>
                 <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Repository Owner</legend>
+                    <legend class="fieldset-legend">Repository owner</legend>
                     <input class="input input-sm w-full font-mono" @bind="testOwner" placeholder="e.g. myorg" />
                 </fieldset>
                 <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Repository Name</legend>
+                    <legend class="fieldset-legend">Repository name</legend>
                     <input class="input input-sm w-full font-mono" @bind="testRepo" placeholder="e.g. myrepo" />
                 </fieldset>
                 @if (!string.IsNullOrEmpty(formError))
@@ -92,7 +68,7 @@
                 <div class="modal-action">
                     <button type="button" class="btn btn-ghost btn-sm" @onclick="CloseModal">Cancel</button>
                     <button type="submit" class="btn btn-primary btn-sm" disabled="@formSaving">
-                        @(formSaving ? "Testing…" : "Test Connection")
+                        @(formSaving ? "Testing…" : "Test connection")
                     </button>
                 </div>
             </form>
@@ -106,7 +82,7 @@
                 </fieldset>
 
                 <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Provider Type</legend>
+                    <legend class="fieldset-legend">Provider type</legend>
                     <EnumSelect TEnum="ProviderType" @bind-Value="formType" Class="select select-sm w-full" />
                 </fieldset>
 
@@ -118,13 +94,14 @@
                 </fieldset>
 
                 <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Personal Access Token</legend>
+                    <legend class="fieldset-legend">Personal access token</legend>
                     <input type="password" class="input input-sm w-full font-mono" @bind="formToken" placeholder="ghp_..." />
+                    <p class="text-muted text-[0.8125rem]">Stored encrypted.</p>
                 </fieldset>
 
-                <details class="collapse collapse-arrow bg-base-200 rounded-box">
+                <details class="collapse collapse-arrow bg-base-300 rounded-box">
                     <summary class="collapse-title text-sm font-medium">How to generate a token</summary>
-                    <div class="collapse-content text-sm opacity-80 space-y-2">
+                    <div class="collapse-content text-muted space-y-2">
                         @if (formType == ProviderType.GitHub)
                         {
                             <p><strong>GitHub:</strong> Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token. Required scope: <code>repo</code> (for private repos) or <code>public_repo</code> (public only).</p>
@@ -148,7 +125,7 @@
                 <div class="modal-action">
                     <button type="button" class="btn btn-ghost btn-sm" @onclick="CloseModal">Cancel</button>
                     <button type="submit" class="btn btn-primary btn-sm" disabled="@formSaving">
-                        @(formSaving ? "Saving…" : "Add Provider")
+                        @(formSaving ? "Saving…" : "Add provider")
                     </button>
                 </div>
             </form>
@@ -159,8 +136,6 @@
 @code {
     private List<SourceCodeProviderResponse> providers = [];
     private bool loading = true;
-    private int? deleteError;
-    private Dictionary<int, bool> testResult = [];
 
     private bool showModal;
     private bool isTestModal;
@@ -243,8 +218,15 @@
         try
         {
             var ok = await SourceCodeService.TestConnectionAsync(testingProviderId!.Value, testOwner, testRepo);
-            testResult[testingProviderId!.Value] = ok;
-            showModal = false;
+            if (ok)
+            {
+                Toasts.Success($"Connected to {testOwner}/{testRepo}.");
+                showModal = false;
+            }
+            else
+            {
+                formError = "Could not read this repository. Check its name, the token and its permissions.";
+            }
         }
         catch (Exception ex)
         {
@@ -256,15 +238,13 @@
         }
     }
 
-    private async Task DeleteProvider(int id)
+    private async Task DeleteProvider(SourceCodeProviderResponse provider)
     {
-        deleteError = null;
-        testResult.Remove(id);
-        var deleted = await SourceCodeService.DeleteProviderAsync(id);
+        var deleted = await Actions.ConfirmAndRunAsync(
+            new ConfirmRequest($"Delete {provider.Name}?", "Sigil forgets its access token.", "Delete provider"),
+            () => SourceCodeService.DeleteProviderAsync(provider.Id), "The provider was not deleted. Unlink its repositories from every project first.", "Provider deleted.");
         if (deleted)
-            providers.RemoveAll(p => p.Id == id);
-        else
-            deleteError = id;
+            providers.Remove(provider);
     }
 
     private static string GetBaseUrlPlaceholder(ProviderType type) => type switch

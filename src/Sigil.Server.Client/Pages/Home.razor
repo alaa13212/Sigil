@@ -8,183 +8,154 @@
 @inject IBadgeService BadgeService
 @inject NavigationManager Navigation
 
+<PageTitle>Projects — Sigil</PageTitle>
 
-<PageTitle>سجل</PageTitle>
+<PageHeader Title="Projects">
+    <AuthorizeView Roles="Admin">
+        <a href="/projects/create" class="btn btn-sm btn-primary"><Icon Name="plus" />Create project</a>
+    </AuthorizeView>
+</PageHeader>
 
-@if (_error is not null)
+@if (_failed)
 {
-    <div class="flex flex-col items-center justify-center py-16 space-y-4">
-        <div class="alert alert-error text-sm">@_error</div>
-        <button type="button" class="btn btn-primary" @onclick="RetryAsync">Retry</button>
+    <div class="alert alert-error">
+        <Icon Name="circle-alert" />
+        <span>Could not load your projects.</span>
+        <button type="button" class="btn btn-sm" @onclick="LoadAsync">Retry</button>
     </div>
 }
-else if (Projects is null)
+else if (_projects is null)
 {
-    <div class="flex items-center justify-center h-64">
-        <span class="loading loading-spinner loading-lg"></span>
-    </div>
+    <SkeletonRows Count="4" />
 }
-else if (Projects.Count == 0)
+else if (_projects.Count == 0)
 {
-    <div class="flex flex-col items-center justify-center py-16 space-y-4">
+    <div class="panel">
         <AuthorizeView Roles="Admin">
             <Authorized>
-                <EmptyState Title="No projects yet" Description="Create a project to get started." />
-                <a href="/projects/create" class="btn btn-primary">Create Project</a>
+                <EmptyState Icon="folder-plus" Title="Create your first project"
+                            Description="A project collects the errors of one application. You get a DSN to paste into any Sentry SDK.">
+                    <a href="/projects/create" class="btn btn-primary">Create project</a>
+                </EmptyState>
             </Authorized>
             <NotAuthorized>
-                <EmptyState Title="No projects available" Description="You are not a member of a team that has a project yet." />
+                <EmptyState Icon="inbox" Title="No projects yet" Description="You will see projects here once an administrator adds you to a team that has some." />
             </NotAuthorized>
         </AuthorizeView>
     </div>
 }
-else if (Projects.Count == 1)
-{
-    <div class="flex items-center justify-center h-64">
-        <span class="loading loading-spinner loading-lg"></span>
-    </div>
-}
 else
 {
-    <div class="space-y-4">
-        <div class="flex items-center justify-between">
-            <h1 class="text-2xl font-bold">Projects</h1>
-        </div>
+    <EventActivityPanel Data="_activity" Failed="_activityFailed" Retry="LoadActivityAsync" View="ChartView" ViewChanged="OnChartViewChanged" />
 
-        @if (TotalUnseenIssues > 0)
-        {
-            <div class="alert alert-info text-sm">
-                @TotalUnseenIssues open @(TotalUnseenIssues == 1 ? "issue" : "issues") you have not seen since you last opened the issue list of these projects.
-            </div>
-        }
-
-        <div class="card bg-base-100">
-            <div class="card-body p-4">
-                <h2 class="card-title text-base mb-2">Activity</h2>
-                @if (_activity is not null)
+    <div class="panel overflow-hidden">
+        <table class="table table-fixed">
+            <colgroup>
+                <col />
+                <col class="w-44 max-lg:hidden" />
+                <col class="w-32 max-md:hidden" />
+                <col class="w-32 max-md:hidden" />
+                <col class="w-28" />
+                <col class="w-32 max-sm:hidden" />
+            </colgroup>
+            <thead>
+                <tr>
+                    <th>Project</th>
+                    <th class="max-lg:hidden">Last @WindowLabel</th>
+                    <th class="text-right max-md:hidden">Events</th>
+                    <th class="text-right max-md:hidden">New issues</th>
+                    <th class="text-right">Open issues</th>
+                    <th class="max-sm:hidden">Last event</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var project in _projects)
                 {
-                    <TimeSeriesChart Data="_activity" Width="560" Height="180"
-                                     RangeDays="ChartView.RangeDays" Granularity="ChartView.Granularity" Mode="ChartView.Mode"
-                                     ViewChanged="OnChartViewChanged" />
-                }
-                else if (_activityFailed)
-                {
-                    <div class="h-[180px] flex items-center justify-center opacity-60 text-sm">Activity could not be loaded.</div>
-                }
-                else
-                {
-                    <div class="h-[180px] flex items-center justify-center opacity-60 text-sm">Loading activity…</div>
-                }
-            </div>
-        </div>
-
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            @foreach (var project in Projects)
-            {
-                <a href="/projects/@project.Id/issues" class="card bg-base-100 hover:bg-base-200 transition-colors cursor-pointer">
-                    <div class="card-body p-5">
-                        <h2 class="card-title text-base">@project.Name</h2>
-                        <div class="badge badge-ghost badge-sm">@project.Platform</div>
-                        <div class="flex gap-4 mt-2 text-sm opacity-70">
-                            <div>
-                                <span class="font-mono font-semibold">@project.IssueCount</span> issues
-                            </div>
-                            <div>
-                                <span class="font-mono font-semibold">@project.EventCount</span> events
-                            </div>
-                        </div>
-                        <div class="text-xs opacity-60 mt-1">
-                            @project.IssuesInWindow issues · @project.EventsInWindow events in the last @WindowLabel(project.WindowDays)
-                        </div>
-                        <div class="flex items-center gap-2 mt-2">
-                            @if (UnseenIssuesFor(project.Id) > 0)
+                    <tr class="relative hover:bg-base-content/4" data-row>
+                        <td>
+                            <a href="/projects/@project.Id/issues" class="stretched-link font-semibold truncate block" data-row-link>@project.Name</a>
+                            <span class="text-muted">@project.Platform</span>
+                            @if (_unseenIssues.GetValueOrDefault(project.Id) is > 0 and var unseen)
                             {
-                                <span class="badge badge-warning badge-sm"
-                                      title="Open issues you have not seen since you last opened this project's issue list">@UnseenIssuesFor(project.Id) new</span>
+                                <span class="tint ml-2" style="--tint: var(--color-accent)" title="Open issues you have not seen since you last opened this project's issue list">@unseen unseen</span>
                             }
-                            <div class="ml-auto text-primary opacity-70">
-                                <Sparkline Data="SparklineFor(project.Id)" Width="120" Height="24" />
-                            </div>
-                        </div>
-                    </div>
-                </a>
-            }
-
-            <AuthorizeView Roles="Admin">
-                <Authorized>
-                    <a href="/projects/create" class="card hover:bg-base-300 transition-colors cursor-pointer border-dashed border-2 border-base-300/50">
-                        <div class="card-body p-5">
-                            <h2 class="card-title text-base items-center"> <span class="text-4xl font-mono">+</span> <span>Create New Project</span></h2>
-                        </div>
-                    </a>
-                </Authorized>
-            </AuthorizeView>
-        </div>
+                        </td>
+                        <td class="max-lg:hidden"><Sparkline Data="_sparklines.GetValueOrDefault(project.Id)" Class="w-full h-8 text-muted" /></td>
+                        <td class="text-right max-md:hidden">@project.EventsInWindow.ToString("N0")</td>
+                        <td class="text-right max-md:hidden">@project.IssuesInWindow.ToString("N0")</td>
+                        <td class="text-right font-semibold">@project.OpenIssueCount.ToString("N0")</td>
+                        <td class="text-muted max-sm:hidden">
+                            @if (project.LastEventAt is { } lastEventAt)
+                            {
+                                <RelativeTime Value="lastEventAt" />
+                            }
+                            else
+                            {
+                                <a href="/projects/@project.Id/settings" class="relative z-2 underline underline-offset-4">Connect an SDK</a>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
     </div>
 }
 
 @code {
-    [PersistentState] public List<ProjectOverviewResponse>? Projects { get; set; }
+    private const int DefaultRangeDays = 7;
 
     [SupplyParameterFromQuery(Name = ChartQueryState.RangeKey)] public int? RangeParam { get; set; }
     [SupplyParameterFromQuery(Name = ChartQueryState.BucketsKey)] public string? BucketsQuery { get; set; }
     [SupplyParameterFromQuery(Name = ChartQueryState.ChartKey)] public string? ChartModeQuery { get; set; }
 
-    private const int DefaultRangeDays = 7;
-
-    private string? _error;
-    private bool _redirected;
-    private bool _activityFailed;
+    private List<ProjectOverviewResponse>? _projects;
+    private bool _failed;
     private TimeSeries? _activity;
+    private bool _activityFailed;
     private Dictionary<int, TimeSeries> _sparklines = [];
     private Dictionary<int, int> _unseenIssues = [];
-    private string _lastChartState = string.Empty;
+    private (int RangeDays, TimeSeriesGranularity Granularity)? _loadedWindow;
 
+    /// <summary>Window the chart, the sparklines and the counts of every project cover.</summary>
     private TimeSeriesChartView ChartView => new(
-        RangeParam ?? DefaultRangeDays,
-        BucketsParam ?? TimeSeriesChartView.Default.Granularity,
-        ChartModeParam ?? TimeSeriesChartView.Default.Mode);
+        RangeParam is > 0 and <= 90 ? RangeParam.Value : DefaultRangeDays,
+        QueryValue.Enum<TimeSeriesGranularity>(BucketsQuery) ?? TimeSeriesChartView.Default.Granularity,
+        QueryValue.Enum<TimeSeriesChartMode>(ChartModeQuery) ?? TimeSeriesChartView.Default.Mode);
 
-    private TimeSeriesGranularity? BucketsParam => QueryValue.Enum<TimeSeriesGranularity>(BucketsQuery);
-
-    private TimeSeriesChartMode? ChartModeParam => QueryValue.Enum<TimeSeriesChartMode>(ChartModeQuery);
-
-    private int TotalUnseenIssues => Projects?.Sum(project => UnseenIssuesFor(project.Id)) ?? 0;
+    private string WindowLabel => ChartView.RangeDays == 1 ? "24 hours" : $"{ChartView.RangeDays} days";
 
     protected override async Task OnParametersSetAsync()
     {
-        var chartState = ChartQueryState.Apply(new Uri(Navigation.BaseUri), ChartView).Query;
-        if (chartState != _lastChartState || _activity is null)
-        {
-            _lastChartState = chartState;
-            await LoadAsync();
-        }
+        var window = (ChartView.RangeDays, ChartView.Granularity);
+        if (_loadedWindow == window) return;
+
+        _loadedWindow = window;
+        await LoadAsync();
     }
 
     private async Task LoadAsync()
     {
-        _error = null;
+        _failed = false;
         try
         {
-            var days = ChartView.RangeDays;
-            if (Projects is null || (Projects.Count > 0 && Projects[0].WindowDays != days))
-                Projects = await ProjectService.GetAllProjectOverviewsAsync(days);
-
-            if (Projects is { Count: 1 } && !_redirected)
+            var projects = await ProjectService.GetAllProjectOverviewsAsync(ChartView.RangeDays);
+            if (projects.Count == 1)
             {
-                _redirected = true;
-                Navigation.NavigateTo($"/projects/{Projects[0].Id}/issues", replace: true);
+                // With a single project the overview is only a detour to its issues
+                Navigation.NavigateTo($"/projects/{projects[0].Id}/issues", replace: true);
                 return;
             }
 
-            await LoadActivityAsync();
-            await LoadSparklinesAsync();
-            await LoadUnseenAsync();
+            _projects = projects;
         }
-        catch (Exception)
+        catch (HttpRequestException)
         {
-            _error = "The dashboard could not be loaded. The server may be unreachable.";
+            _failed = true;
+            return;
         }
+
+        if (_projects.Count > 0)
+            await Task.WhenAll(LoadActivityAsync(), LoadSparklinesAsync(), LoadUnseenAsync());
     }
 
     private async Task LoadActivityAsync()
@@ -194,9 +165,8 @@ else
             _activity = await EventService.GetDashboardEventSeriesAsync(ChartView.RangeDays, ChartView.Granularity);
             _activityFailed = false;
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        catch (HttpRequestException)
         {
-            _activity = null;
             _activityFailed = true;
         }
     }
@@ -207,7 +177,7 @@ else
         {
             _sparklines = await EventService.GetBulkProjectEventSeriesAsync(ChartView.RangeDays, ChartView.Granularity);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        catch (HttpRequestException)
         {
             _sparklines = [];
         }
@@ -220,31 +190,12 @@ else
             var counts = await BadgeService.GetAllBadgeCountsAsync(Guid.Empty);
             _unseenIssues = counts.ToDictionary(count => count.Key, count => count.Value.UnseenIssues);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        catch (HttpRequestException)
         {
             _unseenIssues = [];
         }
     }
 
-    private async Task RetryAsync()
-    {
-        Projects = null;
-        await LoadAsync();
-    }
-
     private void OnChartViewChanged(TimeSeriesChartView view) =>
         Navigation.NavigateTo(ChartQueryState.Apply(new Uri(Navigation.Uri), view).PathAndQuery, replace: true);
-
-    private TimeSeries? SparklineFor(int projectId) =>
-        _sparklines.TryGetValue(projectId, out var series) ? series : null;
-
-    private int UnseenIssuesFor(int projectId) => _unseenIssues.GetValueOrDefault(projectId);
-
-    private static string WindowLabel(int days) => days switch
-    {
-        1 => "24 hours",
-        7 => "7 days",
-        30 => "30 days",
-        _ => $"{days} days",
-    };
 }

@@ -177,11 +177,7 @@ public class ApiTokenServiceTests(TestDatabaseFixture fixture)
     {
         await using var ctx = Ctx();
         var user = await TestHelper.CreateUserAsync(ctx);
-        var roleName = $"Role-{Guid.NewGuid():N}";
-        var role = new IdentityRole<Guid> { Id = Guid.NewGuid(), Name = roleName, NormalizedName = roleName.ToUpperInvariant() };
-        ctx.Roles.Add(role);
-        ctx.UserRoles.Add(new IdentityUserRole<Guid> { UserId = user.Id, RoleId = role.Id });
-        await ctx.SaveChangesAsync();
+        await TestHelper.MakeAdminAsync(ctx, user);
 
         var service = Create(ctx);
         var created = await service.CreateAsync(user.Id, "CI token");
@@ -189,7 +185,7 @@ public class ApiTokenServiceTests(TestDatabaseFixture fixture)
         var identity = await service.AuthenticateAsync(created.Token);
 
         identity.Should().NotBeNull();
-        identity!.Roles.Should().Contain(roleName);
+        identity!.Roles.Should().Contain("Admin");
     }
 
     [Fact]

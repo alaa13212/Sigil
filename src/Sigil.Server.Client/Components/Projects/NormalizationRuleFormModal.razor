@@ -5,12 +5,12 @@
 @inject IMessageNormalizer MessageNormalizer
 
 <ModalBase IsOpen="IsOpen" OnClose="OnClosed"
-           Title="@(EditingRule is null ? "New Normalization Rule" : "Edit Normalization Rule")"
+           Title="@(EditingRule is null ? "New normalization rule" : "Edit normalization rule")"
            Size="ModalSize.Medium">
     <form class="space-y-4" @onsubmit="Save" @onsubmit:preventDefault>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <fieldset class="fieldset">
-                <legend class="fieldset-legend">Pattern <span class="opacity-50">(regex)</span></legend>
+                <legend class="fieldset-legend">Pattern <span class="text-muted">(regex)</span></legend>
                 <input type="text" class="input input-sm w-full font-mono"
                        placeholder="e.g. \border-\d+"
                        @bind="_pattern" />
@@ -26,11 +26,11 @@
             <fieldset class="fieldset">
                 <legend class="fieldset-legend">Priority</legend>
                 <input type="number" class="input input-sm w-full" @bind="_priority" min="0" />
-                <p class="fieldset-label text-xs">Lower number = applied first</p>
+                <p class="fieldset-label text-xs">Higher numbers run first</p>
             </fieldset>
 
             <fieldset class="fieldset sm:col-span-2">
-                <legend class="fieldset-legend">Description <span class="opacity-50">(optional)</span></legend>
+                <legend class="fieldset-legend">Description <span class="text-muted">(optional)</span></legend>
                 <input type="text" class="input input-sm w-full"
                        placeholder="What does this rule normalize?"
                        @bind="_description" />
@@ -59,7 +59,7 @@
         <div class="modal-action">
             <button type="button" class="btn btn-ghost" @onclick="() => OnClosed.InvokeAsync()">Cancel</button>
             <button type="submit" class="btn btn-primary" disabled="@_saving">
-                @(_saving ? "Saving…" : (EditingRule is null ? "Add Rule" : "Save"))
+                @(_saving ? "Saving…" : (EditingRule is null ? "Add rule" : "Save"))
             </button>
         </div>
     </form>

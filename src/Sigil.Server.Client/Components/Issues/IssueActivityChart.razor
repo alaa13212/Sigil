@@ -1,0 +1,54 @@
+@inject IIssueService IssueService
+
+<section class="panel px-4 py-3" aria-label="Event activity">
+    @if (_error)
+    {
+        <div class="flex items-center justify-between gap-3">
+            <span class="text-error">Could not load the event activity.</span>
+            <button type="button" class="btn btn-sm" @onclick="LoadAsync">Retry</button>
+        </div>
+    }
+    else if (_histogram is null)
+    {
+        <div class="h-44 grid items-end" role="status" aria-label="Loading"><div class="skeleton-line h-28!"></div></div>
+    }
+    else
+    {
+        <TimeSeriesChart Data="_histogram" Height="140" RangeDays="View.RangeDays" Granularity="View.Granularity"
+                         Mode="View.Mode" ViewChanged="ViewChanged" />
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public int IssueId { get; set; }
+    [Parameter, EditorRequired] public TimeSeriesChartView View { get; set; } = default!;
+    [Parameter] public EventCallback<TimeSeriesChartView> ViewChanged { get; set; }
+
+    private TimeSeries? _histogram;
+    private bool _error;
+    private (int IssueId, int RangeDays, TimeSeriesGranularity Granularity)? _loadedKey;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var key = (IssueId, View.RangeDays, View.Granularity);
+        if (_loadedKey == key) return;
+
+        if (_loadedKey?.IssueId != IssueId)
+            _histogram = null;
+        _loadedKey = key;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _histogram = await IssueService.GetHistogramAsync(IssueId, View.RangeDays, View.Granularity);
+            _error = false;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or ArgumentException)
+        {
+            _error = true;
+        }
+    }
+}

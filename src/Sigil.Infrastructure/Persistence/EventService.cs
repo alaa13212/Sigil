@@ -181,6 +181,7 @@ internal class EventService(SigilDbContext dbContext, ICompressionService compre
         int totalCount = await filtered.CountAsync();
 
         var items = await ApplyOrder(filtered, query)
+            .Include(e => e.Release)
             .Skip((query.Page - 1) * query.PageSize)
             .Take(query.PageSize)
             .ToListAsync();

@@ -9,36 +9,12 @@
 
 <PageTitle>Events — Sigil</PageTitle>
 
-<PageBreadcrumb Items="@([ new PageBreadcrumb.BreadcrumbItem("Projects", "/"), new PageBreadcrumb.BreadcrumbItem("Events") ])" />
+<PageHeader Title="Events" Count="_events?.TotalCount" ProjectId="ProjectId" />
 
-<div class="bg-base-100 p-4 space-y-4">
-    <div class="flex items-center justify-between">
-        <h1 class="text-2xl font-bold">Events</h1>
-        @if (_events is not null)
-        {
-            <span class="text-sm opacity-60">@_events.TotalCount total</span>
-        }
-    </div>
+<EventActivityPanel Data="_activity" Failed="_activityFailed" Retry="LoadActivityAsync" View="ChartView" ViewChanged="OnChartViewChanged" />
 
-    <div class="card bg-base-100">
-        <div class="card-body p-4">
-            <h2 class="card-title text-base mb-2">Event activity</h2>
-            @if (_activity is not null)
-            {
-                <TimeSeriesChart Data="_activity" Width="560" Height="180"
-                                 RangeDays="ChartView.RangeDays" Granularity="ChartView.Granularity" Mode="ChartView.Mode"
-                                 ViewChanged="OnChartViewChanged" />
-            }
-            else
-            {
-                <div class="h-[180px] flex items-center justify-center opacity-60 text-sm">Loading activity…</div>
-            }
-        </div>
-    </div>
-
-    <EventTable ProjectId="ProjectId" Query="Query" Events="_events"
-                Loading="_loading" Error="@_error" Retry="LoadAsync" QueryChanged="ApplyQuery" />
-</div>
+<EventTable ProjectId="ProjectId" Query="Query" Events="_events"
+            Loading="_loading" Error="@_error" Retry="LoadAsync" QueryChanged="ApplyQuery" />
 
 @code {
     [Parameter] public int ProjectId { get; set; }
@@ -72,6 +48,7 @@
 
     private PagedResponse<EventSummary>? _events;
     private TimeSeries? _activity;
+    private bool _activityFailed;
     private string? _error;
     private bool _loading = true;
     private string _lastQueryState = "";
@@ -128,10 +105,11 @@
         try
         {
             _activity = await EventService.GetProjectEventSeriesAsync(ProjectId, ChartView.RangeDays, ChartView.Granularity);
+            _activityFailed = false;
         }
         catch (Exception ex) when (ex is HttpRequestException or ArgumentException)
         {
-            _activity = null;
+            _activityFailed = true;
         }
     }
 

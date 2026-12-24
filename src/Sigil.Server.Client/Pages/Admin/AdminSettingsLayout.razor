@@ -1,19 +1,29 @@
 @inherits LayoutComponentBase
 @layout MainLayout
 
-<div class="space-y-6">
-    <h1 class="text-2xl font-bold">Settings</h1>
+<PageHeader Title="Admin settings" Description="These apply to every project on this instance." />
 
-    <div class="flex flex-wrap gap-2 bg-base-100 p-2 rounded-lg">
-        <NavLink href="/admin/settings" class="btn btn-sm btn-ghost" ActiveClass="btn-active" Match="NavLinkMatch.All">General</NavLink>
-        <NavLink href="/admin/settings/metrics-access" class="btn btn-sm btn-ghost" ActiveClass="btn-active">Metrics Access</NavLink>
-        <NavLink href="/admin/settings/alert-channels" class="btn btn-sm btn-ghost" ActiveClass="btn-active">Alert Channels</NavLink>
-        <NavLink href="/admin/settings/source-code" class="btn btn-sm btn-ghost" ActiveClass="btn-active">Source Code</NavLink>
-        <NavLink href="/admin/settings/identity-providers" class="btn btn-sm btn-ghost" ActiveClass="btn-active">Single Sign-On</NavLink>
-        <NavLink href="/admin/settings/migrations" class="btn btn-sm btn-ghost" ActiveClass="btn-active">Migrations</NavLink>
-    </div>
-
-    <div>
+<div class="grid grid-cols-1 md:grid-cols-[11rem_minmax(0,1fr)] md:gap-10 items-start">
+    <SettingsNav Groups="Groups" />
+    <div class="min-w-0 max-w-4xl">
         @Body
     </div>
 </div>
+
+@code {
+    private static readonly IReadOnlyList<SettingsNav.SettingsGroup> Groups =
+    [
+        new("Instance",
+        [
+            new("General", "/admin/settings"),
+            new("Metrics access", "/admin/settings/metrics-access"),
+            new("Migrations", "/admin/settings/migrations"),
+        ]),
+        new("Connections",
+        [
+            new("Alert channels", "/admin/settings/alert-channels"),
+            new("Source code", "/admin/settings/source-code"),
+            new("Single sign-on", "/admin/settings/identity-providers"),
+        ]),
+    ];
+}

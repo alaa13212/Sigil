@@ -1,0 +1,19 @@
+<div class="panel divide-y divide-line" role="status" aria-label="Loading">
+    @for (var i = 0; i < Count; i++)
+    {
+        <div class="flex items-center gap-6 px-4 py-4">
+            <div class="flex-1 space-y-2.5">
+                <div class="skeleton-line" style="width: @(Widths[i % Widths.Length])%"></div>
+                <div class="skeleton-line" style="width: @(Widths[i % Widths.Length] / 2)%"></div>
+            </div>
+            <div class="skeleton-line w-16 max-sm:hidden"></div>
+            <div class="skeleton-line w-12 max-sm:hidden"></div>
+        </div>
+    }
+</div>
+
+@code {
+    private static readonly int[] Widths = [62, 48, 74, 55, 40];
+
+    [Parameter] public int Count { get; set; } = 5;
+}
