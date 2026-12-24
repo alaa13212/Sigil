@@ -32,7 +32,7 @@ internal static class DefaultNormalizationRules
         new(@"\b([Tt][Rr][Uu][Ee]|[Ff][Aa][Ll][Ss][Ee])\b", "{bool}", "Boolean Values"),
 
         // Quoted strings
-        new(@"""([^""\{\}:]*?)""", "\"{str}\"", "Quoted Strings (Souble Quotes)"),
+        new(@"""([^""\{\}:]*?)""", "\"{str}\"", "Quoted Strings (Double Quotes)"),
         new(@"'([^'\{\}:]*?)'", "'{str}'", "Quoted Strings (Single Quotes)"),
 
         // Generic key-value pattern: "Key: value," or "Key: value)" or "Key: value]" or "Key: value}"
@@ -61,7 +61,7 @@ internal static class DefaultNormalizationRules
             if (rules.Any(r => r.Pattern == preset.Pattern)) continue;
 
             var outdated = FindOutdated(rules, preset);
-            if (outdated is null && rules.Any(r => r.Description == preset.Description)) continue; // edited by the project
+            if (outdated is null && rules.Any(r => HasNameOf(r, preset))) continue; // edited by the project
 
             updates.Add(new DefaultRuleUpdate(preset.Description, preset.Pattern, preset.Replacement, outdated?.Pattern));
         }
@@ -103,7 +103,11 @@ internal static class DefaultNormalizationRules
     }
 
     private static TextNormalizationRule? Find(IEnumerable<TextNormalizationRule> rules, Preset preset) =>
-        rules.FirstOrDefault(r => r.Pattern == preset.Pattern || r.Description == preset.Description);
+        rules.FirstOrDefault(r => r.Pattern == preset.Pattern || HasNameOf(r, preset));
+
+    /// <summary>Copies made before the name's spelling was corrected still say "Souble".</summary>
+    private static bool HasNameOf(TextNormalizationRule rule, Preset preset) =>
+        rule.Description?.Replace("(Souble Quotes)", "(Double Quotes)") == preset.Description;
 
     private static TextNormalizationRule Create(Preset preset, int priority, DateTime createdAt) => new()
     {

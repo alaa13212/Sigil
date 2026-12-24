@@ -249,4 +249,19 @@ public class ReleaseServiceTests(TestDatabaseFixture fixture)
         await using var verifyCtx = Ctx();
         verifyCtx.Releases.Count(r => r.ProjectId == project.Id && r.RawName == "8.0.0").Should().Be(1);
     }
+
+    [Fact]
+    public async Task BulkGetOrCreate_ReleaseOfAnotherProject_IsCreatedAgain()
+    {
+        await using var ctx = Ctx();
+        var first = await TestHelper.CreateProjectAsync(ctx);
+        var second = await TestHelper.CreateProjectAsync(ctx);
+        var name = $"app@1.0.0+{Guid.NewGuid():N}";
+
+        var inFirst = await Create(ctx).BulkGetOrCreateReleasesAsync(first.Id, [MakeEvent(release: name)]);
+        var inSecond = await Create(ctx).BulkGetOrCreateReleasesAsync(second.Id, [MakeEvent(release: name)]);
+
+        inSecond.Should().ContainSingle().Which.ProjectId.Should().Be(second.Id);
+        inSecond[0].Id.Should().NotBe(inFirst[0].Id);
+    }
 }

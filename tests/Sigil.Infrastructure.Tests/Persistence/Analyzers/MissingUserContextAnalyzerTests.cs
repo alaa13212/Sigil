@@ -48,7 +48,7 @@ public class MissingUserContextAnalyzerTests(TestDatabaseFixture fixture)
         var project = await TestHelper.CreateProjectAsync(ctx);
         var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
         var platformInfo = TestHelper.GetPlatformInfo(project.Platform);
-        var eventUser = await TestHelper.CreateEventUserAsync(ctx, "user1");
+        var eventUser = await TestHelper.CreateEventUserAsync(ctx, project.Id, "user1");
         // 20 events without user
         await AnalyzerTestHelper.CreateEventsAsync(ctx, project.Id, issue.Id, 18);
         // 5 events with user (> 10%)

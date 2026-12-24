@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
+using Sigil.Server.Authorization;
 using Sigil.Server.Framework;
 
 namespace Sigil.Server.Controllers.API;
@@ -15,6 +16,7 @@ public class SourceContextController(ISourceCodeService sourceCodeService) : Sig
     /// The server resolves the project and commit SHA from the event's release automatically.
     /// </summary>
     [Authorize(Policy = SigilPermissions.CanViewProject)]
+    [OwnedByProject(ProjectResource.Event, "eventId")]
     [HttpGet("api/events/{eventId:long}/source-context")]
     public async Task<IActionResult> GetSourceContext(
         long eventId,

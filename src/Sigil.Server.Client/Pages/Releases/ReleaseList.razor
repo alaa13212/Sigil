@@ -51,6 +51,13 @@ else
                             {
                                 <div class="text-muted">Version @r.SemanticVersion</div>
                             }
+                            @* The columns that a narrow screen has no room for *@
+                            <div class="md:hidden mt-0.5 text-[0.8125rem] text-muted">
+                                @Count(r.TotalEvents, "event")<span class="sm:hidden"> in @Count(r.AffectedIssues, "issue")</span>@if (r.LastEventAt is { } seen)
+                                {
+                                    <text>, last <RelativeTime Value="seen" /></text>
+                                }
+                            </div>
                         </td>
                         <td class="text-right">
                             @if (r.NewIssues > 0)
@@ -100,6 +107,8 @@ else
         Page = Math.Max(1, Page);
         await Load();
     }
+
+    private static string Count(int count, string noun) => $"{count:N0} {noun}{(count == 1 ? "" : "s")}";
 
     private async Task Load()
     {

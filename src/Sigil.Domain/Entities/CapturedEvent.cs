@@ -52,7 +52,7 @@ public class CapturedEvent
     [InverseProperty(nameof(Project.Events))]
     public Project? Project { get; set; }
 
-    [ForeignKey(nameof(User)), StringLength(64)]
+    [StringLength(64)]
     public string? UserId { get; set; }
     public EventUser? User { get; set; }
 

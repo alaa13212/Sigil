@@ -187,10 +187,11 @@ internal static class TestHelper
         return frame;
     }
 
-    public static async Task<EventUser> CreateEventUserAsync(SigilDbContext context, string? identifier = null)
+    public static async Task<EventUser> CreateEventUserAsync(SigilDbContext context, int projectId, string? identifier = null)
     {
         var user = new EventUser
         {
+            ProjectId = projectId,
             UniqueIdentifier = Guid.NewGuid().ToString("N")[..32],
             Identifier = identifier,
         };

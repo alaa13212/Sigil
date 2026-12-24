@@ -7,7 +7,7 @@ using Sigil.Domain.Entities;
 
 namespace Sigil.Infrastructure.Persistence;
 
-internal class SearchService(SigilDbContext dbContext) : ISearchService
+internal class SearchService(SigilDbContext dbContext, IProjectAccessService projectAccess) : ISearchService
 {
     public async Task<SearchResultsResponse> SearchAsync(string query, int? projectId)
     {
@@ -15,24 +15,28 @@ internal class SearchService(SigilDbContext dbContext) : ISearchService
             return new SearchResultsResponse([], [], []);
 
         string trimmed = query.Trim();
-        List<IssueSearchResult> issues = await SearchIssuesAsync(trimmed, projectId);
-        List<ReleaseSearchResult> releases = await SearchReleasesAsync(trimmed, projectId);
-        List<TagSearchResult> tags = await SearchTagsAsync(trimmed, projectId);
+        List<int> projectIds = await projectAccess.GetVisibleProjectIdsAsync();
+        if (projectId is { } only)
+            projectIds = projectIds.Where(id => id == only).ToList();
+        if (projectIds.Count == 0)
+            return new SearchResultsResponse([], [], []);
+
+        List<IssueSearchResult> issues = await SearchIssuesAsync(trimmed, projectIds);
+        List<ReleaseSearchResult> releases = await SearchReleasesAsync(trimmed, projectIds);
+        List<TagSearchResult> tags = await SearchTagsAsync(trimmed, projectIds);
 
         return new SearchResultsResponse(issues, releases, tags);
     }
 
-    private async Task<List<IssueSearchResult>> SearchIssuesAsync(string query, int? projectId)
+    private async Task<List<IssueSearchResult>> SearchIssuesAsync(string query, List<int> projectIds)
     {
         if(query.Length < 1)
             return [];
         
         IQueryable<Issue> q = dbContext.Issues
             .MatchingText(query)
+            .Where(i => projectIds.Contains(i.ProjectId))
             .Where(i => i.MergeSetId == null || i.MergeSet!.PrimaryIssueId == i.Id);
-
-        if (projectId.HasValue)
-            q = q.Where(i => i.ProjectId == projectId.Value);
 
         return await q
             .OrderByRelevance(query)
@@ -43,16 +47,13 @@ internal class SearchService(SigilDbContext dbContext) : ISearchService
             .ToListAsync();
     }
 
-    private async Task<List<ReleaseSearchResult>> SearchReleasesAsync(string query, int? projectId)
+    private async Task<List<ReleaseSearchResult>> SearchReleasesAsync(string query, List<int> projectIds)
     {
         if(query.Length < 1)
             return [];
         
         IQueryable<Release> q = dbContext.Releases
-            .Where(r => r.RawName.Contains(query));
-
-        if (projectId.HasValue)
-            q = q.Where(r => r.ProjectId == projectId.Value);
+            .Where(r => projectIds.Contains(r.ProjectId) && r.RawName.Contains(query));
 
         return await q
             .OrderByDescending(r => r.FirstSeenAt)
@@ -61,14 +62,12 @@ internal class SearchService(SigilDbContext dbContext) : ISearchService
             .ToListAsync();
     }
 
-    private async Task<List<TagSearchResult>> SearchTagsAsync(string query, int? projectId)
+    private async Task<List<TagSearchResult>> SearchTagsAsync(string query, List<int> projectIds)
     {
         query = $"%{query}%";
         var q = dbContext.IssueTags
+            .Where(t => projectIds.Contains(t.Issue!.ProjectId))
             .Where(t => EF.Functions.ILike(t.TagValue!.TagKey!.Key, query) || EF.Functions.ILike(t.TagValue.Value, query));
-
-        if (projectId.HasValue)
-            q = q.Where(t => t.Issue!.ProjectId == projectId.Value);
 
         return await q
             .GroupBy(t => new

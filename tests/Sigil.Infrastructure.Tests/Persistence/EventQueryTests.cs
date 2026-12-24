@@ -189,7 +189,7 @@ public class EventQueryTests(TestDatabaseFixture fixture)
         await using var ctx = Ctx();
         var project = await TestHelper.CreateProjectAsync(ctx);
         var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
-        var eventUser = await TestHelper.CreateEventUserAsync(ctx);
+        var eventUser = await TestHelper.CreateEventUserAsync(ctx, project.Id);
         await TestHelper.CreateEventAsync(ctx, project.Id, issue.Id, timestamp: Anchor, userId: eventUser.UniqueIdentifier);
         await TestHelper.CreateEventAsync(ctx, project.Id, issue.Id, timestamp: Anchor.AddMinutes(1));
         var service = Create(ctx);

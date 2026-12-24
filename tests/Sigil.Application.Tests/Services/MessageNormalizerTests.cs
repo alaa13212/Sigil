@@ -56,4 +56,13 @@ public class MessageNormalizerTests
 
         result.Should().Be("Hello world");
     }
+
+    [Fact]
+    public void NormalizeMessage_DisabledRule_IsSkipped()
+    {
+        var disabled = MakeRule("order", "<ORDER>");
+        disabled.Enabled = false;
+
+        _normalizer.NormalizeMessage([disabled, MakeRule(@"\d+", "<NUM>")], "order 42").Should().Be("order <NUM>");
+    }
 }

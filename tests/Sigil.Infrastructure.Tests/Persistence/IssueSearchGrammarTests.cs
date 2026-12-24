@@ -293,7 +293,7 @@ public class IssueSearchGrammarTests(TestDatabaseFixture fixture)
         await TagIssueAsync(ctx, second.Id, "zone", "us");
         await TagIssueAsync(ctx, foreign.Id, "zone", "asia");
         await TagIssueAsync(ctx, first.Id, "tier", "gold");
-        var search = new SearchService(ctx);
+        var search = new SearchService(ctx, new EveryProjectAccessService(ctx));
 
         (await search.SuggestTagsAsync(project.Id, null, "ZO")).Should().Equal(new TagSuggestion("zone", 2));
         (await search.SuggestTagsAsync(project.Id, "zone", "")).Should().Equal(new TagSuggestion("eu_west", 2), new TagSuggestion("us", 1));
@@ -308,8 +308,8 @@ public class IssueSearchGrammarTests(TestDatabaseFixture fixture)
     {
         await using var ctx = Ctx();
         var project = await TestHelper.CreateProjectAsync(ctx);
-        var first = await TestHelper.CreateEventUserAsync(ctx);
-        var second = await TestHelper.CreateEventUserAsync(ctx);
+        var first = await TestHelper.CreateEventUserAsync(ctx, project.Id);
+        var second = await TestHelper.CreateEventUserAsync(ctx, project.Id);
         var primary = await TestHelper.CreateIssueAsync(ctx, project.Id);
         var member = await TestHelper.CreateIssueAsync(ctx, project.Id);
         var withoutUsers = await TestHelper.CreateIssueAsync(ctx, project.Id);
@@ -340,7 +340,7 @@ public class IssueSearchGrammarTests(TestDatabaseFixture fixture)
         await using var ctx = Ctx();
         var project = await TestHelper.CreateProjectAsync(ctx);
         var other = await TestHelper.CreateProjectAsync(ctx);
-        var user = await TestHelper.CreateEventUserAsync(ctx);
+        var user = await TestHelper.CreateEventUserAsync(ctx, other.Id);
         var foreign = await TestHelper.CreateIssueAsync(ctx, other.Id);
         await TestHelper.CreateEventAsync(ctx, other.Id, foreign.Id, userId: user.UniqueIdentifier);
 

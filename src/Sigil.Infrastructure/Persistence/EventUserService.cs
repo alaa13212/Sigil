@@ -7,7 +7,7 @@ namespace Sigil.Infrastructure.Persistence;
 
 internal class EventUserService(SigilDbContext dbContext, IEventUserCache eventUserCache) : IEventUserService
 {
-    public async Task<List<EventUser>> BulkGetOrCreateEventUsersAsync(IReadOnlyCollection<ParsedEventUser> eventUsers)
+    public async Task<List<EventUser>> BulkGetOrCreateEventUsersAsync(int projectId, IReadOnlyCollection<ParsedEventUser> eventUsers)
     {
         // Deduplicate and merge by unique identifier (moved from old EventUserCache)
         List<ParsedEventUser> validUsers = eventUsers
@@ -18,7 +18,7 @@ internal class EventUserService(SigilDbContext dbContext, IEventUserCache eventU
 
         var (results, misses) = eventUserCache.TryGetMany(validUsers, u =>
         {
-            eventUserCache.TryGet(u.UniqueIdentifier!, out EventUser? cached);
+            eventUserCache.TryGet(projectId, u.UniqueIdentifier!, out EventUser? cached);
             return cached;
         });
 
@@ -27,16 +27,23 @@ internal class EventUserService(SigilDbContext dbContext, IEventUserCache eventU
             List<string> allKeys = misses.Select(u => u.UniqueIdentifier!).ToList();
 
             List<EventUser> fromDb = await dbContext.EventUsers
-                .Where(u => allKeys.Contains(u.UniqueIdentifier))
+                .Where(u => u.ProjectId == projectId && allKeys.Contains(u.UniqueIdentifier))
                 .ToListAsync();
 
             List<string> existingKeys = fromDb.Select(u => u.UniqueIdentifier).ToList();
             List<ParsedEventUser> newUsers = misses.Where(u => !existingKeys.Contains(u.UniqueIdentifier!)).ToList();
 
+            foreach (EventUser known in fromDb)
+                AddMissingDetails(known, misses.First(u => u.UniqueIdentifier == known.UniqueIdentifier));
+            await dbContext.SaveChangesAsync();
+            foreach (EventUser known in fromDb)
+                dbContext.Entry(known).State = EntityState.Detached;
+
             if (newUsers.Any())
             {
                 List<EventUser> newEntities = newUsers.Select(u => new EventUser
                 {
+                    ProjectId = projectId,
                     UniqueIdentifier = u.UniqueIdentifier!,
                     Identifier = u.Id,
                     Username = u.Username,
@@ -61,5 +68,16 @@ internal class EventUserService(SigilDbContext dbContext, IEventUserCache eventU
         }
 
         return results;
+    }
+
+    /// <summary>A later event may name what the first one did not. What is known already stays.</summary>
+    private static void AddMissingDetails(EventUser known, ParsedEventUser user)
+    {
+        known.Identifier ??= user.Id;
+        known.Username ??= user.Username;
+        known.Email ??= user.Email;
+        known.IpAddress ??= user.IpAddress;
+        if (known.Data is null or { Count: 0 })
+            known.Data = user.Data;
     }
 }

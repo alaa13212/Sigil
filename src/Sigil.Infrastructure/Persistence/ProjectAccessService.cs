@@ -31,6 +31,15 @@ internal class ProjectAccessService(SigilDbContext dbContext, ICurrentUserServic
             .ToListAsync();
     }
 
+    public async Task<List<int>> FilterVisibleIssuesAsync(IReadOnlyCollection<int> issueIds)
+    {
+        var visible = await GetVisibleProjectIdsAsync();
+        return await dbContext.Issues
+            .Where(i => issueIds.Contains(i.Id) && visible.Contains(i.ProjectId))
+            .Select(i => i.Id)
+            .ToListAsync();
+    }
+
     public async Task<UserAccess> GetAccessAsync()
     {
         var user = await currentUserService.GetCurrentUserAsync();

@@ -6,6 +6,7 @@ using Sigil.Application.Models;
 using Sigil.Application.Models.Common;
 using Sigil.Application.Models.Issues;
 using Sigil.Domain.Enums;
+using Sigil.Server.Authorization;
 using Sigil.Server.Framework;
 using PageType = Sigil.Domain.Enums.PageType;
 
@@ -19,7 +20,8 @@ public class IssuesController(
     IIssueActivityService activityService,
     IIssueActivityLogger activityLogger,
     IProjectEntityAccess projectEntityAccess,
-    IBookmarkService bookmarkService) : SigilController
+    IBookmarkService bookmarkService,
+    IProjectAccessService projectAccess) : SigilController
 {
     [Authorize(Policy = SigilPermissions.CanViewProject)]
     [HttpGet("api/projects/{projectId:int}/issues")]
@@ -144,6 +146,7 @@ public class IssuesController(
         }
     }
 
+    [AnySignedInUser("Lists issues of the projects the caller can see.")]
     [HttpGet("api/inbox")]
     public async Task<IActionResult> Inbox([FromQuery] IssueInboxView view = IssueInboxView.Active, [FromQuery] int limit = 8)
     {
@@ -168,6 +171,8 @@ public class IssuesController(
     private static bool NeedsViewer(IssueSearchCriteria criteria) =>
         criteria.Unviewed || criteria.Assignment == IssueAssignmentFilter.Mine;
 
+    [Authorize(Policy = SigilPermissions.CanViewProject)]
+    [OwnedByProject(ProjectResource.Issue, "id")]
     [HttpGet("api/issues/{id:int}")]
     public async Task<IActionResult> Get(int id)
     {
@@ -182,6 +187,7 @@ public class IssuesController(
     }
 
     [Authorize(Policy = SigilPermissions.CanEditIssue)]
+    [OwnedByProject(ProjectResource.Issue, "id")]
     [HttpPut("api/issues/{id:int}/status")]
     public async Task<IActionResult> UpdateStatus(int id, [FromBody] UpdateStatusRequest request)
     {
@@ -191,15 +197,24 @@ public class IssuesController(
     }
 
     [Authorize(Policy = SigilPermissions.CanEditIssue)]
+    [OwnedByProject(ProjectResource.Issue, "id")]
     [HttpPut("api/issues/{id:int}/assign")]
     public async Task<IActionResult> Assign(int id, [FromBody] AssignRequest request)
     {
         var userId = GetUserId();
-        var issue = await issueService.AssignIssueAsync(id, request.UserId, userId);
-        return Ok(new { issue.Id, issue.AssignedToId });
+        try
+        {
+            var issue = await issueService.AssignIssueAsync(id, request.UserId, userId);
+            return Ok(new { issue.Id, issue.AssignedToId });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
     }
 
     [Authorize(Policy = SigilPermissions.CanEditIssue)]
+    [OwnedByProject(ProjectResource.Issue, "id")]
     [HttpPut("api/issues/{id:int}/priority")]
     public async Task<IActionResult> UpdatePriority(int id, [FromBody] UpdatePriorityRequest request)
     {
@@ -227,6 +242,7 @@ public class IssuesController(
     }
 
     [Authorize(Policy = SigilPermissions.CanDeleteIssue)]
+    [OwnedByProject(ProjectResource.Issue, "id")]
     [HttpDelete("api/issues/{id:int}")]
     public async Task<IActionResult> Delete(int id)
     {
@@ -234,12 +250,16 @@ public class IssuesController(
         return deleted ? NoContent() : NotFound();
     }
 
+    [Authorize(Policy = SigilPermissions.CanViewProject)]
+    [OwnedByProject(ProjectResource.Issue, "id")]
     [HttpGet("api/issues/{id:int}/activity")]
     public async Task<IActionResult> Activity(int id, [FromQuery] int page = 1, [FromQuery] int pageSize = 50)
     {
         return Ok(await activityService.GetActivitySummariesAsync(id, page, Math.Clamp(pageSize, 1, 100)));
     }
 
+    [Authorize(Policy = SigilPermissions.CanViewProject)]
+    [OwnedByProject(ProjectResource.Issue, "id")]
     [HttpGet("api/issues/{id:int}/similar")]
     public async Task<IActionResult> Similar(int id)
     {
@@ -247,6 +267,7 @@ public class IssuesController(
     }
 
     [Authorize(Policy = SigilPermissions.CanEditIssue)]
+    [OwnedByProject(ProjectResource.Issue, "id")]
     [HttpPost("api/issues/{id:int}/comments")]
     public async Task<IActionResult> AddComment(int id, [FromBody] AddCommentRequest request)
     {
@@ -260,17 +281,21 @@ public class IssuesController(
         return Ok(new ActivityResponse(activity.Id, activity.Action, activity.Message, activity.Timestamp, null, userId.Value));
     }
 
+    [Authorize(Policy = SigilPermissions.CanViewProject)]
+    [OwnedByProject(ProjectResource.Issue, "id")]
     [HttpGet("api/issues/{id:int}/histogram")]
     public async Task<IActionResult> GetHistogram(int id, [FromQuery] int days = 14, [FromQuery] TimeSeriesGranularity granularity = TimeSeriesGranularity.Auto)
     {
         return Ok(await issueService.GetHistogramAsync(id, Math.Clamp(days, 1, 90), granularity));
     }
 
+    [AnySignedInUser("Leaves out issues of projects the caller cannot see.")]
     [HttpPost("api/issues/histogram/bulk")]
     public async Task<IActionResult> GetBulkHistograms([FromBody] List<int> issueIds, [FromQuery] int days = 14, [FromQuery] TimeSeriesGranularity granularity = TimeSeriesGranularity.Auto)
     {
-        if (issueIds.Count == 0) return Ok(new Dictionary<int, TimeSeries>());
-        return Ok(await issueService.GetBulkHistogramsAsync(issueIds, Math.Clamp(days, 1, 90), granularity));
+        var visible = await projectAccess.FilterVisibleIssuesAsync(issueIds);
+        if (visible.Count == 0) return Ok(new Dictionary<int, TimeSeries>());
+        return Ok(await issueService.GetBulkHistogramsAsync(visible, Math.Clamp(days, 1, 90), granularity));
     }
 
 }

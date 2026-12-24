@@ -9,7 +9,7 @@ namespace Sigil.Infrastructure.Tests.Persistence;
 public class BadgeServiceTests(TestDatabaseFixture fixture)
 {
     private SigilDbContext Ctx() => TestHelper.CreateContext(fixture.ConnectionString);
-    private static BadgeService Create(SigilDbContext ctx) => new(ctx);
+    private static BadgeService Create(SigilDbContext ctx) => new(ctx, new EveryProjectAccessService(ctx));
 
     private async Task SetPageViewAsync(SigilDbContext ctx, Guid userId, int projectId, PageType pageType, DateTime viewedAt)
     {

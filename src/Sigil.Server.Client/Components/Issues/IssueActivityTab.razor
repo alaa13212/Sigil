@@ -1,3 +1,4 @@
+@using Sigil.Application.Authorization
 @using Sigil.Application.Models.Issues
 @using Sigil.Server.Client.Services
 @inject IIssueActivityService ActivityService
@@ -22,7 +23,7 @@
 }
 else if (_accessKnown)
 {
-    <p class="text-muted mb-5">Only administrators can comment on issues at the moment.</p>
+    <p class="text-muted mb-5">You can read the activity of this issue, but not comment on it.</p>
 }
 
 @if (_loadFailed)
@@ -64,6 +65,7 @@ else
 }
 
 @code {
+    [Parameter, EditorRequired] public int ProjectId { get; set; }
     [Parameter, EditorRequired] public int IssueId { get; set; }
 
     private PagedResponse<ActivityResponse>? _activities;
@@ -78,7 +80,7 @@ else
     {
         _commentText = "";
         _commentError = "";
-        _canComment = (await Access.GetAsync()).ReachesRoutesWithoutProject;
+        _canComment = (await Access.GetAsync()).OnProject(ProjectId, SigilPermissions.CanEditIssue);
         _accessKnown = true;
         await LoadActivity();
     }

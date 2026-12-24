@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.NormalizationRules;
 using Sigil.Domain.Entities;
+using Sigil.Infrastructure.Persistence.Analyzers;
 
 namespace Sigil.Infrastructure.Persistence;
 
@@ -25,6 +26,13 @@ internal class NormalizationRuleService(
         dbContext.TextNormalizationRules.AddRange(rules.Where(r => !existing.Contains(r)));
         await dbContext.SaveChangesAsync();
         cache.Invalidate(projectId);
+
+        // The recommendation led here, and would otherwise stay until the next analysis
+        if ((await GetDefaultRuleUpdatesAsync(projectId)).Count == 0)
+            await dbContext.ProjectRecommendations
+                .Where(r => r.ProjectId == projectId && r.AnalyzerId == OutdatedNormalizationRulesAnalyzer.Id)
+                .ExecuteDeleteAsync();
+
         return rules.OrderByDescending(r => r.Priority).ToList();
     }
 
@@ -58,7 +66,7 @@ internal class NormalizationRuleService(
 
     public async Task<TextNormalizationRule?> UpdateRuleAsync(int projectId, int ruleId, UpdateNormalizationRuleRequest request)
     {
-        var rule = await dbContext.TextNormalizationRules.AsTracking().FirstOrDefaultAsync(r => r.Id == ruleId);
+        var rule = await dbContext.TextNormalizationRules.AsTracking().FirstOrDefaultAsync(r => r.Id == ruleId && r.ProjectId == projectId);
         if (rule is null) return null;
 
         rule.Pattern = request.Pattern;
@@ -74,10 +82,10 @@ internal class NormalizationRuleService(
 
     public async Task<bool> DeleteRuleAsync(int projectId, int ruleId)
     {
-        var rule = await dbContext.TextNormalizationRules.FirstOrDefaultAsync(r => r.Id == ruleId);
+        var rule = await dbContext.TextNormalizationRules.FirstOrDefaultAsync(r => r.Id == ruleId && r.ProjectId == projectId);
         if (rule is null) return false;
 
-        await dbContext.TextNormalizationRules.Where(r => r.Id == ruleId).ExecuteDeleteAsync();
+        await dbContext.TextNormalizationRules.Where(r => r.Id == ruleId && r.ProjectId == projectId).ExecuteDeleteAsync();
         cache.Invalidate(rule.ProjectId);
         return true;
     }

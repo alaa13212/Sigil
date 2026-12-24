@@ -17,6 +17,9 @@ internal class IssueTrackerService(
 {
     public async Task<IssueTrackerConfigResponse> AddConfigAsync(int projectId, CreateTrackerConfigRequest request)
     {
+        if (await dbContext.IssueTrackerConfigs.AnyAsync(c => c.ProjectId == projectId && c.TrackerType == request.TrackerType))
+            throw new InvalidOperationException($"{request.TrackerType} is already connected to this project.");
+
         var encrypted = tokenEncryption.Encrypt(request.ConfigJson);
 
         var config = new IssueTrackerConfig
@@ -46,7 +49,7 @@ internal class IssueTrackerService(
 
     public async Task<bool> UpdateConfigAsync(int projectId, int configId, UpdateTrackerConfigRequest request)
     {
-        var config = await dbContext.IssueTrackerConfigs.FirstOrDefaultAsync(c => c.Id == configId);
+        var config = await dbContext.IssueTrackerConfigs.FirstOrDefaultAsync(c => c.Id == configId && c.ProjectId == projectId);
         if (config == null) return false;
 
         if (request.ConfigJson != null)
@@ -65,13 +68,13 @@ internal class IssueTrackerService(
 
     public async Task<bool> DeleteConfigAsync(int projectId, int configId)
     {
-        var deleted = await dbContext.IssueTrackerConfigs.Where(c => c.Id == configId).ExecuteDeleteAsync();
+        var deleted = await dbContext.IssueTrackerConfigs.Where(c => c.Id == configId && c.ProjectId == projectId).ExecuteDeleteAsync();
         return deleted > 0;
     }
 
     public async Task<bool> TestConfigAsync(int projectId, int configId)
     {
-        var config = await dbContext.IssueTrackerConfigs.FirstOrDefaultAsync(c => c.Id == configId);
+        var config = await dbContext.IssueTrackerConfigs.FirstOrDefaultAsync(c => c.Id == configId && c.ProjectId == projectId);
         if (config == null) return false;
 
         var client = GetClient(config.TrackerType);
@@ -83,13 +86,18 @@ internal class IssueTrackerService(
 
     public async Task<ExternalIssueLinkResponse> CreateExternalIssueAsync(int issueId, int trackerConfigId)
     {
-        var trackerConfig = await dbContext.IssueTrackerConfigs.FirstOrDefaultAsync(c => c.Id == trackerConfigId)
-            ?? throw new InvalidOperationException($"Tracker config {trackerConfigId} not found.");
-
         var issue = await dbContext.Issues
             .Select(i => new { i.Id, i.Title, i.ProjectId })
             .FirstOrDefaultAsync(i => i.Id == issueId)
             ?? throw new InvalidOperationException($"Issue {issueId} not found.");
+
+        var trackerConfig = await dbContext.IssueTrackerConfigs
+            .FirstOrDefaultAsync(c => c.Id == trackerConfigId && c.ProjectId == issue.ProjectId)
+            ?? throw new InvalidOperationException($"Tracker config {trackerConfigId} not found.");
+
+        // Before the tracker is asked, as a second ticket could not be stored
+        if (await dbContext.ExternalIssueLinks.AnyAsync(l => l.IssueId == issueId && l.TrackerType == trackerConfig.TrackerType))
+            throw new InvalidOperationException($"This issue already has a ticket in {trackerConfig.TrackerType}.");
 
         var title = IssueTitle.WithoutPlaceholders(issue.Title);
         var issueUrl = $"{(appConfigService.HostUrl ?? "").TrimEnd('/')}/projects/{issue.ProjectId}/issues/{issueId}";
@@ -131,7 +139,7 @@ internal class IssueTrackerService(
 
     public async Task<bool> UnlinkAsync(int projectId, int linkId)
     {
-        var deleted = await dbContext.ExternalIssueLinks.Where(l => l.Id == linkId).ExecuteDeleteAsync();
+        var deleted = await dbContext.ExternalIssueLinks.Where(l => l.Id == linkId && l.Issue!.ProjectId == projectId).ExecuteDeleteAsync();
         return deleted > 0;
     }
 

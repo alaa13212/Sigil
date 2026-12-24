@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Sigil.Application.Interfaces;
+using Sigil.Application.Services;
 using Sigil.Application.Models.Issues;
 using Sigil.Domain;
 using Sigil.Domain.Entities;
@@ -54,7 +55,7 @@ internal class IssueInboxService(SigilDbContext dbContext, IProjectAccessService
 
         return new IssueInboxResponse(
             items.Select(r => new IssueInboxItem(r.Id, r.ProjectId, r.ProjectName,
-                IssueTitle.Display(r.Title, r.SuggestedEventMessage), r.ExceptionType, r.Culprit,
+                IssueTitle.Display(r.Title, r.SuggestedEventMessage), r.ExceptionType, LoggingFrames.DisplayCulprit(r.Culprit),
                 r.Level, r.FirstSeen, r.LastSeen, r.OccurrenceCount, r.RecentEvents)).ToList(),
             counts);
     }

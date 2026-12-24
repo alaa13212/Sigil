@@ -62,6 +62,10 @@ internal class SharedLinkService(SigilDbContext dbContext, IIssueService issueSe
     {
         var link = await ValidateTokenAsync(token);
         if (link is null) return null;
+
+        // The link opens one issue, so it must not lead to the events of another
+        if (!await dbContext.Events.AnyAsync(e => e.Id == eventId && e.IssueId == link.IssueId)) return null;
+
         return WithoutRequestData(await eventService.GetIssueEventDetailAsync(link.IssueId, eventId));
     }
 

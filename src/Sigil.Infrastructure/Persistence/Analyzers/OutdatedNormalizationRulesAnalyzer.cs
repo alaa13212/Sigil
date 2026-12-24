@@ -7,7 +7,9 @@ namespace Sigil.Infrastructure.Persistence.Analyzers;
 
 internal class OutdatedNormalizationRulesAnalyzer(INormalizationRuleService rules) : IProjectAnalyzer
 {
-    public string AnalyzerId => "outdated-normalization-rules";
+    public const string Id = "outdated-normalization-rules";
+
+    public string AnalyzerId => Id;
     public bool IsRepeatable => false;
 
     public async Task<ProjectRecommendation?> AnalyzeAsync(Project project, PlatformInfo info)

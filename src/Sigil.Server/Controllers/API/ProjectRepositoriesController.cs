@@ -23,6 +23,10 @@ public class ProjectRepositoriesController(ISourceCodeService sourceCodeService)
     [HttpPost]
     public async Task<IActionResult> Link(int projectId, [FromBody] LinkRepositoryRequest request)
     {
+        // The access token of a provider may read far more than this project should show
+        if (!User.IsInRole("Admin") && (await sourceCodeService.GetRepositoriesAsync(projectId)).All(r => r.ProviderId != request.ProviderId))
+            return BadRequest(new { error = "Only an administrator can link a repository through a provider this project does not use yet." });
+
         var repo = await sourceCodeService.LinkRepositoryAsync(projectId, request);
         return CreatedAtAction(nameof(List), new { projectId }, repo);
     }

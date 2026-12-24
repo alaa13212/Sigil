@@ -65,7 +65,7 @@ public class RecommendationServiceTests(TestDatabaseFixture fixture)
         var analyzer = MakeAnalyzer("key1", shouldTrigger: true);
         var service = Create(ctx, [analyzer]);
 
-        await service.RunAnalyzersAsync(project);
+        await service.RunAnalyzersAsync(project.Id);
 
         await using var verify = Ctx();
         var recs = await verify.ProjectRecommendations.Where(r => r.ProjectId == project.Id).ToListAsync();
@@ -96,7 +96,7 @@ public class RecommendationServiceTests(TestDatabaseFixture fixture)
         var newTime = new DateTime(2025, 6, 1, 0, 0, 0, DateTimeKind.Utc);
         var analyzer = MakeAnalyzer("key2", shouldTrigger: true, severity: RecommendationSeverity.Critical);
         var service = Create(ctx2, [analyzer], StubDateTime(newTime));
-        await service.RunAnalyzersAsync(project);
+        await service.RunAnalyzersAsync(project.Id);
 
         await using var verify = Ctx();
         var rec = await verify.ProjectRecommendations.SingleAsync(r => r.ProjectId == project.Id && r.AnalyzerId == "key2");
@@ -124,7 +124,7 @@ public class RecommendationServiceTests(TestDatabaseFixture fixture)
         await using var ctx2 = Ctx();
         var analyzer = MakeAnalyzer("key3", shouldTrigger: true, repeatable: false);
         var service = Create(ctx2, [analyzer]);
-        await service.RunAnalyzersAsync(project);
+        await service.RunAnalyzersAsync(project.Id);
 
         await using var verify = Ctx();
         var rec = await verify.ProjectRecommendations.SingleAsync(r => r.ProjectId == project.Id && r.AnalyzerId == "key3");
@@ -150,7 +150,7 @@ public class RecommendationServiceTests(TestDatabaseFixture fixture)
         await using var ctx2 = Ctx();
         var analyzer = MakeAnalyzer("key4", shouldTrigger: true, repeatable: true);
         var service = Create(ctx2, [analyzer]);
-        await service.RunAnalyzersAsync(project);
+        await service.RunAnalyzersAsync(project.Id);
 
         await using var verify = Ctx();
         var rec = await verify.ProjectRecommendations.SingleAsync(r => r.ProjectId == project.Id && r.AnalyzerId == "key4");
@@ -175,7 +175,7 @@ public class RecommendationServiceTests(TestDatabaseFixture fixture)
         await using var ctx2 = Ctx();
         var analyzer = MakeAnalyzer("key5", shouldTrigger: false);
         var service = Create(ctx2, [analyzer]);
-        await service.RunAnalyzersAsync(project);
+        await service.RunAnalyzersAsync(project.Id);
 
         await using var verify = Ctx();
         verify.ProjectRecommendations.Any(r => r.ProjectId == project.Id && r.AnalyzerId == "key5").Should().BeFalse();
@@ -191,7 +191,7 @@ public class RecommendationServiceTests(TestDatabaseFixture fixture)
         var a3 = MakeAnalyzer("multi3", shouldTrigger: false);
         var service = Create(ctx, [a1, a2, a3]);
 
-        await service.RunAnalyzersAsync(project);
+        await service.RunAnalyzersAsync(project.Id);
 
         await using var verify = Ctx();
         var recs = await verify.ProjectRecommendations.Where(r => r.ProjectId == project.Id).ToListAsync();
@@ -206,7 +206,7 @@ public class RecommendationServiceTests(TestDatabaseFixture fixture)
         var project = await TestHelper.CreateProjectAsync(ctx);
         var service = Create(ctx, []);
 
-        await service.RunAnalyzersAsync(project);
+        await service.RunAnalyzersAsync(project.Id);
 
         await using var verify = Ctx();
         verify.ProjectRecommendations.Any(r => r.ProjectId == project.Id).Should().BeFalse();
@@ -309,5 +309,16 @@ public class RecommendationServiceTests(TestDatabaseFixture fixture)
         var act = () => service.DismissAsync(999999);
 
         await act.Should().NotThrowAsync();
+    }
+
+    [Fact]
+    public async Task Run_ProjectThatWasDeleted_DoesNothing()
+    {
+        await using var ctx = Ctx();
+        var analyzer = MakeAnalyzer("key", shouldTrigger: true);
+
+        await Create(ctx, [analyzer]).RunAnalyzersAsync(int.MaxValue);
+
+        await analyzer.DidNotReceiveWithAnyArgs().AnalyzeAsync(default!, default!);
     }
 }

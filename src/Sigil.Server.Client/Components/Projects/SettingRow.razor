@@ -13,13 +13,32 @@
             }
         </span>
     }
-    <div class="flex-1 min-w-0 basis-52 @(Enabled is false ? "text-muted" : "")">
+    <div class="flex-1 min-w-0 @(Actions is null ? "sm:basis-52" : "basis-52") @(Enabled is false ? "text-muted" : "")">
         <div class="font-medium break-words">@Title</div>
         @ChildContent
     </div>
     @if (CanManage)
     {
-        <div class="flex gap-1 max-sm:-ml-2 @(Enabled is null ? "" : "max-sm:basis-full max-sm:pl-12")">
+        @if (Actions is null && (OnEdit.HasDelegate || OnDelete.HasDelegate))
+        {
+            @* On a phone the buttons would take a line of their own in every row *@
+            <span class="sm:hidden -mt-1 -mr-2">
+                <Menu TriggerClass="btn btn-ghost btn-sm btn-square" Label="@($"Actions for {Title}")" AlignEnd="true">
+                    <Trigger><Icon Name="ellipsis" /></Trigger>
+                    <ChildContent>
+                        @if (OnEdit.HasDelegate)
+                        {
+                            <MenuItem OnClick="OnEdit">Edit</MenuItem>
+                        }
+                        @if (OnDelete.HasDelegate)
+                        {
+                            <MenuItem Danger="true" OnClick="OnDelete">@DeleteText</MenuItem>
+                        }
+                    </ChildContent>
+                </Menu>
+            </span>
+        }
+        <div class="flex gap-1 @(Actions is null ? "max-sm:hidden" : Enabled is null ? "max-sm:-ml-2" : "max-sm:-ml-2 max-sm:basis-full max-sm:pl-12")">
             @Actions
             @if (OnEdit.HasDelegate)
             {

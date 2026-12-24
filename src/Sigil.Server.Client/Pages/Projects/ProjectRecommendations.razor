@@ -11,7 +11,10 @@
 
 <PageHeader Title="Recommendations" Description="Changes that would make this project easier to monitor." ProjectId="ProjectId"
             Parents="@([new PageBreadcrumb.BreadcrumbItem("Issues", $"/projects/{ProjectId}/issues")])">
-    <button type="button" class="btn btn-sm" @onclick="Refresh" disabled="@refreshing"><Icon Name="refresh-cw" />@(refreshing ? "Refreshing…" : "Refresh")</button>
+    @if (_canManage)
+    {
+        <button type="button" class="btn btn-sm" @onclick="Refresh" disabled="@(refreshing || loading)" title="Check the project again now"><Icon Name="refresh-cw" />@(refreshing ? "Checking…" : "Check again")</button>
+    }
 </PageHeader>
 
 <div class="max-w-3xl">
@@ -42,7 +45,10 @@
                             {
                                 <a href="@rec.ActionUrl" class="btn btn-sm">Configure</a>
                             }
-                            <button type="button" class="btn btn-sm btn-ghost" @onclick="() => Dismiss(rec.Id)">Dismiss</button>
+                            @if (_canManage)
+                            {
+                                <button type="button" class="btn btn-sm btn-ghost" @onclick="() => Dismiss(rec.Id)">Dismiss</button>
+                            }
                             <span class="text-muted">Found <RelativeTime Value="rec.DetectedAt" /></span>
                         </div>
                     </div>
@@ -79,7 +85,11 @@
     private async Task Refresh()
     {
         refreshing = true;
-        await Actions.RunAsync(async () => { recommendations = await RecommendationService.GetRecommendationsAsync(ProjectId); }, "The recommendations were not refreshed. Try again.");
+        await Actions.RunAsync(async () =>
+        {
+            await RecommendationService.RunAnalyzersAsync(ProjectId);
+            recommendations = await RecommendationService.GetRecommendationsAsync(ProjectId);
+        }, "The project was not checked. Try again.", "The recommendations are up to date.");
         refreshing = false;
     }
 

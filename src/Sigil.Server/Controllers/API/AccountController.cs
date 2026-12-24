@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.Auth;
+using Sigil.Server.Authorization;
 using Sigil.Server.Framework;
 
 namespace Sigil.Server.Controllers.API;
@@ -23,6 +24,7 @@ public class AccountController(IAuthService authService, ICurrentUserService cur
     }
 
     [Authorize]
+    [AnySignedInUser("Returns the caller's own account.")]
     [HttpGet("me")]
     public async Task<IActionResult> GetCurrentUser()
     {
@@ -35,10 +37,12 @@ public class AccountController(IAuthService authService, ICurrentUserService cur
 
     /// <summary>Teams and projects the caller can reach, with their role in each.</summary>
     [Authorize]
+    [AnySignedInUser("Returns the caller's own roles.")]
     [HttpGet("access")]
     public async Task<IActionResult> GetAccess() => Ok(await accessService.GetAccessAsync());
 
     [Authorize]
+    [AnySignedInUser("Ends the caller's own session.")]
     [HttpPost("/logout")]
     public async Task<IActionResult> Logout()
     {

@@ -27,7 +27,7 @@ public class BookmarkServiceTests(TestDatabaseFixture fixture)
     }
 
     private BookmarkService Create(SigilDbContext ctx, IDateTime? dt = null, IIssueActivityLogger? logger = null)
-        => new(ctx, dt ?? StubDateTime(), logger ?? StubActivityLogger());
+        => new(ctx, dt ?? StubDateTime(), logger ?? StubActivityLogger(), new EveryProjectAccessService(ctx));
 
     [Fact]
     public async Task RecordIssueView_OpenedInSeveralTabsAtOnce_DoesNotFail()

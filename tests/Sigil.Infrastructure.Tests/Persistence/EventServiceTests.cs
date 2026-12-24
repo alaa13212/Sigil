@@ -458,7 +458,7 @@ public class EventServiceTests(TestDatabaseFixture fixture)
         await using var ctx = Ctx();
         var project = await TestHelper.CreateProjectAsync(ctx);
         var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
-        var eventUser = await TestHelper.CreateEventUserAsync(ctx, "user123");
+        var eventUser = await TestHelper.CreateEventUserAsync(ctx, project.Id, "user123");
         var service = Create(ctx);
         var parsedEvent = MakeEvent(user: new ParsedEventUser { UniqueIdentifier = eventUser.UniqueIdentifier });
 

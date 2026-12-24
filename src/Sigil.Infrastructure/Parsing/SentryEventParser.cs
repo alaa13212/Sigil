@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Sigil.Application.Services;
 using Sigil.Domain.Enums;
 using Sigil.Domain.Extensions;
 using Sigil.Domain.Ingestion;
@@ -151,7 +152,8 @@ internal class SentryEventParser(IEnumerable<IEventEnricher> enrichers, JsonSeri
         { Message.Message: not null, Threads.Values.Count: > 0 } => sentryEvent.Message.Message,
         { Exception.Values: [..] } when primary?.Value is not null => primary.Value,
         { Exception.Values: [.., var last] } => last.Value,
-        _ => null
+        // An event sent for its message alone usually has neither threads nor an exception
+        _ => sentryEvent.LogEntry?.Formatted ?? sentryEvent.LogEntry?.Message ?? sentryEvent.Message?.Formatted ?? sentryEvent.Message?.Message
     };
     
     private static List<SentryStackFrame>? GetStackFrames(SentryEvent sentryEvent, SentryException? primary) => sentryEvent switch
@@ -207,7 +209,10 @@ internal class SentryEventParser(IEnumerable<IEventEnricher> enrichers, JsonSeri
         if (frames.IsNullOrEmpty())
             return null;
         
-        var culpritFrame = frames.LastOrDefault(frame => frame.InApp == true) ?? frames.Last();
+        // The last frame is the innermost one, which is a method of the logging library when the event was logged
+        var culpritFrame = frames.LastOrDefault(frame => frame.InApp == true)
+                           ?? frames.LastOrDefault(frame => !LoggingFrames.IsLogging(frame.Module, frame.Filename, frame.Function))
+                           ?? frames.Last();
         return $"{culpritFrame.Module} in {culpritFrame.Function}";
     }
 }

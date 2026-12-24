@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.Auth;
 using Sigil.Server.Auth.Saml;
@@ -50,7 +51,7 @@ public class SetupController(
     }
 
     [HttpGet("maintenance/has-pending")]
-    [Authorize]
+    [Authorize(Policy = SigilPermissions.CanAccessAdmin)]
     public async Task<IActionResult> HasPendingMigrations()
     {
         var hasPending = await setupService.HasPendingMigrationsAsync();
@@ -58,14 +59,14 @@ public class SetupController(
     }
 
     [HttpGet("maintenance/db-status")]
-    [Authorize]
+    [Authorize(Policy = SigilPermissions.CanAccessAdmin)]
     public async Task<IActionResult> MaintenanceDbStatus()
     {
         return Ok(await setupService.GetMaintenanceDbStatusAsync());
     }
 
     [HttpPost("maintenance/migrate")]
-    [Authorize]
+    [Authorize(Policy = SigilPermissions.CanAccessAdmin)]
     public async Task<IActionResult> MaintenanceMigrate()
     {
         await setupService.ApplyPendingMigrationsAsync();

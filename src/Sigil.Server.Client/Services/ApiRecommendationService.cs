@@ -1,7 +1,6 @@
 using System.Net.Http.Json;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.Recommendations;
-using Sigil.Domain.Entities;
 
 namespace Sigil.Server.Client.Services;
 
@@ -17,9 +16,9 @@ public class ApiRecommendationService(HttpClient http) : IRecommendationService
         return await http.GetFromJsonAsync<List<ProjectRecommendationResponse>>($"api/projects/{projectId}/recommendations") ?? [];
     }
 
-    public async Task RunAnalyzersAsync(Project project)
+    public async Task RunAnalyzersAsync(int projectId)
     {
-        HttpResponseMessage response = await http.PostAsync($"api/projects/{project.Id}/recommendations/refresh", new StringContent(""));
+        HttpResponseMessage response = await http.PostAsync($"api/projects/{projectId}/recommendations/refresh", new StringContent(""));
         response.EnsureSuccessStatusCode();
     }
 

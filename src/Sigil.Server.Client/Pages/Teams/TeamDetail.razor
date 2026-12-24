@@ -49,7 +49,11 @@ else
     <ModalBase IsOpen="editingName" Title="Rename team" Size="ModalSize.Small" OnClose="() => editingName = false">
         <form @onsubmit="SaveName" @onsubmit:preventDefault>
             <label class="fieldset-legend" for="team-name">Team name</label>
-            <input id="team-name" type="text" class="input w-full" @bind="editName" @bind:event="oninput" />
+            <input id="team-name" type="text" class="input w-full" maxlength="100" @bind="editName" @bind:event="oninput" />
+            @if (nameError is not null)
+            {
+                <p class="text-error mt-1.5" role="alert">@nameError</p>
+            }
             <div class="modal-action">
                 <button type="button" class="btn" @onclick="() => editingName = false">Cancel</button>
                 <button type="submit" class="btn btn-primary" disabled="@(saving || string.IsNullOrWhiteSpace(editName))">@(saving ? "Saving…" : "Rename")</button>
@@ -72,6 +76,7 @@ else
     private bool saving;
     private bool editingName;
     private string editName = "";
+    private string? nameError;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -120,13 +125,19 @@ else
     private void StartEditName()
     {
         editName = Team?.Name ?? "";
+        nameError = null;
         editingName = true;
     }
 
     private async Task SaveName()
     {
         saving = true;
-        if (await Actions.RunAsync(async () => await TeamService.UpdateTeamAsync(TeamId, editName.Trim()) is not null, "The team was not renamed.", "Team renamed."))
+        nameError = await Actions.TryAsync(async () =>
+        {
+            if (await TeamService.UpdateTeamAsync(TeamId, editName.Trim()) is null)
+                throw new InvalidOperationException("The team was not renamed. Try again.");
+        }, "The team was not renamed. Try again.");
+        if (nameError is null)
         {
             await LoadTeam();
             editingName = false;

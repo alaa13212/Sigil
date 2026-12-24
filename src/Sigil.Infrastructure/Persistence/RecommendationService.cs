@@ -33,8 +33,11 @@ internal class RecommendationService(
             .ToListAsync();
     }
 
-    public async Task RunAnalyzersAsync(Project project)
+    public async Task RunAnalyzersAsync(int projectId)
     {
+        var project = await dbContext.Projects.FirstOrDefaultAsync(p => p.Id == projectId);
+        if (project is null) return;
+
         var existing = await dbContext.ProjectRecommendations
             .AsTracking()
             .Where(r => r.ProjectId == project.Id)

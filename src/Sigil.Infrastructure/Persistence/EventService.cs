@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Sigil.Application.Interfaces;
+using Sigil.Application.Services;
 using Sigil.Application.Models;
 using Sigil.Application.Models.Common;
 using Sigil.Application.Models.Events;
@@ -243,7 +244,7 @@ internal class EventService(SigilDbContext dbContext, ICompressionService compre
 
         var summaries = items.Select(e => new EventSummary(
             e.Id, e.EventId, e.Message, e.Level, e.Timestamp, e.Release?.RawName,
-            e.ExceptionType, e.Culprit, e.Logger, e.Platform, e.IssueId,
+            e.ExceptionType, LoggingFrames.DisplayCulprit(e.Culprit), e.Logger, e.Platform, e.IssueId,
             withTraits ? ReadTraits(e) : null)).ToList();
 
         return new PagedResponse<EventSummary>(summaries, totalCount, query.Page, query.PageSize);
@@ -581,7 +582,7 @@ internal class EventService(SigilDbContext dbContext, ICompressionService compre
         var hasSourceMaps = e.ReleaseId.HasValue && await sourceMapService.HasSourceMapsAsync(e.ReleaseId.Value);
 
         return new EventDetailResponse(
-            e.Id, e.EventId, e.IssueId, e.Message, e.ExceptionType, e.Culprit, e.Level,
+            e.Id, e.EventId, e.IssueId, e.Message, e.ExceptionType, LoggingFrames.DisplayCulprit(e.Culprit), e.Level,
             e.Timestamp, e.Platform, e.Release?.RawName,
             environment, user, stackFrames, tags, e.Extra,
             exceptions is { Count: > 1 } ? exceptions : null,
@@ -727,14 +728,9 @@ internal class EventService(SigilDbContext dbContext, ICompressionService compre
             var breadcrumbs = new List<BreadcrumbResponse>();
             foreach (var item in valuesArray.EnumerateArray())
             {
-                DateTime? timestamp = null;
-                if (item.TryGetProperty("timestamp", out var ts))
-                {
-                    if (ts.ValueKind == JsonValueKind.Number)
-                        timestamp = DateTimeOffset.FromUnixTimeSeconds((long)ts.GetDouble()).UtcDateTime;
-                    else if (ts.ValueKind == JsonValueKind.String && DateTime.TryParse(ts.GetString(), out var parsed))
-                        timestamp = parsed.ToUniversalTime();
-                }
+                if (item.ValueKind != JsonValueKind.Object) continue;
+
+                DateTime? timestamp = item.TryGetProperty("timestamp", out var ts) ? SentryTimestampConverter.Parse(ts) : null;
 
                 Dictionary<string, object>? data = null;
                 if (item.TryGetProperty("data", out var dataEl) && dataEl.ValueKind == JsonValueKind.Object)

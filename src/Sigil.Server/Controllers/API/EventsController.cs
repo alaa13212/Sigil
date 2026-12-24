@@ -1,3 +1,4 @@
+using Sigil.Server.Authorization;
 using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -17,6 +18,8 @@ public class EventsController(
     IEventService eventService,
     IProjectEntityAccess projectEntityAccess) : SigilController
 {
+    [Authorize(Policy = SigilPermissions.CanViewProject)]
+    [OwnedByProject(ProjectResource.Issue, "issueId")]
     [HttpGet("api/issues/{issueId:int}/events")]
     public async Task<IActionResult> List(
         int issueId,
@@ -117,6 +120,8 @@ public class EventsController(
     }
 
     /// <inheritdoc cref="ProjectSeries"/>
+    [Authorize(Policy = SigilPermissions.CanViewProject)]
+    [OwnedByProject(ProjectResource.Issue, "issueId")]
     [HttpGet("api/issues/{issueId:int}/events/series")]
     public async Task<IActionResult> IssueSeries(
         int issueId,
@@ -154,6 +159,8 @@ public class EventsController(
             PageSize = Math.Clamp(pageSize, 1, 100),
         };
 
+    [Authorize(Policy = SigilPermissions.CanViewProject)]
+    [OwnedByProject(ProjectResource.Event, "id")]
     [HttpGet("api/events/{id:long}")]
     public async Task<IActionResult> Get(long id)
     {
@@ -161,6 +168,8 @@ public class EventsController(
         return detail is not null ? Ok(detail) : NotFound();
     }
 
+    [Authorize(Policy = SigilPermissions.CanViewProject)]
+    [OwnedByProject(ProjectResource.Event, "id")]
     [HttpGet("events/{id:long}/raw")]
     public async Task<IActionResult> Raw(long id)
     {
@@ -168,6 +177,8 @@ public class EventsController(
         return rawBytes is not null ? File(rawBytes, "application/json") : NotFound();
     }
 
+    [Authorize(Policy = SigilPermissions.CanViewProject)]
+    [OwnedByProject(ProjectResource.Event, "id")]
     [HttpGet("events/{id:long}/md")]
     public async Task<IActionResult> Markdown(long id)
     {
@@ -175,6 +186,8 @@ public class EventsController(
         return markdownText is not null ? File(Encoding.UTF8.GetBytes(markdownText), "text/markdown") : NotFound();
     }
 
+    [Authorize(Policy = SigilPermissions.CanViewProject)]
+    [OwnedByProject(ProjectResource.Event, "id")]
     [HttpGet("events/{id:long}/download")]
     public async Task<IActionResult> Download(long id)
     {
@@ -182,18 +195,36 @@ public class EventsController(
         return rawBytes is not null ? File(rawBytes, "application/json", $"event-{id}.json") : NotFound();
     }
 
+    [Authorize(Policy = SigilPermissions.CanViewProject)]
+    [OwnedByProject(ProjectResource.Event, "id")]
     [HttpGet("api/events/{id:long}/breadcrumbs")]
     public async Task<IActionResult> Breadcrumbs(long id)
     {
         return Ok(await eventService.GetBreadcrumbsAsync(id));
     }
 
+    [Authorize(Policy = SigilPermissions.CanViewProject)]
+    [OwnedByProject(ProjectResource.Issue, "issueId")]
+    [OwnedByProject(ProjectResource.Event, "eventId")]
     [HttpGet("api/issues/{issueId:int}/events/{eventId:long}/adjacent")]
     public async Task<IActionResult> Adjacent(int issueId, long eventId)
     {
         return Ok(await eventService.GetAdjacentEventIdsAsync(issueId, eventId));
     }
 
+    /// <summary>Neighbours of an event among all events of a merged group.</summary>
+    [Authorize(Policy = SigilPermissions.CanViewProject)]
+    [OwnedByProject(ProjectResource.MergeSet, "id")]
+    [OwnedByProject(ProjectResource.Event, "eventId")]
+    [HttpGet("api/merge-sets/{id:int}/events/{eventId:long}/adjacent")]
+    public async Task<IActionResult> AdjacentInMergeSet(int id, long eventId)
+    {
+        return Ok(await eventService.GetMergeGroupEventNavigationAsync(id, eventId));
+    }
+
+    [Authorize(Policy = SigilPermissions.CanViewProject)]
+    [OwnedByProject(ProjectResource.Issue, "issueId")]
+    [OwnedByProject(ProjectResource.Event, "eventId")]
     [HttpGet("api/issues/{issueId:int}/events/{eventId:long}/detail")]
     public async Task<IActionResult> IssueEventDetail(int issueId, long eventId)
     {

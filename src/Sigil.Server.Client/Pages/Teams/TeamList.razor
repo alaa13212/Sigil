@@ -25,20 +25,14 @@ else if (_teams is null)
 else if (_teams.Count == 0)
 {
     <div class="panel">
-        <EmptyState Icon="users" Title="No teams yet" Description="Create a team, add its members, and give it the projects they work on.">
+        <EmptyState Icon="users" Title="@(_access is { IsAdmin: false } ? "You are not on a team yet" : "No teams yet")"
+                    Description="@(_access is { IsAdmin: false } ? "Ask an administrator or an admin of a team to add you, and its projects appear here. You can also start a team of your own." : "Create a team, add its members, and give it the projects they work on.")">
             <button type="button" class="btn btn-primary" @onclick="OpenCreate">Create team</button>
         </EmptyState>
     </div>
 }
 else
 {
-    @if (_access is { IsAdmin: false, Teams.Count: 0 })
-    {
-        <div class="alert alert-info mb-4">
-            <Icon Name="info" />
-            <span>You are not on a team yet. Ask an administrator or an admin of a team to add you, and its projects appear here.</span>
-        </div>
-    }
     <div class="panel overflow-hidden">
         <table class="table">
             <thead>
@@ -53,17 +47,9 @@ else
                 @foreach (var team in _teams)
                 {
                     var role = _access is not null && _access.Teams.TryGetValue(team.Id, out var ownRole) ? ownRole : (TeamRole?)null;
-                    var canOpen = role is not null || _access is { IsAdmin: true };
-                    <tr class="@(canOpen ? "relative hover:bg-base-content/4" : "")" data-row="@canOpen">
+                    <tr class="relative hover:bg-base-content/4" data-row>
                         <td class="w-full">
-                            @if (canOpen)
-                            {
-                                <a href="/teams/@team.Id" class="stretched-link font-medium" data-row-link>@team.Name</a>
-                            }
-                            else
-                            {
-                                @team.Name
-                            }
+                            <a href="/teams/@team.Id" class="stretched-link font-medium" data-row-link>@team.Name</a>
                         </td>
                         <td class="@(role is null ? "text-muted" : "") whitespace-nowrap">@(role?.ToString() ?? "Not a member")</td>
                         <td class="text-right max-sm:hidden">@team.MemberCount</td>
@@ -78,7 +64,11 @@ else
 <ModalBase IsOpen="_creating" Title="Create team" Size="ModalSize.Small" OnClose="() => _creating = false">
     <form @onsubmit="CreateAsync" @onsubmit:preventDefault>
         <label class="fieldset-legend" for="team-name">Team name</label>
-        <input id="team-name" type="text" class="input w-full" placeholder="Payments" @bind="_name" @bind:event="oninput" />
+        <input id="team-name" type="text" class="input w-full" placeholder="Payments" maxlength="100" @bind="_name" @bind:event="oninput" />
+        @if (_error is not null)
+        {
+            <p class="text-error mt-1.5" role="alert">@_error</p>
+        }
         <div class="modal-action">
             <button type="button" class="btn" @onclick="() => _creating = false">Cancel</button>
             <button type="submit" class="btn btn-primary" disabled="@(_saving || string.IsNullOrWhiteSpace(_name))">@(_saving ? "Creating…" : "Create team")</button>
@@ -93,6 +83,7 @@ else
     private bool _creating;
     private bool _saving;
     private string _name = "";
+    private string? _error;
 
     protected override Task OnInitializedAsync() => LoadAsync();
 
@@ -113,13 +104,14 @@ else
     private void OpenCreate()
     {
         _name = "";
+        _error = null;
         _creating = true;
     }
 
     private async Task CreateAsync()
     {
         _saving = true;
-        await Actions.RunAsync(async () =>
+        _error = await Actions.TryAsync(async () =>
         {
             var team = await TeamService.CreateTeamAsync(_name.Trim(), Guid.Empty);
             Access.Refresh();

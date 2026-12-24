@@ -77,7 +77,8 @@
             return $"{LoginPath}{returnUrl}";
         }
 
-        if (!path.StartsWith(MigrationsPath, StringComparison.OrdinalIgnoreCase))
+        // Only administrators can migrate, so nobody else is held up
+        if (authState.User.IsInRole("Admin") && !path.StartsWith(MigrationsPath, StringComparison.OrdinalIgnoreCase))
         {
             if (await SetupService.HasPendingMigrationsAsync())
                 return MigrationsPath;

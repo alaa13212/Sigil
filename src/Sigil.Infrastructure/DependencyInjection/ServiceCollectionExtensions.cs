@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models;
@@ -57,6 +58,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ProjectAccessService>();
         services.AddScoped<IProjectAccessService>(UseExisting<ProjectAccessService>);
         services.AddScoped<IUserAccessService>(UseExisting<ProjectAccessService>);
+        services.AddScoped<IProjectResourceLocator, ProjectResourceLocator>();
 
         services.AddScoped<IssueService>();
         services.AddScoped<IIssueService>(UseExisting<IssueService>);
@@ -199,6 +201,7 @@ public static class ServiceCollectionExtensions
 
     private static void AddWorkers(this IServiceCollection services, IConfigurationManager configuration)
     {
+        services.TryAddSingleton(TimeProvider.System);
         services.AddHostedService<WorkersHost>();
         services.AddSingleton<IDigestionSignal, DigestionSignal>();
         services.AddWorker<IEventIngestionWorker, EventIngestionWorker>();

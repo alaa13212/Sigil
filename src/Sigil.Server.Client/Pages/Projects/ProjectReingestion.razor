@@ -1,5 +1,6 @@
 @page "/projects/{ProjectId:int}/settings/reingestion"
 @attribute [Authorize]
+@using Sigil.Application.Authorization
 @using Sigil.Application.Models.Reingestion
 @using Sigil.Server.Client.Services
 @inject ActionRunner Actions
@@ -87,7 +88,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        _canCancel = (await Access.GetAsync()).ReachesRoutesWithoutProject;
+        _canCancel = (await Access.GetAsync()).OnProject(ProjectId, SigilPermissions.CanManageProject);
         await ReloadAsync();
     }
 

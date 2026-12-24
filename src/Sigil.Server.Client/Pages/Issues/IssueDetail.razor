@@ -1,15 +1,19 @@
 @page "/projects/{ProjectId:int}/issues/{IssueId:int}"
 @attribute [Authorize]
+@using Sigil.Application.Authorization
 @using Sigil.Application.Models.Issues
 @using Sigil.Application.Models.Events
 @using Sigil.Application.Models.Projects
 @using Sigil.Application.Models.Shared
+@using Sigil.Domain
 @using Sigil.Server.Client.Services
 @inject IIssueService IssueService
 @inject IBookmarkService BookmarkService
 @inject IEventService EventService
 @inject IReingestionService ReingestionService
 @inject IssueTriage Triage
+@inject ActionRunner Actions
+@inject AccessDirectory Access
 @inject IssueQueue Queue
 @inject ToastService Toasts
 @inject ConfirmService Confirm
@@ -128,22 +132,24 @@ else
                 <Icon Name="star" Filled="isBookmarked" Class="@(isBookmarked ? "size-4 text-warning" : "size-4")" />
             </button>
             <button type="button" class="btn btn-sm max-sm:hidden" @onclick="() => showShareModal = true"><Icon Name="share-2" />Share</button>
-            <AuthorizeView Roles="Admin">
+            @if (canEdit)
+            {
                 <button type="button" class="btn btn-sm max-sm:hidden" disabled="@reingesting" @onclick="ReingestAsync"
                         title="Process every event of this issue again with the current rules">
                     <Icon Name="refresh-cw" />Re-ingest
                 </button>
-            </AuthorizeView>
+            }
             <Menu TriggerClass="btn btn-sm btn-square sm:hidden" Label="More actions" AlignEnd="true">
                 <Trigger><Icon Name="ellipsis" /></Trigger>
                 <ChildContent>
                     <MenuItem Icon="share-2" OnClick="() => showShareModal = true">Share</MenuItem>
-                    <AuthorizeView Roles="Admin">
+                    @if (canEdit)
+            {
                         @if (!reingesting)
                         {
                             <MenuItem Icon="refresh-cw" OnClick="ReingestAsync">Re-ingest</MenuItem>
                         }
-                    </AuthorizeView>
+                    }
                 </ChildContent>
             </Menu>
         </div>
@@ -170,7 +176,8 @@ else
                 <IssueEventPanel ProjectId="ProjectId" IssueId="IssueId"
                                  EventDetail="eventDetail" Navigation="navigation"
                                  Breadcrumbs="breadcrumbs" Navigating="eventNavigating"
-                                 EventTabParam="@EventTabParam"
+                                 EventTabParam="@EventTabParam" SharedTags="sharedTags"
+                                 IssueExceptionType="@issue.ExceptionType" IssueMessage="@issue.Title"
                                  OnNavigateEvent="NavigateEvent" />
             }
             @if (_activeTab == Tab.Events)
@@ -179,7 +186,7 @@ else
             }
             @if (_activeTab == Tab.Activity)
             {
-                <IssueActivityTab IssueId="IssueId" @key="activityVersion" />
+                <IssueActivityTab ProjectId="ProjectId" IssueId="IssueId" @key="activityVersion" />
             }
             @if (_activeTab == Tab.Similar)
             {
@@ -189,7 +196,7 @@ else
             }
         </div>
 
-        <IssueSidebar Issue="issue" CurrentUserId="currentUserId" Saving="saving" AffectedUsers="affectedUsers"
+        <IssueSidebar Issue="issue" Tags="tagSpread" CurrentUserId="currentUserId" Saving="saving" AffectedUsers="affectedUsers"
                       PriorityChanged="ChangePriority" AssigneeChanged="ChangeAssignee" OnLinksChanged="LoadIssue" />
     </div>
 
@@ -264,6 +271,9 @@ else
     private bool saving;
     private bool reingesting;
     private bool showShareModal;
+    private bool canEdit;
+    private IssueTagSpread tagSpread = IssueTagSpread.Empty;
+    private HashSet<string> sharedTags = [];
 
     /// <summary>Recreates the activity tab after a change, which adds an entry to it.</summary>
     private int activityVersion;
@@ -313,6 +323,7 @@ else
             return;
         }
 
+        canEdit = (await Access.GetAsync()).OnProject(ProjectId, SigilPermissions.CanEditIssue);
         loading = true;
         breadcrumbs = [];
         navigation = null;
@@ -350,6 +361,11 @@ else
             issue = await IssueService.GetIssueDetailAsync(IssueId);
             _loadedIssueId = IssueId;
             loadFailed = false;
+
+            // The tags of a merged group are those of its primary issue only, which is not every event that is counted
+            tagSpread = issue is null ? IssueTagSpread.Empty
+                : IssueTagSpread.Of(issue.Tags.Where(t => !SystemTags.IsSystemTag(t.Key)), issue.MergeSet is null ? issue.OccurrenceCount : null);
+            sharedTags = tagSpread.Shared.Select(t => t.Key).ToHashSet();
 
             var targetEventId = EventParam ?? issue?.SuggestedEvent?.Id;
             if (issue is not null && targetEventId.HasValue)
@@ -414,7 +430,7 @@ else
 
     private async Task ToggleBookmark()
     {
-        isBookmarked = await BookmarkService.ToggleBookmarkAsync(IssueId, currentUserId);
+        await Actions.RunAsync(async () => { isBookmarked = await BookmarkService.ToggleBookmarkAsync(IssueId, currentUserId); }, "The bookmark was not changed.");
     }
 
     private async Task NavigateEvent(long eventId)

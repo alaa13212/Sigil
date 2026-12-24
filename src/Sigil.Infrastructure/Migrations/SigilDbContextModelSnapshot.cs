@@ -19,7 +19,7 @@ namespace Sigil.infrastructure.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -451,11 +451,11 @@ namespace Sigil.infrastructure.Migrations
 
                     b.HasIndex("ReleaseId");
 
-                    b.HasIndex("UserId");
-
                     b.HasIndex("IssueId", "Timestamp");
 
                     b.HasIndex("ProjectId", "Timestamp");
+
+                    b.HasIndex("ProjectId", "UserId");
 
                     b.HasIndex("ProjectId", "Level", "Timestamp")
                         .IsDescending(false, false, true);
@@ -580,6 +580,9 @@ namespace Sigil.infrastructure.Migrations
 
             modelBuilder.Entity("Sigil.Domain.Entities.EventUser", b =>
                 {
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("integer");
+
                     b.Property<string>("UniqueIdentifier")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
@@ -603,10 +606,7 @@ namespace Sigil.infrastructure.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
-                    b.HasKey("UniqueIdentifier");
-
-                    b.HasIndex("UniqueIdentifier")
-                        .IsUnique();
+                    b.HasKey("ProjectId", "UniqueIdentifier");
 
                     b.ToTable("EventUsers");
                 });
@@ -1338,9 +1338,7 @@ namespace Sigil.infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ProjectId");
-
-                    b.HasIndex("RawName")
+                    b.HasIndex("ProjectId", "RawName")
                         .IsUnique();
 
                     b.ToTable("Releases");
@@ -1975,7 +1973,7 @@ namespace Sigil.infrastructure.Migrations
 
                     b.HasOne("Sigil.Domain.Entities.EventUser", "User")
                         .WithMany("Events")
-                        .HasForeignKey("UserId");
+                        .HasForeignKey("ProjectId", "UserId");
 
                     b.Navigation("Issue");
 
@@ -2036,6 +2034,17 @@ namespace Sigil.infrastructure.Migrations
                     b.Navigation("Event");
 
                     b.Navigation("TagValue");
+                });
+
+            modelBuilder.Entity("Sigil.Domain.Entities.EventUser", b =>
+                {
+                    b.HasOne("Sigil.Domain.Entities.Project", "Project")
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Project");
                 });
 
             modelBuilder.Entity("Sigil.Domain.Entities.ExternalIssueLink", b =>

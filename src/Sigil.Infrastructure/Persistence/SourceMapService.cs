@@ -87,7 +87,7 @@ internal class SourceMapService(SigilDbContext dbContext, ICompressionService co
 
     public async Task<bool> DeleteAsync(int projectId, int sourceMapId)
     {
-        var deleted = await dbContext.SourceMaps.Where(s => s.Id == sourceMapId).ExecuteDeleteAsync();
+        var deleted = await dbContext.SourceMaps.Where(s => s.Id == sourceMapId && s.Release!.ProjectId == projectId).ExecuteDeleteAsync();
         return deleted > 0;
     }
 

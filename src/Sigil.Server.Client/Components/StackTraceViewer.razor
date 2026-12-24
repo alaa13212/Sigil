@@ -95,16 +95,26 @@ else
         ? GroupFrames(Frames, _appFramesOnly)
         : FoldTail(Frames);
 
-    /// <summary>Without a frame of the application to lead to, only the top of a long trace is shown at first.</summary>
+    /// <summary>Without a frame of the application to lead to, only the top of a long trace is shown at first, below the logging library.</summary>
     private static List<FrameGroup> FoldTail(List<StackFrameResponse> frames)
     {
-        if (frames.Count <= TopFrames + MinFoldedFrames)
-            return GroupFrames(frames, hideExternal: false);
+        // A logged event starts inside of the logging library, which is not where to look
+        var logging = frames.TakeWhile(f => LoggingFrames.IsLogging(f.Module, f.Filename, f.Function)).Count();
+        if (logging == frames.Count) logging = 0;
+
+        var groups = new List<FrameGroup>();
+        if (logging > 0)
+            groups.Add(new FrameGroup { Frames = frames[..logging], IsCollapsed = true, IsLogging = true });
+
+        var rest = frames[logging..];
+        if (rest.Count <= TopFrames + MinFoldedFrames)
+            return [.. groups, .. GroupFrames(rest, hideExternal: false)];
 
         return
         [
-            new FrameGroup { Frames = frames[..TopFrames] },
-            new FrameGroup { Frames = frames[TopFrames..], IsCollapsed = true },
+            .. groups,
+            new FrameGroup { Frames = rest[..TopFrames] },
+            new FrameGroup { Frames = rest[TopFrames..], IsCollapsed = true },
         ];
     }
 
@@ -189,6 +199,7 @@ else
     {
         public bool IsCollapsed { get; set; }
         public bool Expanded { get; set; }
+        public bool IsLogging { get; init; }
         public List<StackFrameResponse> Frames { get; init; } = [];
     }
 
@@ -196,6 +207,7 @@ else
     {
         var count = group.Frames.Count;
         var frames = count == 1 ? "frame" : "frames";
+        if (group.IsLogging) return $"{count} logging {frames}";
         return Frames.Any(f => f.InApp) ? $"{count} framework {frames}" : $"{count} more {frames}";
     }
 

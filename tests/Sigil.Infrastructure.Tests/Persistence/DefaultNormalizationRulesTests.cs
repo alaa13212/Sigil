@@ -40,6 +40,17 @@ public class DefaultNormalizationRulesTests
     }
 
     [Fact]
+    public void FindUpdates_LeavesAnEditedRuleThatStillHasTheMisspelledName()
+    {
+        var rules = Defaults();
+        var rule = rules.Single(r => r.Description == "Quoted Strings (Double Quotes)");
+        rule.Description = "Quoted Strings (Souble Quotes)";
+        rule.Pattern = "\"[^\"]{3,}\"";
+
+        DefaultNormalizationRules.FindUpdates(rules).Should().BeEmpty();
+    }
+
+    [Fact]
     public void Apply_UpdatesInPlaceAndKeepsWhatTheProjectSet()
     {
         var rules = Defaults();

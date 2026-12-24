@@ -205,7 +205,7 @@ public class ApiEventService(HttpClient http) : IEventService
         try
         {
             return await http.GetFromJsonAsync<EventNavigationResponse>(
-                $"api/mergesets/{mergeSetId}/events/{currentEventId}/adjacent") ?? new EventNavigationResponse(null, null);
+                $"api/merge-sets/{mergeSetId}/events/{currentEventId}/adjacent") ?? new EventNavigationResponse(null, null);
         }
         catch (HttpRequestException)
         {

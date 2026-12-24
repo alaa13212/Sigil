@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
+using Sigil.Server.Authorization;
 using Sigil.Server.Framework;
 
 namespace Sigil.Server.Controllers.API;
@@ -27,6 +28,7 @@ public class ReingestionController(IReingestionService reingestionService) : Sig
     }
 
     [Authorize(Policy = SigilPermissions.CanEditIssue)]
+    [OwnedByProject(ProjectResource.Issue, "issueId")]
     [HttpPost("api/issues/{issueId:int}/reingest")]
     public async Task<IActionResult> StartIssueReingestion(int issueId)
     {
@@ -43,6 +45,7 @@ public class ReingestionController(IReingestionService reingestionService) : Sig
     }
 
     [Authorize(Policy = SigilPermissions.CanViewProject)]
+    [OwnedByProject(ProjectResource.ReingestionJob, "jobId")]
     [HttpGet("api/reingestion/{jobId:int}")]
     public async Task<IActionResult> GetJobStatus(int jobId)
     {
@@ -59,6 +62,7 @@ public class ReingestionController(IReingestionService reingestionService) : Sig
     }
 
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [OwnedByProject(ProjectResource.ReingestionJob, "jobId")]
     [HttpPost("api/reingestion/{jobId:int}/cancel")]
     public async Task<IActionResult> CancelJob(int jobId)
     {

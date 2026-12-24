@@ -244,13 +244,31 @@ public class SharedLinkServiceTests(TestDatabaseFixture fixture)
         var link = await new SharedLinkService(ctx, Substitute.For<IIssueService>(), Substitute.For<IEventService>(), StubDateTime())
             .CreateLinkAsync(issue.Id, user.Id, "https://sigil.test");
 
+        var shared = await TestHelper.CreateEventAsync(ctx, project.Id, issue.Id);
         await using var ctx2 = Ctx();
         var eventService = Substitute.For<IEventService>();
         var service = new SharedLinkService(ctx2, Substitute.For<IIssueService>(), eventService, StubDateTime());
 
-        await service.GetSharedEventDetailAsync(link.Token, 1L);
+        await service.GetSharedEventDetailAsync(link.Token, shared.Id);
 
-        await eventService.Received(1).GetIssueEventDetailAsync(issue.Id, 1L);
+        await eventService.Received(1).GetIssueEventDetailAsync(issue.Id, shared.Id);
+    }
+
+    [Fact]
+    public async Task GetSharedEventDetail_EventOfAnotherIssue_ReturnsNull()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var user = await TestHelper.CreateUserAsync(ctx);
+        var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        var other = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        var foreign = await TestHelper.CreateEventAsync(ctx, project.Id, other.Id);
+        var eventService = Substitute.For<IEventService>();
+        var service = new SharedLinkService(ctx, Substitute.For<IIssueService>(), eventService, StubDateTime());
+        var link = await service.CreateLinkAsync(issue.Id, user.Id, "https://sigil.test");
+
+        (await service.GetSharedEventDetailAsync(link.Token, foreign.Id)).Should().BeNull();
+        await eventService.DidNotReceiveWithAnyArgs().GetIssueEventDetailAsync(default, default);
     }
 
     [Fact]
@@ -260,17 +278,18 @@ public class SharedLinkServiceTests(TestDatabaseFixture fixture)
         var project = await TestHelper.CreateProjectAsync(ctx);
         var user = await TestHelper.CreateUserAsync(ctx);
         var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
-        var detail = new EventDetailResponse(1L, "abc", issue.Id, "Boom", null, null, Severity.Error, DateTime.UtcNow, Platform.CSharp,
+        var stored = await TestHelper.CreateEventAsync(ctx, project.Id, issue.Id);
+        var detail = new EventDetailResponse(stored.Id, "abc", issue.Id, "Boom", null, null, Severity.Error, DateTime.UtcNow, Platform.CSharp,
             null, null, null, [], [], null,
             Request: new EventRequestResponse("POST", "https://shop.example", null, [], "card=1"),
             Contexts: [new EventContextResponse("os", [new TagSummary("name", "Linux")])]);
         var eventService = Substitute.For<IEventService>();
-        eventService.GetIssueEventDetailAsync(issue.Id, 1L)
+        eventService.GetIssueEventDetailAsync(issue.Id, stored.Id)
             .Returns(new IssueEventDetailResponse(detail, [], new EventNavigationResponse(null, null)));
         var service = new SharedLinkService(ctx, Substitute.For<IIssueService>(), eventService, StubDateTime());
         var link = await service.CreateLinkAsync(issue.Id, user.Id, "https://sigil.test");
 
-        var shared = await service.GetSharedEventDetailAsync(link.Token, 1L);
+        var shared = await service.GetSharedEventDetailAsync(link.Token, stored.Id);
 
         shared!.Event.Message.Should().Be("Boom");
         shared.Event.Request.Should().BeNull();

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using NSubstitute;
 using Sigil.Application.Interfaces;
+using Sigil.Application.Models.Auth;
 using Sigil.Application.Models.Projects;
 using Sigil.Domain.Enums;
 using Sigil.Server.Auth;
@@ -52,7 +53,14 @@ public class ApiTokenProjectResponseTests
     }
 
     private static ProjectsController CreateController(IProjectService service) =>
-        new(service, Substitute.For<IProjectEntityAccess>(), Substitute.For<IProjectConfigEditorService>());
+        new(service, Substitute.For<IProjectEntityAccess>(), Substitute.For<IProjectConfigEditorService>(), AdministratorAccess());
+
+    private static IUserAccessService AdministratorAccess()
+    {
+        var access = Substitute.For<IUserAccessService>();
+        access.GetAccessAsync().Returns(new UserAccess(true, new Dictionary<int, TeamRole>(), new Dictionary<int, TeamRole>()));
+        return access;
+    }
 
     private static HttpContext TokenContext()
     {

@@ -265,6 +265,7 @@ public class IssueServiceTests(TestDatabaseFixture fixture)
         var project = await TestHelper.CreateProjectAsync(ctx);
         var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
         var user = await TestHelper.CreateUserAsync(ctx);
+        await TestHelper.AddToNewTeamAsync(ctx, project, user);
         var service = Create(ctx);
 
         await service.AssignIssueAsync(issue.Id, user.Id);
@@ -272,6 +273,17 @@ public class IssueServiceTests(TestDatabaseFixture fixture)
         await using var verifyCtx = Ctx();
         var updated = await verifyCtx.Issues.FindAsync(issue.Id);
         updated!.AssignedToId.Should().Be(user.Id);
+    }
+
+    [Fact]
+    public async Task Assign_SomebodyWhoCannotSeeTheProject_IsRefused()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        var outsider = await TestHelper.CreateUserAsync(ctx);
+
+        await Create(ctx).Invoking(s => s.AssignIssueAsync(issue.Id, outsider.Id)).Should().ThrowAsync<InvalidOperationException>();
     }
 
     [Fact]

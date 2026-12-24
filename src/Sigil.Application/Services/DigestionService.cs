@@ -48,7 +48,7 @@ public class DigestionService(
             .ToDictionary(g => g.Key!, g => g.ToDictionary(tv => tv.Value, tv => tv.Id));
 
         List<ParsedEventUser> parsedEventUsers = parsedEvents.Select(item => item.User).Where(u => u != null).ToList()!;
-        Dictionary<string, EventUser> eventUsers = (await eventUserService.BulkGetOrCreateEventUsersAsync(parsedEventUsers)).ToDictionary(u => u.UniqueIdentifier);
+        Dictionary<string, EventUser> eventUsers = (await eventUserService.BulkGetOrCreateEventUsersAsync(context.ProjectId, parsedEventUsers)).ToDictionary(u => u.UniqueIdentifier);
 
         ILookup<string, ParsedEvent> issueGrouping = parsedEvents
             .Where(e => !e.Fingerprint.IsNullOrEmpty())

@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Sigil.Application.Interfaces;
+using Sigil.Application.Services;
 using Sigil.Application.Models;
 using Sigil.Application.Models.Common;
 using Sigil.Application.Models.Events;
@@ -319,9 +320,8 @@ internal class IssueService(
         if (actions > 1)
             throw new InvalidOperationException("Only one action can be applied to a batch.");
 
-        if (request.AssignToUserId is { } assigneeId &&
-            !await dbContext.Users.WhoCanSeeProject(dbContext, projectId).AnyAsync(u => u.Id == assigneeId))
-            throw new InvalidOperationException("The assignee does not have access to this project.");
+        if (request.AssignToUserId is { } assigneeId)
+            await EnsureAssignableAsync(assigneeId, projectId);
 
         var issues = await dbContext.Issues.AsTracking()
             .Where(i => ids.Contains(i.Id) && i.ProjectId == projectId)
@@ -344,6 +344,12 @@ internal class IssueService(
         }
 
         return await BulkSetBookmarkAsync(issues, request.Bookmarked!.Value, userId);
+    }
+
+    private async Task EnsureAssignableAsync(Guid assigneeId, int projectId)
+    {
+        if (!await dbContext.Users.WhoCanSeeProject(dbContext, projectId).AnyAsync(u => u.Id == assigneeId))
+            throw new InvalidOperationException("The assignee does not have access to this project.");
     }
 
     private async Task<int> BulkSetStatusAsync(List<Issue> issues, int projectId, IssueStatus status, bool ignoreFutureEvents, Guid userId)
@@ -502,6 +508,10 @@ internal class IssueService(
     public async Task<Issue> AssignIssueAsync(int issueId, Guid? assignToUserId, Guid? actionByUserId = null)
     {
         var issue = await dbContext.Issues.AsTracking().FirstAsync(i => i.Id == issueId);
+
+        if (assignToUserId is { } assigneeId)
+            await EnsureAssignableAsync(assigneeId, issue.ProjectId);
+
         issue.AssignedToId = assignToUserId;
         await dbContext.SaveChangesAsync();
 
@@ -600,7 +610,7 @@ internal class IssueService(
             var isUnviewed = query.ViewerUserId.HasValue &&
                              (!lastViewedByIssue.TryGetValue(i.Id, out var lv) || lv is null || lv < i.LastChangedAt);
             return new IssueSummary(
-                i.Id, IssueTitle.Display(i.Title, i.SuggestedEventMessage), i.ExceptionType, i.Culprit,
+                i.Id, IssueTitle.Display(i.Title, i.SuggestedEventMessage), i.ExceptionType, LoggingFrames.DisplayCulprit(i.Culprit),
                 i.Status, i.Priority,
                 ms?.Level ?? i.Level,
                 ms?.FirstSeen ?? i.FirstSeen,
@@ -675,7 +685,7 @@ internal class IssueService(
             .ToListAsync();
 
         return new IssueDetailResponse(
-            issue.Id, issue.ProjectId, IssueTitle.Display(issue.Title, issue.SuggestedEventMessage), issue.ExceptionType, issue.Culprit,
+            issue.Id, issue.ProjectId, IssueTitle.Display(issue.Title, issue.SuggestedEventMessage), issue.ExceptionType, LoggingFrames.DisplayCulprit(issue.Culprit),
             issue.Fingerprint, issue.Status, issue.Priority, issue.MergeSet?.Level ?? issue.Level,
             issue.MergeSet?.FirstSeen ?? issue.FirstSeen, issue.MergeSet?.LastSeen ?? issue.LastSeen,
             issue.MergeSet?.OccurrenceCount ?? issue.OccurrenceCount,
@@ -693,13 +703,16 @@ internal class IssueService(
         var issue = await dbContext.Issues.FirstOrDefaultAsync(i => i.Id == issueId);
         if (issue is null) return [];
 
+        // Issues that only have the logging library in common are not similar
+        var culprit = LoggingFrames.DisplayCulprit(issue.Culprit) is null ? null : issue.Culprit;
+
         var q = dbContext.Issues.Where(i =>
             i.ProjectId == issue.ProjectId &&
             i.Id != issueId &&
             i.MergeSetId == null &&
             i.ExceptionType == issue.ExceptionType && (
                 i.Title == issue.Title
-                || (issue.Culprit != null && i.Culprit == issue.Culprit)
+                || (culprit != null && i.Culprit == culprit)
             )
         );
 
@@ -710,7 +723,7 @@ internal class IssueService(
             .ToListAsync();
 
         return similar.Select(i => new IssueSummary(
-            i.Id, IssueTitle.Display(i.Title, i.SuggestedEventMessage), i.ExceptionType, i.Culprit,
+            i.Id, IssueTitle.Display(i.Title, i.SuggestedEventMessage), i.ExceptionType, LoggingFrames.DisplayCulprit(i.Culprit),
             i.Status, i.Priority, i.Level,
             i.FirstSeen, i.LastSeen, i.OccurrenceCount,
             i.AssignedTo?.DisplayName)).ToList();

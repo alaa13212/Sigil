@@ -24,8 +24,8 @@ internal abstract class SentryValuesConverter<TWrapper, TItem> : JsonConverter<T
 
         if (reader.TokenType == JsonTokenType.StartArray)
         {
-            var items = JsonSerializer.Deserialize<List<TItem>>(ref reader, options);
-            return new TWrapper { Values = items };
+            using var array = JsonDocument.ParseValue(ref reader);
+            return new TWrapper { Values = ReadItems(array.RootElement, options) };
         }
 
         if (reader.TokenType == JsonTokenType.StartObject)
@@ -36,13 +36,15 @@ internal abstract class SentryValuesConverter<TWrapper, TItem> : JsonConverter<T
             using var doc = JsonDocument.ParseValue(ref reader);
             if (doc.RootElement.TryGetProperty("values", out var valuesElement))
             {
-                wrapper.Values = valuesElement.Deserialize<List<TItem>>(options);
+                wrapper.Values = ReadItems(valuesElement, options);
             }
             return wrapper;
         }
 
         throw new JsonException($"Unexpected token type: {reader.TokenType}");
     }
+
+    protected virtual List<TItem>? ReadItems(JsonElement values, JsonSerializerOptions options) => values.Deserialize<List<TItem>>(options);
 
     public override void Write(Utf8JsonWriter writer, TWrapper? value, JsonSerializerOptions options)
     {
@@ -59,6 +61,30 @@ internal abstract class SentryValuesConverter<TWrapper, TItem> : JsonConverter<T
     }
 }
 
-internal sealed class SentryBreadcrumbsValuesConverter : SentryValuesConverter<SentryBreadcrumbs, SentryBreadcrumb>;
+/// <summary>Breadcrumbs only tell what came before, so one that cannot be read is left out instead of discarding the event.</summary>
+internal sealed class SentryBreadcrumbsValuesConverter : SentryValuesConverter<SentryBreadcrumbs, SentryBreadcrumb>
+{
+    protected override List<SentryBreadcrumb>? ReadItems(JsonElement values, JsonSerializerOptions options)
+    {
+        if (values.ValueKind != JsonValueKind.Array) return null;
+
+        var breadcrumbs = new List<SentryBreadcrumb>();
+        foreach (var value in values.EnumerateArray())
+        {
+            try
+            {
+                if (value.Deserialize<SentryBreadcrumb>(options) is { } breadcrumb)
+                    breadcrumbs.Add(breadcrumb);
+            }
+            catch (JsonException)
+            {
+                // Left out
+            }
+        }
+
+        return breadcrumbs;
+    }
+}
+
 internal sealed class SentryExceptionDataValuesConverter : SentryValuesConverter<SentryExceptionData, SentryException>;
 internal sealed class SentryThreadDataValuesConverter : SentryValuesConverter<SentryThreadData, SentryThread>;

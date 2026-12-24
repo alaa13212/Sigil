@@ -36,6 +36,8 @@ internal class TeamService(SigilDbContext dbContext) : ITeamService, ITeamRoleSe
 
     public async Task<TeamResponse> CreateTeamAsync(string name, Guid creatorUserId)
     {
+        await EnsureNameIsFreeAsync(name);
+
         var team = new Team { Name = name };
         dbContext.Teams.Add(team);
 
@@ -60,10 +62,18 @@ internal class TeamService(SigilDbContext dbContext) : ITeamService, ITeamRoleSe
 
         if (team is null) return null;
 
+        await EnsureNameIsFreeAsync(name, teamId);
+
         team.Name = name;
         await dbContext.SaveChangesAsync();
 
         return new TeamResponse(team.Id, team.Name, team.Members.Count, team.Projects.Count);
+    }
+
+    private async Task EnsureNameIsFreeAsync(string name, int? exceptTeamId = null)
+    {
+        if (await dbContext.Teams.AnyAsync(t => t.Name == name && t.Id != exceptTeamId))
+            throw new InvalidOperationException($"There is already a team named \u201c{name}\u201d.");
     }
 
     public async Task<bool> DeleteTeamAsync(int teamId)

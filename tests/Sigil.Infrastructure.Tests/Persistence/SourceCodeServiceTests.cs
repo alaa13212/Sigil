@@ -35,7 +35,7 @@ public class SourceCodeServiceTests(TestDatabaseFixture fixture)
             ? (IEnumerable<ISourceCodeClient>)[mockClient]
             : Array.Empty<ISourceCodeClient>();
         var cache = new MemoryCache(new MemoryCacheOptions());
-        return new SourceCodeService(context, StubDateTime(), encryption, clients, cache, Substitute.For<ISourceMapResolver>());
+        return new SourceCodeService(context, StubDateTime(), encryption, clients, cache, Substitute.For<ISourceMapResolver>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<SourceCodeService>.Instance);
     }
 
     private static async Task<SourceCodeProvider> CreateProviderAsync(

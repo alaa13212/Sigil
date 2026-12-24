@@ -55,7 +55,7 @@ internal class AlertService(
     {
         var rule = await dbContext.AlertRules.AsTracking()
             .Include(r => r.AlertChannel)
-            .FirstOrDefaultAsync(r => r.Id == ruleId);
+            .FirstOrDefaultAsync(r => r.Id == ruleId && r.ProjectId == projectId);
         if (rule is null) return null;
 
         rule.Name = request.Name;
@@ -77,13 +77,13 @@ internal class AlertService(
 
     public async Task<bool> DeleteRuleAsync(int projectId, int ruleId)
     {
-        var deleted = await dbContext.AlertRules.Where(r => r.Id == ruleId).ExecuteDeleteAsync();
+        var deleted = await dbContext.AlertRules.Where(r => r.Id == ruleId && r.ProjectId == projectId).ExecuteDeleteAsync();
         return deleted > 0;
     }
 
     public async Task<bool> ToggleRuleAsync(int projectId, int ruleId, bool enabled)
     {
-        var rule = await dbContext.AlertRules.AsTracking().FirstOrDefaultAsync(r => r.Id == ruleId);
+        var rule = await dbContext.AlertRules.AsTracking().FirstOrDefaultAsync(r => r.Id == ruleId && r.ProjectId == projectId);
         if (rule is null) return false;
 
         rule.Enabled = enabled;
@@ -96,7 +96,7 @@ internal class AlertService(
         var rule = await dbContext.AlertRules
             .Include(r => r.Project)
             .Include(r => r.AlertChannel)
-            .FirstOrDefaultAsync(r => r.Id == ruleId);
+            .FirstOrDefaultAsync(r => r.Id == ruleId && r.ProjectId == projectId);
 
         if (rule is null) throw new InvalidOperationException($"Alert rule {ruleId} not found.");
 

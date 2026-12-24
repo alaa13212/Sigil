@@ -2,7 +2,6 @@
 @using Sigil.Server.Client.Services
 @inject ISourceCodeService SourceCodeSvc
 @inject IEventService EventService
-@inject AccessDirectory Access
 @inject NavigationManager NavigationManager
 
 <div class="flex flex-col gap-3 sm:gap-4 transition-opacity @(Navigating ? "opacity-60" : "")" aria-busy="@(Navigating ? "true" : "false")">
@@ -43,15 +42,22 @@
         @* Next to the trace there is room for the facts first; on a phone they would push it off the screen *@
         <div class="max-sm:order-1"><EventHighlights EventDetail="EventDetail" ProjectId="ProjectId" /></div>
 
-        <section class="panel p-4">
-            <EventMessage ExceptionType="@EventDetail.ExceptionType" Message="@EventDetail.Message" />
-            @if (EventDetail.StackFrames.Count > 0)
-            {
-                <div class="mt-4">
-                    <StackTraceViewer Frames="EventDetail.StackFrames" Platform="EventDetail.Platform" EventId="EventDetail.Id" HasLinkedRepository="_hasLinkedRepository" HasSourceMaps="@(_hasSourceMaps && EventDetail.HasSourceMaps)" ExpandFirst="true"/>
-                </div>
-            }
-        </section>
+        @if (!RepeatsIssue || EventDetail.StackFrames.Count > 0)
+        {
+            <section class="panel p-4">
+                @if (!RepeatsIssue)
+                {
+                    <h2 class="font-semibold mb-1">Message of this event</h2>
+                    <EventMessage ExceptionType="@EventDetail.ExceptionType" Message="@EventDetail.Message" />
+                }
+                @if (EventDetail.StackFrames.Count > 0)
+                {
+                    <div class="@(RepeatsIssue ? "" : "mt-4")">
+                        <StackTraceViewer Frames="EventDetail.StackFrames" Platform="EventDetail.Platform" EventId="EventDetail.Id" HasLinkedRepository="_hasLinkedRepository" HasSourceMaps="@EventDetail.HasSourceMaps" ExpandFirst="true"/>
+                    </div>
+                }
+            </section>
+        }
 
         <div class="max-sm:order-2 space-y-4">
         @if (EventDetail.Exceptions is { Count: > 1 })
@@ -67,7 +73,7 @@
                     @if (ex.StackFrames.Count > 0)
                     {
                         <div class="px-4 pb-4">
-                            <StackTraceViewer Frames="ex.StackFrames" Platform="EventDetail.Platform" EventId="EventDetail.Id" HasLinkedRepository="_hasLinkedRepository" HasSourceMaps="@(_hasSourceMaps && EventDetail.HasSourceMaps)"/>
+                            <StackTraceViewer Frames="ex.StackFrames" Platform="EventDetail.Platform" EventId="EventDetail.Id" HasLinkedRepository="_hasLinkedRepository" HasSourceMaps="@EventDetail.HasSourceMaps"/>
                         </div>
                     }
                 </details>
@@ -82,7 +88,7 @@
             </section>
         }
 
-        <EventContextCards EventDetail="EventDetail" ProjectId="ProjectId"/>
+        <EventContextCards EventDetail="EventDetail" ProjectId="ProjectId" SharedTags="SharedTags"/>
         </div>
     }
 </div>
@@ -91,6 +97,13 @@
     [Parameter, EditorRequired] public int ProjectId { get; set; }
     [Parameter, EditorRequired] public int IssueId { get; set; }
     [Parameter, EditorRequired] public EventDetailResponse EventDetail { get; set; } = default!;
+    /// <summary>Exception type and message above the panel, which are not said again when the event has the same.</summary>
+    [Parameter] public string? IssueExceptionType { get; set; }
+    [Parameter] public string? IssueMessage { get; set; }
+
+    /// <summary>Keys of the tags that are the same in every event, which the sidebar lists.</summary>
+    [Parameter] public IReadOnlySet<string> SharedTags { get; set; } = new HashSet<string>();
+
     [Parameter] public EventNavigationResponse? Navigation { get; set; }
     [Parameter] public List<BreadcrumbResponse>? Breadcrumbs { get; set; }
     [Parameter] public bool Navigating { get; set; }
@@ -98,7 +111,10 @@
     [Parameter] public string? EventTabParam { get; set; }
 
     private bool _hasLinkedRepository;
-    private bool _hasSourceMaps;
+
+    private bool RepeatsIssue =>
+        (EventDetail.Message ?? "") == (IssueMessage ?? "") && (EventDetail.ExceptionType ?? "") == (IssueExceptionType ?? "");
+
     private int _linkedRepositoryProjectId = -1;
 
     protected override async Task OnParametersSetAsync()
@@ -106,16 +122,6 @@
         if (ProjectId == _linkedRepositoryProjectId) return;
         _linkedRepositoryProjectId = ProjectId;
 
-        // The server hands out source code to administrators only, so nobody else is offered to open a frame for it
-        var access = await Access.GetAsync();
-        if (!access.ReachesRoutesWithoutProject)
-        {
-            _hasLinkedRepository = false;
-            _hasSourceMaps = false;
-            return;
-        }
-
-        _hasSourceMaps = true;
         try
         {
             _hasLinkedRepository = (await SourceCodeSvc.GetRepositoriesAsync(ProjectId)).Count > 0;

@@ -1,4 +1,5 @@
 using Sigil.Application.Models.Issues;
+using Sigil.Application.Services;
 using Sigil.Domain.Entities;
 
 namespace Sigil.Infrastructure.Services;
@@ -14,7 +15,7 @@ internal static class AlertTitleHelper
         // Fall back to ExceptionType + Culprit when title is absent
         if (string.IsNullOrWhiteSpace(title))
         {
-            var parts = new[] { issue.ExceptionType, issue.Culprit }
+            var parts = new[] { issue.ExceptionType, LoggingFrames.DisplayCulprit(issue.Culprit) }
                 .Where(s => !string.IsNullOrWhiteSpace(s));
             title = string.Join(": ", parts);
         }

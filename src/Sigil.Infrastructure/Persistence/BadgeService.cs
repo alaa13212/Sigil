@@ -5,14 +5,17 @@ using Sigil.Domain.Enums;
 
 namespace Sigil.Infrastructure.Persistence;
 
-internal class BadgeService(SigilDbContext dbContext) : IBadgeService
+internal class BadgeService(SigilDbContext dbContext, IProjectAccessService projectAccess) : IBadgeService
 {
     public async Task<Dictionary<int, ProjectBadgeCounts>> GetAllBadgeCountsAsync(Guid userId)
     {
+        var visible = await projectAccess.GetVisibleProjectIdsAsync();
+        if (visible.Count == 0) return [];
+
         // One query: count open issues per project where LastSeen is newer than the user's last
         // Issues page view for that project (or all if never viewed).
         var unseenIssues = await dbContext.Issues
-            .Where(i => i.Status == IssueStatus.Open)
+            .Where(i => visible.Contains(i.ProjectId) && i.Status == IssueStatus.Open)
             .Where(i => i.MergeSetId == null || i.MergeSet!.PrimaryIssueId == i.Id)
             .Where(i => !dbContext.UserPageViews.Any(
                 v => v.UserId == userId
@@ -26,6 +29,7 @@ internal class BadgeService(SigilDbContext dbContext) : IBadgeService
         // One query: count releases per project where FirstSeenAt is newer than the user's last
         // Releases page view for that project (or all if never viewed).
         var unseenReleases = await dbContext.Releases
+            .Where(r => visible.Contains(r.ProjectId))
             .Where(r => !dbContext.UserPageViews.Any(
                 v => v.UserId == userId
                      && v.ProjectId == r.ProjectId

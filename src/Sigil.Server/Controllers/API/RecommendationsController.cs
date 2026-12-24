@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
 using Sigil.Domain.Entities;
+using Sigil.Server.Authorization;
 using Sigil.Server.Framework;
 
 namespace Sigil.Server.Controllers.API;
@@ -24,6 +25,7 @@ public class RecommendationsController(IRecommendationService recommendationServ
         return Ok(await recommendationService.GetRecommendationsAsync(projectId));
     }
 
+    [Authorize(Policy = SigilPermissions.CanManageProject)]
     [HttpPost("refresh")]
     public async Task<IActionResult> Refresh(int projectId)
     {
@@ -31,10 +33,12 @@ public class RecommendationsController(IRecommendationService recommendationServ
         if (project is null)
             return NotFound();
         
-        await recommendationService.RunAnalyzersAsync(project);
+        await recommendationService.RunAnalyzersAsync(projectId);
         return Ok(await recommendationService.GetRecommendationsAsync(projectId));
     }
 
+    [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [OwnedByProject(ProjectResource.Recommendation, "id")]
     [HttpPut("/api/recommendations/{id:int}/dismiss")]
     public async Task<IActionResult> Dismiss(int id)
     {

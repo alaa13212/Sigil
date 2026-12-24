@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.Auth;
+using Sigil.Server.Authorization;
 using Sigil.Server.Framework;
 
 namespace Sigil.Server.Controllers.API;
@@ -11,6 +12,7 @@ namespace Sigil.Server.Controllers.API;
 public class PasskeyController(IPasskeyService passkeyService) : SigilController
 {
     [Authorize]
+    [AnySignedInUser("Manages the caller's own passkeys.")]
     [HttpPost("register/options")]
     public async Task<IActionResult> RegisterOptions()
     {
@@ -23,6 +25,7 @@ public class PasskeyController(IPasskeyService passkeyService) : SigilController
     }
 
     [Authorize]
+    [AnySignedInUser("Manages the caller's own passkeys.")]
     [HttpPost("register/complete")]
     public async Task<IActionResult> RegisterComplete([FromBody] PasskeyRegistrationResponse request)
     {
@@ -55,6 +58,7 @@ public class PasskeyController(IPasskeyService passkeyService) : SigilController
     }
 
     [Authorize]
+    [AnySignedInUser("Manages the caller's own passkeys.")]
     [HttpGet("list")]
     public async Task<IActionResult> List()
     {
@@ -67,6 +71,7 @@ public class PasskeyController(IPasskeyService passkeyService) : SigilController
     }
 
     [Authorize]
+    [AnySignedInUser("Manages the caller's own passkeys.")]
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int id)
     {

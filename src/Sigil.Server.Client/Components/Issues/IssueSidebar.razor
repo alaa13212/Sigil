@@ -1,3 +1,4 @@
+@using Sigil.Application.Authorization
 @using Sigil.Application.Models.Issues
 @using Sigil.Application.Models.IssueTrackers
 @using Sigil.Application.Models.Projects
@@ -127,36 +128,64 @@
         </section>
     }
 
-    @if (_userTags.Count > 0)
+    @if (Tags.Varying.Count + Tags.Shared.Count > 0)
     {
-        <section class="panel px-4 py-3">
-            <h2 class="font-semibold mb-3">Tags</h2>
-            <div class="space-y-4">
-                @foreach (var group in _userTags)
-                {
-                    var topValues = group.Values.Take(MaxTagValues).ToList();
-                    var others = group.TotalCount - topValues.Sum(v => v.Count);
-                    <div>
-                        <h3 class="text-xs font-medium text-muted mb-1">@group.Key</h3>
+        <section class="panel px-4 py-3 space-y-4">
+            <h2 class="font-semibold">Tags</h2>
+            @foreach (var tag in Tags.Varying)
+            {
+                var topValues = tag.Group.Values.Take(MaxTagValues).ToList();
+                var others = tag.Group.TotalCount - topValues.Sum(v => v.Count);
+                <div>
+                    <h3 class="text-xs font-medium text-muted mb-1">@tag.Group.Key</h3>
+                    @if (tag.IsDifferentEveryTime)
+                    {
+                        <p class="text-[0.8125rem]">@tag.Group.Values.Count.ToString("N0") values, each in one event</p>
+                    }
+                    else
+                    {
                         <ul class="space-y-0.5">
                             @foreach (var value in topValues)
                             {
-                                <li class="@TagRowClass" style="@TagRowFill(value.Count, group.TotalCount)">
-                                    <span class="truncate" title="@value.Value"><TagLink ProjectId="Issue.ProjectId" Key="@group.Key" Value="@value.Value" /></span>
-                                    <span class="text-muted tabular-nums">@Percent(value.Count, group.TotalCount)</span>
+                                <li class="@TagRowClass" style="@TagRowFill(value.Count, tag.Total)">
+                                    <span class="truncate" title="@value.Value"><TagLink ProjectId="Issue.ProjectId" Key="@tag.Group.Key" Value="@value.Value" /></span>
+                                    <span class="text-muted tabular-nums">@Percent(value.Count, tag.Total)</span>
                                 </li>
                             }
                             @if (others > 0)
                             {
-                                <li class="@TagRowClass" style="@TagRowFill(others, group.TotalCount)">
-                                    <span class="text-muted">@(group.Values.Count > MaxTagValues ? $"{group.Values.Count - MaxTagValues} more" : "Others")</span>
-                                    <span class="text-muted tabular-nums">@Percent(others, group.TotalCount)</span>
+                                <li class="@TagRowClass" style="@TagRowFill(others, tag.Total)">
+                                    <span class="text-muted">@($"{tag.Group.Values.Count - MaxTagValues} more")</span>
+                                    <span class="text-muted tabular-nums">@Percent(others, tag.Total)</span>
+                                </li>
+                            }
+                            @if (tag.Missing > 0)
+                            {
+                                <li class="@TagRowClass" style="@TagRowFill(tag.Missing, tag.Total)">
+                                    <span class="text-muted italic">Not set</span>
+                                    <span class="text-muted tabular-nums">@Percent(tag.Missing, tag.Total)</span>
                                 </li>
                             }
                         </ul>
-                    </div>
-                }
-            </div>
+                    }
+                </div>
+            }
+            @if (Tags.Shared.Count > 0)
+            {
+                <div class="@(Tags.Varying.Count > 0 ? "pt-3 border-t border-line" : "")">
+                    @if (Issue.OccurrenceCount > 1)
+                    {
+                        <h3 class="text-xs font-medium text-muted mb-1.5">Same in every event</h3>
+                    }
+                    <dl class="grid grid-cols-[fit-content(45%)_minmax(0,1fr)] gap-x-4 gap-y-1 text-[0.8125rem]">
+                        @foreach (var tag in Tags.Shared)
+                        {
+                            <dt class="text-muted truncate" title="@tag.Key">@tag.Key</dt>
+                            <dd class="truncate text-right" title="@tag.Values[0].Value"><TagLink ProjectId="Issue.ProjectId" Key="@tag.Key" Value="@tag.Values[0].Value" /></dd>
+                        }
+                    </dl>
+                </div>
+            }
         </section>
     }
 </aside>
@@ -170,6 +199,9 @@
     [Parameter, EditorRequired] public IssueDetailResponse Issue { get; set; } = default!;
     [Parameter] public Guid CurrentUserId { get; set; }
 
+    /// <summary>The tags of the issue without those Sigil sets itself.</summary>
+    [Parameter] public IssueTagSpread Tags { get; set; } = IssueTagSpread.Empty;
+
     /// <summary>Distinct users in the events of the issue, or <c>null</c> while unknown.</summary>
     [Parameter] public int? AffectedUsers { get; set; }
 
@@ -181,7 +213,6 @@
     [Parameter] public EventCallback OnLinksChanged { get; set; }
 
     private List<IssueTagGroup> _systemTags = [];
-    private List<IssueTagGroup> _userTags = [];
     private bool _trackerError;
     private int _trackersProjectId;
     private bool _showCreateTaskModal;
@@ -194,7 +225,6 @@
     protected override async Task OnParametersSetAsync()
     {
         _systemTags = Issue.Tags.Where(t => SystemTags.IsSystemTag(t.Key)).ToList();
-        _userTags = Issue.Tags.Where(t => !SystemTags.IsSystemTag(t.Key)).OrderBy(t => t.Key).ToList();
 
         if (_trackersProjectId == Issue.ProjectId) return;
         _trackersProjectId = Issue.ProjectId;
@@ -224,7 +254,7 @@
         _trackerError = false;
         try
         {
-            _isAllowedToCreate = (await Access.GetAsync()).ReachesRoutesWithoutProject;
+            _isAllowedToCreate = (await Access.GetAsync()).OnProject(Issue.ProjectId, SigilPermissions.CanEditIssue);
             _trackerConfigs = await IssueTrackerService.GetConfigsAsync(Issue.ProjectId);
         }
         catch (Exception ex) when (ex is HttpRequestException or ArgumentException)

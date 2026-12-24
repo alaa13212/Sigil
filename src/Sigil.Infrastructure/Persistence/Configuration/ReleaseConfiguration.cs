@@ -8,6 +8,7 @@ internal class ReleaseConfiguration : IEntityTypeConfiguration<Release>
 {
     public void Configure(EntityTypeBuilder<Release> builder)
     {
-        builder.HasIndex(e => e.RawName).IsUnique();
+        // Two projects may ship the same release
+        builder.HasIndex(e => new { e.ProjectId, e.RawName }).IsUnique();
     }
 }

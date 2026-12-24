@@ -1,10 +1,16 @@
 using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 
 namespace Sigil.Domain.Entities;
 
+/// <summary>Somebody the events of one project name. Projects do not share them, as their teams may differ.</summary>
 public class EventUser
 {
-    [Key, StringLength(64)]
+    [ForeignKey(nameof(Project))]
+    public int ProjectId { get; set; }
+    public Project? Project { get; set; }
+
+    [StringLength(64)]
     public required string UniqueIdentifier { get; set; }
     
     [MaxLength(200)]

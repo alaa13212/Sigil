@@ -140,6 +140,9 @@ internal class MergeSetService(
             .FirstOrDefaultAsync(m => m.Id == mergeSetId)
             ?? throw new InvalidOperationException("Merge set not found.");
 
+        if (!await dbContext.Issues.AnyAsync(i => i.Id == issueId && i.MergeSetId == mergeSetId))
+            throw new InvalidOperationException("Issue not found in merge set.");
+
         mergeSet.PrimaryIssueId = issueId;
         await dbContext.SaveChangesAsync();
     }

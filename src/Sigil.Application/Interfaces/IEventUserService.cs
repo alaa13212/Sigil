@@ -5,5 +5,5 @@ namespace Sigil.Application.Interfaces;
 
 public interface IEventUserService
 {
-    Task<List<EventUser>> BulkGetOrCreateEventUsersAsync(IReadOnlyCollection<ParsedEventUser> eventUsers);
+    Task<List<EventUser>> BulkGetOrCreateEventUsersAsync(int projectId, IReadOnlyCollection<ParsedEventUser> eventUsers);
 }

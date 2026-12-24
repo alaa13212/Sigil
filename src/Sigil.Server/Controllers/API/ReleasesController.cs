@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
 using Sigil.Domain.Enums;
+using Sigil.Server.Authorization;
 using Sigil.Server.Framework;
 
 namespace Sigil.Server.Controllers.API;
@@ -24,6 +25,8 @@ public class ReleasesController(IReleaseHealthService releaseHealthService, IIss
         return Ok(result);
     }
 
+    [Authorize(Policy = SigilPermissions.CanViewProject)]
+    [OwnedByProject(ProjectResource.Release, "id")]
     [HttpGet("api/releases/{id:int}")]
     public async Task<IActionResult> GetRelease(int id)
     {
