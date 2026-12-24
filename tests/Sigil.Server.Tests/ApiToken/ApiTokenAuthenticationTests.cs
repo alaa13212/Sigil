@@ -333,5 +333,7 @@ public class ApiTokenAuthenticationTests
         public Task<List<ApiTokenSummary>> ListAsync(Guid userId) => Task.FromResult(new List<ApiTokenSummary>());
 
         public Task<bool> RevokeAsync(Guid userId, int tokenId) => Task.FromResult(false);
+
+        public Task RevokeAsync(string presentedToken) => throw new NotSupportedException();
     }
 }

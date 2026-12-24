@@ -14,6 +14,9 @@ public interface IApiTokenService
     /// <summary>Revokes a token owned by a user.</summary>
     Task<bool> RevokeAsync(Guid userId, int tokenId);
 
+    /// <summary>Revokes the presented token, for a program that gives up its own.</summary>
+    Task RevokeAsync(string presentedToken);
+
     /// <summary>Resolves a presented token to its owner, rejecting unknown, revoked and expired tokens.</summary>
     Task<ApiTokenIdentity?> AuthenticateAsync(string presentedToken);
 }
