@@ -14,6 +14,9 @@ internal sealed class CliHarness : HttpMessageHandler
 
     public Dictionary<string, string?> Variables { get; } = new() { ["SIGIL_URL"] = "https://sigil.test", ["SIGIL_TOKEN"] = "token" };
     public List<HttpRequestMessage> Requests { get; } = [];
+    public List<string> Bodies { get; } = [];
+    public List<Uri> Opened { get; } = [];
+    public bool InputRedirected { get; set; } = true;
     public int? Width { get; set; }
     public SettingsStore Settings => new(Path.Combine(_folder, "sigil", "config.json"));
 
@@ -44,6 +47,9 @@ internal sealed class CliHarness : HttpMessageHandler
             Settings = Settings,
             Variable = name => Variables.GetValueOrDefault(name),
             Prompt = (_, _) => _typed.TryDequeue(out var line) ? line : null,
+            InputRedirected = InputRedirected,
+            OpenBrowser = Opened.Add,
+            MachineName = "laptop",
             Width = Width,
             Time = new FixedTime(),
         });
@@ -51,12 +57,13 @@ internal sealed class CliHarness : HttpMessageHandler
         return (code, output.ToString(), error.ToString());
     }
 
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         Requests.Add(request);
-        return Task.FromResult(_answers.TryGetValue(request.RequestUri!.AbsolutePath, out var answer)
+        Bodies.Add(request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken));
+        return _answers.TryGetValue(request.RequestUri!.AbsolutePath, out var answer)
             ? answer()
-            : new HttpResponseMessage(HttpStatusCode.NotFound));
+            : new HttpResponseMessage(HttpStatusCode.NotFound);
     }
 
     protected override void Dispose(bool disposing)
@@ -68,5 +75,9 @@ internal sealed class CliHarness : HttpMessageHandler
     private sealed class FixedTime : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => Now;
+
+        /// <summary>Waiting takes no time.</summary>
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+            base.CreateTimer(callback, state, TimeSpan.Zero, period);
     }
 }

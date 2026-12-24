@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Sigil.Application.Models;
+using Sigil.Application.Models.Auth;
 using Sigil.Application.Models.Events;
 using Sigil.Domain.Enums;
 
@@ -95,32 +96,132 @@ internal sealed class CliApp(CliEnvironment environment)
 
     private Command CreateLogin()
     {
-        var command = new Command("login", "Connect to a server with an API token from Settings → API Tokens. Reads the token from the input when it is piped");
+        var withToken = new Option<bool>("--with-token") { Description = "Enter an API token from Settings → API Tokens in place of using the browser. Implied when the input is piped" };
+        var noBrowser = new Option<bool>("--no-browser") { Description = "Show the address to open, without opening it" };
+        var command = new Command("login", "Sign in to a server through the browser, or with an API token") { withToken, noBrowser };
         command.SetAction(async (parsed, ct) =>
         {
-            var address = parsed.GetValue(_url) ?? Variable(UrlVariable) ?? environment.Prompt("Address of the Sigil server", false);
-            var url = ParseUrl(address);
-            var token = environment.Prompt("API token", true)?.Trim();
-            if (string.IsNullOrEmpty(token)) throw new CliException("An API token is required. Create one in Settings → API Tokens.");
+            var previous = LoadReadable();
+            var url = ParseUrl(parsed.GetValue(_url) ?? Variable(UrlVariable) ?? PromptForUrl(previous));
+
+            var token = parsed.GetValue(withToken) || environment.InputRedirected
+                ? null
+                : await SignInWithBrowserAsync(url, open: !parsed.GetValue(noBrowser), ct);
+            var fromBrowser = token is not null;
+            token ??= PromptForToken();
 
             using var api = new SigilApi(environment.Http, url, token);
             var user = await api.GetUserAsync(ct);
-            environment.Settings.Save(new Settings(url.ToString(), token));
+            environment.Settings.Save(new Settings(url.ToString(), token, fromBrowser));
+
+            // Nothing knows the replaced token anymore
+            if (previous is { FromBrowser: true } && previous.Token != token) await TryRevokeAsync(previous, ct);
 
             environment.Error.WriteLine(Screen.Clean($"Connected to {url} as {user.Email}. The token is stored in {environment.Settings.Path}."));
             if (url.Scheme == Uri.UriSchemeHttp && !url.IsLoopback)
                 environment.Error.WriteLine("warning: this address is not encrypted, so others on the network can read the token.");
+            if (Variable(TokenVariable) is not null)
+                environment.Error.WriteLine($"warning: {TokenVariable} is set, and other commands use it in place of this login.");
         });
         return command;
     }
 
+    /// <returns>The token, or <c>null</c> when the server cannot sign in this way.</returns>
+    private async Task<string?> SignInWithBrowserAsync(Uri url, bool open, CancellationToken ct)
+    {
+        using var api = new SigilApi(environment.Http, url, null);
+        if (await api.StartLoginAsync(environment.MachineName, ct) is not { } login)
+        {
+            environment.Error.WriteLine("This server is too old to sign in through the browser. Create a token in Settings → API Tokens.");
+            return null;
+        }
+
+        var page = new Uri(url, $"{CliLoginDefaults.PagePath}?code={Uri.EscapeDataString(login.UserCode)}");
+        environment.Error.WriteLine(Screen.Clean($"Open {page.AbsoluteUri}\nand approve the login if it shows this code: {login.UserCode}\n"));
+        if (open) environment.OpenBrowser(page);
+        environment.Error.WriteLine("Waiting for your approval. Press Ctrl+C to cancel.");
+
+        while (true)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(login.Interval, 1, 60)), environment.Time, ct);
+            var result = await api.CompleteLoginAsync(login.DeviceCode, ct);
+            switch (result.Status)
+            {
+                case CliLoginStatus.Pending:
+                    continue;
+                case CliLoginStatus.Approved when result.Token is { } token:
+                    return token;
+                case CliLoginStatus.Denied:
+                    throw new CliException("The login was refused in the browser.");
+                default:
+                    throw new CliException("The login was not approved in time. Run 'sigil login' to try again.");
+            }
+        }
+    }
+
+    private string? PromptForUrl(Settings? previous)
+    {
+        if (previous is null) return environment.Prompt("Address of the Sigil server", false);
+
+        var typed = environment.Prompt($"Address of the Sigil server [{previous.Url}]", false);
+        return string.IsNullOrWhiteSpace(typed) ? previous.Url : typed;
+    }
+
+    private string PromptForToken()
+    {
+        var token = environment.Prompt("API token", true)?.Trim();
+        return string.IsNullOrEmpty(token)
+            ? throw new CliException("An API token is required. Create one in Settings → API Tokens, or run 'sigil login' in a terminal to use the browser.")
+            : token;
+    }
+
     private Command CreateLogout()
     {
-        var command = new Command("logout", "Forget the server and its token on this machine");
-        command.SetAction(_ => environment.Error.WriteLine(environment.Settings.Delete()
-            ? "Logged out. The token still works until you revoke it in Settings → API Tokens."
-            : "Not logged in."));
+        var command = new Command("logout", "Forget the server and its token on this machine, and revoke the token if the login made it");
+        command.SetAction(async (_, ct) =>
+        {
+            var settings = LoadReadable();
+            if (!environment.Settings.Delete())
+                environment.Error.WriteLine("Not logged in.");
+            else if (settings is { FromBrowser: true } && await TryRevokeAsync(settings, ct))
+                environment.Error.WriteLine("Logged out, and revoked the token.");
+            else
+                environment.Error.WriteLine("Logged out. The token still works until you revoke it in Settings → API Tokens.");
+        });
         return command;
+    }
+
+    /// <summary>The stored login, or <c>null</c> also when its file is damaged and about to be replaced.</summary>
+    private Settings? LoadReadable()
+    {
+        try
+        {
+            return environment.Settings.Load();
+        }
+        catch (CliException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Revokes a token that is no longer stored. A server that is gone must not keep the user from going on.</summary>
+    private async Task<bool> TryRevokeAsync(Settings settings, CancellationToken ct)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        try
+        {
+            using var api = new SigilApi(environment.Http, ParseUrl(settings.Url), null);
+            return await api.RevokeAsync(settings.Token, timeout.Token);
+        }
+        catch (CliException)
+        {
+            return false;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return false;
+        }
     }
 
     private Command CreateStatus()

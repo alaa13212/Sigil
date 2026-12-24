@@ -186,11 +186,16 @@ curl -fsSL https://github.com/alaa13212/Sigil/releases/latest/download/sigil-cli
 
 ### Connect
 
-Create a token in **Settings → API Tokens**, then:
-
 ```bash
 sigil login --url https://sigil.example.com
 ```
+
+This opens Sigil in your browser, where you sign in as usual and approve the code that the terminal shows.
+On a machine without a browser, open the address it prints on any other device. The login lasts 90 days and
+appears in **Settings → API Tokens**. `sigil logout` revokes it.
+
+To use a token you created in **Settings → API Tokens** instead, run `sigil login --with-token`, or pipe the
+token in.
 
 The token is stored in your user profile, readable only by you. A script can set `SIGIL_URL` and
 `SIGIL_TOKEN` instead, which take precedence. `SIGIL_PROJECT` sets the default for `--project`.

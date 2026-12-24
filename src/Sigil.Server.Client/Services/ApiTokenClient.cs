@@ -26,6 +26,9 @@ public class ApiTokenClient(HttpClient http) : IApiTokenService
         return response.IsSuccessStatusCode;
     }
 
+    public Task RevokeAsync(string presentedToken)
+        => throw new NotSupportedException("The interface revokes tokens by their id.");
+
     public Task<ApiTokenIdentity?> AuthenticateAsync(string presentedToken)
         => throw new NotSupportedException("API tokens are authenticated on the server.");
 }

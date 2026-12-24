@@ -78,6 +78,23 @@ public class ApiTokenServiceTests(TestDatabaseFixture fixture)
         storedValues.Should().NotContain(created.Token);
     }
 
+    [Fact]
+    public async Task RevokeAsync_OfAPresentedToken_EndsOnlyThatOne()
+    {
+        await using var ctx = Ctx();
+        var user = await TestHelper.CreateUserAsync(ctx);
+        var service = Create(ctx);
+        var revoked = await service.CreateAsync(user.Id, "CLI");
+        var kept = await service.CreateAsync(user.Id, "CI token");
+
+        await service.RevokeAsync(revoked.Token);
+        await service.RevokeAsync("unknown");
+
+        await using var verify = Ctx();
+        (await Create(verify).AuthenticateAsync(revoked.Token)).Should().BeNull();
+        (await Create(verify).AuthenticateAsync(kept.Token)).Should().NotBeNull();
+    }
+
     // ── List ───────────────────────────────────────────────────────────────────
 
     [Fact]

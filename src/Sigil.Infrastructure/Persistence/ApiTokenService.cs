@@ -59,6 +59,15 @@ internal class ApiTokenService(SigilDbContext db, IDateTime dateTime) : IApiToke
         return true;
     }
 
+    public async Task RevokeAsync(string presentedToken)
+    {
+        string hash = HashToken(presentedToken);
+        DateTime now = dateTime.UtcNow;
+        await db.ApiTokens
+            .Where(t => t.TokenHash == hash && t.RevokedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now));
+    }
+
     public async Task<ApiTokenIdentity?> AuthenticateAsync(string presentedToken)
     {
         if (string.IsNullOrWhiteSpace(presentedToken))

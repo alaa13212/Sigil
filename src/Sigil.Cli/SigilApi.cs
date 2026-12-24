@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Sigil.Application.Models;
@@ -11,16 +12,18 @@ using Sigil.Application.Models.Releases;
 
 namespace Sigil.Cli;
 
-/// <summary>Reads from a Sigil server with an API token.</summary>
+/// <summary>Reads from a Sigil server with an API token, or signs in to get one.</summary>
 internal sealed class SigilApi : IDisposable
 {
     private readonly HttpClient _http;
 
-    public SigilApi(HttpMessageHandler handler, Uri url, string token)
+    public SigilApi(HttpMessageHandler handler, Uri url, string? token)
     {
         _http = new HttpClient(handler, disposeHandler: false) { BaseAddress = url, Timeout = TimeSpan.FromSeconds(60) };
         _http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         _http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("sigil-cli", null));
+
+        if (token is null) return;
 
         // The value comes from a person, and one with a line break must not end up in the message of an exception
         if (!_http.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", $"Bearer {token}") || token.Any(c => c is <= ' ' or > '~'))
@@ -28,6 +31,21 @@ internal sealed class SigilApi : IDisposable
     }
 
     public Uri Url => _http.BaseAddress!;
+
+    /// <returns>The codes of a new login, or <c>null</c> when the server is too old to sign in through the browser.</returns>
+    public Task<StartCliLoginResponse?> StartLoginAsync(string clientName, CancellationToken ct) =>
+        PostAsync("api/cli-login", new StartCliLoginRequest(clientName), CliJson.Shared.StartCliLoginRequest, CliJson.Shared.StartCliLoginResponse, ct);
+
+    public async Task<CompleteCliLoginResponse> CompleteLoginAsync(string deviceCode, CancellationToken ct) =>
+        await PostAsync("api/cli-login/token", new CompleteCliLoginRequest(deviceCode), CliJson.Shared.CompleteCliLoginRequest, CliJson.Shared.CompleteCliLoginResponse, ct)
+            ?? throw NotSigil();
+
+    /// <returns>Whether the server revoked the token.</returns>
+    public Task<bool> RevokeAsync(string token, CancellationToken ct) =>
+        SendAsync(new HttpRequestMessage(HttpMethod.Post, "api/cli-login/revoke")
+        {
+            Content = JsonContent.Create(new RevokeCliTokenRequest(token), CliJson.Shared.RevokeCliTokenRequest),
+        }, response => Task.FromResult(response.IsSuccessStatusCode), ct);
 
     public Task<UserInfo> GetUserAsync(CancellationToken ct) =>
         GetAsync("api/account/me", CliJson.Shared.UserInfo, "The account", ct);
@@ -70,16 +88,30 @@ internal sealed class SigilApi : IDisposable
             // The server does not tell the two apart
             ?? throw new CliException($"{what} does not exist, or you have no access to it.");
 
-    private async Task<T?> FindAsync<T>(string path, JsonTypeInfo<T> type, CancellationToken ct) where T : class
+    private Task<T?> FindAsync<T>(string path, JsonTypeInfo<T> type, CancellationToken ct) where T : class =>
+        SendAsync(new HttpRequestMessage(HttpMethod.Get, path), response => ReadAsync(response, type, ct), ct);
+
+    private Task<T?> PostAsync<TBody, T>(string path, TBody body, JsonTypeInfo<TBody> bodyType, JsonTypeInfo<T> type, CancellationToken ct) where T : class =>
+        SendAsync(new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(body, bodyType) }, response => ReadAsync(response, type, ct), ct);
+
+    private async Task<T?> ReadAsync<T>(HttpResponseMessage response, JsonTypeInfo<T> type, CancellationToken ct) where T : class
+    {
+        if (IsMissing(response)) return null;
+
+        await using var body = await response.Content.ReadAsStreamAsync(ct);
+        return await JsonSerializer.DeserializeAsync(body, type, ct) ?? throw NotSigil();
+    }
+
+    /// <summary>Sends a request and reads its answer, which is a success or not found. Everything else is explained.</summary>
+    private async Task<T> SendAsync<T>(HttpRequestMessage request, Func<HttpResponseMessage, Task<T>> read, CancellationToken ct)
     {
         try
         {
-            using var response = await _http.GetAsync(path, HttpCompletionOption.ResponseHeadersRead, ct);
-            if (response.StatusCode == HttpStatusCode.NotFound) return null;
-            if (!response.IsSuccessStatusCode) throw await FailureAsync(response, ct);
+            using var _ = request;
+            using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (!response.IsSuccessStatusCode && !IsMissing(response)) throw await FailureAsync(response, ct);
 
-            await using var body = await response.Content.ReadAsStreamAsync(ct);
-            return await JsonSerializer.DeserializeAsync(body, type, ct) ?? throw NotSigil();
+            return await read(response);
         }
         catch (JsonException)
         {
@@ -95,16 +127,22 @@ internal sealed class SigilApi : IDisposable
         }
     }
 
+    /// <summary>A server without the endpoint of a POST refuses the method, since its pages take every address for a GET.</summary>
+    private static bool IsMissing(HttpResponseMessage response) =>
+        response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed;
+
     private async Task<CliException> FailureAsync(HttpResponseMessage response, CancellationToken ct)
     {
         switch (response.StatusCode)
         {
             case HttpStatusCode.Unauthorized:
-                return new CliException($"{Url} did not accept the API token. It may be revoked or expired: create one in Settings → API Tokens, then run 'sigil login'.");
+                return new CliException($"{Url} did not accept the API token. It may be revoked or expired. Run 'sigil login' to sign in again, or replace the token in SIGIL_TOKEN if you set it.");
             case HttpStatusCode.Forbidden:
                 return new CliException("The API token does not give access to this.");
             case >= HttpStatusCode.MultipleChoices and < HttpStatusCode.BadRequest:
                 return new CliException($"{Url} redirects to {response.Headers.Location}. Use the address it redirects to.");
+            case HttpStatusCode.TooManyRequests:
+                return new CliException($"{Url} is busy. Try again in a few minutes.");
             case HttpStatusCode.BadRequest:
                 var error = await ReadErrorAsync(response, ct);
                 return new CliException(error ?? "The server refused the request as invalid.");
