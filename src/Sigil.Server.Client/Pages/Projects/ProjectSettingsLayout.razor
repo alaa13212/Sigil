@@ -1,4 +1,7 @@
+@using Sigil.Application.Authorization
 @using Sigil.Server.Client.Extensions
+@using Sigil.Server.Client.Services
+@inject AccessDirectory Access
 @inherits LayoutComponentBase
 @layout MainLayout
 
@@ -7,12 +10,24 @@
 <div class="grid grid-cols-1 md:grid-cols-[11rem_minmax(0,1fr)] md:gap-10 items-start">
     <SettingsNav Groups="Groups" />
     <div class="min-w-0 max-w-4xl">
-        @Body
+        @if (_canManage is false)
+        {
+            <div class="alert alert-info mb-6">
+                <Icon Name="info" />
+                <span>You can look at these settings. Only an admin or owner of the project's team can change them.</span>
+            </div>
+        }
+        <CascadingValue Name="@ManageOnly.Name" Value="_canManage is true">
+            @Body
+        </CascadingValue>
     </div>
 </div>
 
 @code {
     [Parameter] public int ProjectId { get; set; }
+
+    /// <summary>Whether the reader may change the settings, or <c>null</c> until that is known.</summary>
+    private bool? _canManage;
 
     private IReadOnlyList<SettingsNav.SettingsGroup> Groups =>
     [
@@ -45,10 +60,12 @@
 
     private SettingsNav.SettingsLink Link(string label, string path) => new(label, $"/projects/{ProjectId}/settings{path}");
 
-    protected override void OnParametersSet()
+    protected override async Task OnParametersSetAsync()
     {
         // A layout gets no route parameters of its own, so the id is read from the page it wraps
         if (Body != null && Body.TryGetRouteData(out var routeData) && routeData.RouteValues.TryGetValue(nameof(ProjectId), out var projectId))
             ProjectId = Convert.ToInt32(projectId);
+
+        _canManage = (await Access.GetAsync()).OnProject(ProjectId, SigilPermissions.CanManageProject);
     }
 }

@@ -17,11 +17,7 @@
 }
 else if (loadError is not null)
 {
-    <div class="alert alert-error">
-        <Icon Name="circle-alert" />
-        <span>@loadError</span>
-        <button type="button" class="btn btn-sm" @onclick="LoadReleaseAsync">Retry</button>
-    </div>
+    <LoadError Message="@loadError" Retry="LoadReleaseAsync" />
 }
 else if (release is null)
 {
@@ -46,7 +42,7 @@ else
         }
         @Fact("Events", @<text>@release.TotalEvents.ToString("N0")</text>)
         @Fact("First seen", @<RelativeTime Value="release.FirstSeenAt" />)
-        @if (!string.IsNullOrEmpty(release.SemanticVersion) && release.SemanticVersion != release.RawName)
+        @if (!string.IsNullOrEmpty(release.SemanticVersion) && !release.RawName.Contains(release.SemanticVersion))
         {
             @Fact("Version", @<text>@release.SemanticVersion</text>)
         }
@@ -79,7 +75,11 @@ else
         }
     </dl>
 
-    @if (_releaseHistogram is not null)
+    @if (_histogramFailed)
+    {
+        <div class="mb-6"><LoadError Message="Could not load the chart of this release." Retry="ReloadHistogramAsync" /></div>
+    }
+    else if (_releaseHistogram is not null)
     {
         <section class="panel px-4 py-3 mb-6">
             <h2 class="font-semibold mb-1">Events of the top issues</h2>
@@ -106,9 +106,9 @@ else
                     {
                         <tr class="relative hover:bg-base-content/4" data-row>
                             <td>
-                                <div class="flex items-center gap-2.5 min-w-0">
+                                <div class="flex flex-wrap sm:flex-nowrap items-center gap-x-2.5 gap-y-1 min-w-0">
                                     <SeverityBadge Level="issue.Level" />
-                                    <a class="stretched-link truncate" href="/projects/@ProjectId/issues/@issue.IssueId" data-row-link>
+                                    <a class="stretched-link truncate max-sm:flex-1 min-w-0" href="/projects/@ProjectId/issues/@issue.IssueId" data-row-link>
                                         @if (!string.IsNullOrEmpty(issue.ExceptionType))
                                         {
                                             <span class="font-semibold mr-1">@issue.ExceptionType</span>
@@ -117,7 +117,7 @@ else
                                     </a>
                                     @if (issue.IsNew)
                                     {
-                                        <span class="tint ml-auto shrink-0" style="--tint: var(--color-accent)">New in this release</span>
+                                        <span class="max-sm:basis-full sm:ml-auto shrink-0"><span class="tint" style="--tint: var(--color-accent)">New in this release</span></span>
                                     }
                                 </div>
                             </td>
@@ -127,6 +127,10 @@ else
                 </tbody>
             </table>
         </div>
+    }
+    else
+    {
+        <div class="panel"><EmptyState Icon="circle-check" Title="No issues in this release" Description="Nothing it reported is stored any more, or it has not reported an error yet." /></div>
     }
 }
 
@@ -162,6 +166,7 @@ else
     private bool loading = true;
     private string? loadError;
     private TimeSeries? _releaseHistogram;
+    private bool _histogramFailed;
     private int _loadedReleaseId;
     private TimeSeriesChartView? _loadedView;
 
@@ -174,7 +179,7 @@ else
                 _loadedView = ChartView;
                 _releaseHistogram = null;
                 if (release.TopIssues.Count > 0)
-                    await LoadHistogramAsync(release.TopIssues.Select(i => i.IssueId).ToList());
+                    await ReloadHistogramAsync();
             }
 
             return;
@@ -208,8 +213,10 @@ else
            await LoadCommitInfoAsync(release.CommitSha);
 
         if (release?.TopIssues.Count > 0)
-            await LoadHistogramAsync(release.TopIssues.Select(i => i.IssueId).ToList());
+            await ReloadHistogramAsync();
     }
+
+    private Task ReloadHistogramAsync() => LoadHistogramAsync(release!.TopIssues.Select(i => i.IssueId).ToList());
 
     private async Task LoadCommitInfoAsync(string commitSha)
     {
@@ -226,6 +233,7 @@ else
 
     private async Task LoadHistogramAsync(List<int> issueIds)
     {
+        _histogramFailed = false;
         try
         {
             var bulk = await IssueService.GetBulkHistogramsAsync(issueIds, ChartView.RangeDays, ChartView.Granularity);
@@ -248,7 +256,7 @@ else
         }
         catch (Exception ex) when (ex is HttpRequestException or ArgumentException)
         {
-            // the chart is best-effort; the release itself is already loaded
+            _histogramFailed = true;
         }
     }
 

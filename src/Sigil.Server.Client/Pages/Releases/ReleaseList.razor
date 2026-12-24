@@ -47,7 +47,7 @@ else
                     <tr class="relative hover:bg-base-content/4" data-row>
                         <td class="w-full">
                             <a class="stretched-link font-mono font-semibold break-all" href="/projects/@ProjectId/releases/@r.Id" data-row-link>@r.RawName</a>
-                            @if (!string.IsNullOrEmpty(r.SemanticVersion) && r.SemanticVersion != r.RawName)
+                            @if (!string.IsNullOrEmpty(r.SemanticVersion) && !r.RawName.Contains(r.SemanticVersion))
                             {
                                 <div class="text-muted">Version @r.SemanticVersion</div>
                             }

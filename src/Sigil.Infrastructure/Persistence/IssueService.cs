@@ -685,7 +685,7 @@ internal class IssueService(
             releaseInfo?.FirstRelease, releaseInfo?.LastRelease,
             mergeSetResponse,
             externalLinks,
-            IssueTitle.Pattern(issue.Title));
+            IssueTitle.Pattern(issue.Title, issue.SuggestedEventMessage));
     }
 
     public async Task<List<IssueSummary>> GetSimilarIssuesAsync(int issueId)

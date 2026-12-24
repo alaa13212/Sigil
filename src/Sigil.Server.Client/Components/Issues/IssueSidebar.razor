@@ -6,6 +6,7 @@
 @inject IIssueTrackerService IssueTrackerService
 @inject ITagValueFormatter TagValueFormatter
 @inject ActionRunner Actions
+@inject AccessDirectory Access
 
 <aside class="space-y-4 min-w-0" aria-label="Issue details">
     <section class="panel px-4 py-3">
@@ -85,12 +86,12 @@
             <button type="button" class="btn btn-xs" @onclick="LoadTrackerConfigsAsync">Retry</button>
         </div>
     }
-    @if (_trackerConfigs.Count > 0 || Issue.ExternalLinks?.Count > 0)
+    @if (CanCreateTicket || Issue.ExternalLinks?.Count > 0)
     {
         <section class="panel px-4 py-3">
             <div class="flex items-center justify-between mb-1 min-h-6">
                 <h2 class="font-semibold">Linked tickets</h2>
-                @if (_trackerConfigs.Count > 0)
+                @if (CanCreateTicket)
                 {
                     <Menu TriggerClass="btn btn-xs btn-ghost -mr-2" AlignEnd="true">
                         <Trigger><Icon Name="plus" Class="size-3.5" />Create</Trigger>
@@ -186,6 +187,9 @@
     private bool _showCreateTaskModal;
     private IssueTrackerConfigResponse? _selectedTrackerConfig;
     private List<IssueTrackerConfigResponse> _trackerConfigs = [];
+    private bool _isAllowedToCreate;
+
+    private bool CanCreateTicket => _isAllowedToCreate && _trackerConfigs.Count > 0;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -218,7 +222,11 @@
     private async Task LoadTrackerConfigsAsync()
     {
         _trackerError = false;
-        try { _trackerConfigs = await IssueTrackerService.GetConfigsAsync(Issue.ProjectId); }
+        try
+        {
+            _isAllowedToCreate = (await Access.GetAsync()).ReachesRoutesWithoutProject;
+            _trackerConfigs = await IssueTrackerService.GetConfigsAsync(Issue.ProjectId);
+        }
         catch (Exception ex) when (ex is HttpRequestException or ArgumentException)
         {
             _trackerConfigs = [];

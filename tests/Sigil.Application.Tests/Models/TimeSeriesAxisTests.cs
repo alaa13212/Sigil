@@ -204,43 +204,46 @@ public class TimeSeriesAxisTests
         ticks.Should().Equal(0, 1, 2);
     }
 
+    [Fact]
+    public void FittingTicks_OnARoomyAxis_AreTheDesiredNumber()
+    {
+        TimeSeriesAxis.FittingTicks(24, 900, 6).Should().Equal(0, 5, 9, 14, 18, 23);
+        TimeSeriesAxis.FittingTicks(24, 900, 6, desiredTicks: 3).Should().HaveCount(3);
+    }
+
     [Theory]
-    [InlineData(600, 6, 6)]
-    [InlineData(200, 6, 4)]
-    [InlineData(60, 6, 2)]
-    [InlineData(10, 6, 2)]
-    [InlineData(600, 3, 6)]
-    public void TickCount_ShrinksUntilLabelsCannotTouch(int axisWidth, int widestLabel, int expected)
+    [InlineData(14, 270, 6)]
+    [InlineData(14, 310, 6)]
+    [InlineData(24, 280, 13)]
+    [InlineData(7, 200, 6)]
+    [InlineData(90, 700, 6)]
+    [InlineData(28, 500, 13)]
+    [InlineData(2, 240, 6)]
+    public void FittingTicks_NeverLetTwoLabelsTouch(int pointCount, int axisWidth, int labelLength)
     {
-        TimeSeriesAxis.MaxTicksForWidth(axisWidth, widestLabel).Should().Be(expected);
-    }
+        var labelWidth = labelLength * TimeSeriesAxis.CharWidthPixels;
+        var ticks = TimeSeriesAxis.FittingTicks(pointCount, axisWidth, labelLength);
 
-    [Fact]
-    public void TickCount_NeverExceedsTheRequestedTickBudget()
-    {
-        TimeSeriesAxis.MaxTicksForWidth(600, 6, 3).Should().Be(3);
-    }
-
-    [Fact]
-    public void TickCount_NarrowAxis_StillLabelsBothEnds()
-    {
-        TimeSeriesAxis.MaxTicksForWidth(20, 14).Should().Be(2);
-    }
-
-    [Fact]
-    public void TickCount_SpacedTicksFitTheAxis()
-    {
-        // 500px of axis, 11 characters per label, six labels: every gap must clear a label.
-        var axisWidth = 500;
-        var labelWidth = 11 * TimeSeriesAxis.CharWidthPixels;
-        var ticks = TimeSeriesAxis.TickIndices(24, TimeSeriesAxis.MaxTicksForWidth(axisWidth, 11));
-
-        ticks.Should().HaveCount(6);
-        for (var i = 1; i < ticks.Count; i++)
+        ticks.Should().StartWith(0).And.EndWith(pointCount - 1);
+        var starts = ticks.Select(index =>
         {
-            var gap = (ticks[i] - ticks[i - 1]) * axisWidth / 23.0;
-            gap.Should().BeGreaterThanOrEqualTo(labelWidth);
-        }
+            // The labels at the edges grow inwards, so they reach further than the ones between them
+            var centre = (index + 0.5) * axisWidth / pointCount;
+            return index == 0 ? centre : index == pointCount - 1 ? centre - labelWidth : centre - labelWidth / 2.0;
+        }).ToList();
+        starts.Zip(starts.Skip(1)).Should().OnlyContain(pair => pair.Second - pair.First > labelWidth);
+    }
+
+    [Fact]
+    public void FittingTicks_WithoutRoomForBothEnds_LabelTheLastBucketOnly()
+    {
+        TimeSeriesAxis.FittingTicks(14, 60, 6).Should().Equal(13);
+    }
+
+    [Fact]
+    public void FittingTicks_SinglePoint_LabelsIt()
+    {
+        TimeSeriesAxis.FittingTicks(1, 200, 6).Should().Equal(0);
     }
 
     // ── Label alignment ────────────────────────────────────────────────────────

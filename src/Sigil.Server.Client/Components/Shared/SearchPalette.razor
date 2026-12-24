@@ -1,5 +1,8 @@
 @implements IAsyncDisposable
+@using Sigil.Application.Authorization
+@using Sigil.Application.Models.Auth
 @using Sigil.Application.Models.Search
+@using Sigil.Server.Client.Services
 @using Sigil.Application.Models.Events
 @using System.Text.Json
 @using System.Text.RegularExpressions
@@ -9,6 +12,7 @@
 @inject IEventService EventService
 @inject IUserPreferenceService Preferences
 @inject AuthenticationStateProvider AuthStateProvider
+@inject AccessDirectory Access
 
 <ModalBase IsOpen="_isOpen" OnClose="Close" Size="ModalSize.Medium" BoxClass="flex flex-col p-0 h-[85dvh] md:h-[min(36rem,80dvh)]">
     <div class="flex items-center gap-3 px-4 h-14 shrink-0 border-b border-line">
@@ -201,9 +205,13 @@
     private DotNetObjectReference<SearchPalette>? _dotNetRef;
 
     private bool _isAdmin;
+    private UserAccess? _access;
     private bool _failed;
 
     private IEnumerable<StaticPage> AvailablePages => _isAdmin ? GlobalPages.Concat(AdminPages) : GlobalPages;
+
+    private bool CanOpenProjectPages =>
+        _currentProjectId is { } id && _access?.OnProject(id, SigilPermissions.CanViewProject) == true;
 
     private void BuildSections()
     {
@@ -218,9 +226,9 @@
                     _recents.Select(r => new SearchResult(r.Label, r.Url, r.Type, IsRecent: true, SourceRecent: r)).ToList(),
                     OnClearAll: ClearAllRecentsAsync));
 
-            if (_currentProjectId.HasValue && !_scopeAll)
+            if (CanOpenProjectPages && !_scopeAll)
                 sections.Add(new SearchResultSection("This project",
-                    ProjectPages.Select(p => new SearchResult(p.Name, $"/projects/{_currentProjectId.Value}/{p.Path}", "page")).ToList()));
+                    ProjectPages.Select(p => new SearchResult(p.Name, $"/projects/{_currentProjectId}/{p.Path}", "page")).ToList()));
 
             sections.Add(new SearchResultSection("Pages",
                 AvailablePages.Select(p => new SearchResult(p.Name, p.Url, "page")).ToList()));
@@ -390,7 +398,10 @@
     {
         _isOpen = !_isOpen;
         if (_isOpen)
+        {
             _ = FocusInputAsync();
+            _ = LoadAccessAsync();
+        }
         else
             ResetState();
         InvokeAsync(StateHasChanged);
@@ -411,6 +422,14 @@
     {
         if (_module is not null)
             await _module.InvokeVoidAsync("focusInput", "search-palette-input");
+    }
+
+    /// <summary>Reads what the user can open each time, as a role may have changed since the palette was last used.</summary>
+    private async Task LoadAccessAsync()
+    {
+        _access = await Access.GetAsync();
+        BuildSections();
+        StateHasChanged();
     }
 
     private void Close()
@@ -468,10 +487,10 @@
             if (pg.Name.Contains(q, StringComparison.OrdinalIgnoreCase))
                 results.Add(pg);
 
-        if (_currentProjectId.HasValue)
+        if (CanOpenProjectPages)
             foreach (var (name, path) in ProjectPages)
                 if (name.Contains(q, StringComparison.OrdinalIgnoreCase))
-                    results.Add(new StaticPage(name, $"/projects/{_currentProjectId.Value}/{path}"));
+                    results.Add(new StaticPage(name, $"/projects/{_currentProjectId}/{path}"));
 
         return results;
     }

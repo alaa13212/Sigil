@@ -14,50 +14,36 @@
     {
         <SkeletonRows Count="4" />
     }
+    else if (failed)
+    {
+        <LoadError Message="Could not load the alert history of this project." Retry="Load" />
+    }
     else if (response is null || response.Items.Count == 0)
     {
-        <div class="panel"><EmptyState Icon="history" Title="No alerts fired yet" Description="Alerts will appear here once your rules trigger." /></div>
+        <div class="panel"><EmptyState Icon="history" Title="No alerts sent yet" Description="Each alert is listed here with its result once a rule of this project fires." /></div>
     }
     else
     {
-        <div class="panel overflow-x-auto">
-            <table class="table table-sm">
-                <thead>
-                    <tr>
-                        <th>Time</th>
-                        <th>Rule</th>
-                        <th>Issue</th>
-                        <th>Status</th>
-                        <th>Error</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var h in response.Items)
-                    {
-                        <tr>
-                            <td class="text-sm"><RelativeTime Value="h.FiredAt" /></td>
-                            <td class="font-medium text-sm">@h.AlertRuleName</td>
-                            <td class="text-sm">
-                                @if (h.IssueId.HasValue)
-                                {
-                                    <a href="/projects/@ProjectId/issues/@h.IssueId" class="link link-hover text-muted truncate max-w-xs block">
-                                        @(h.IssueTitle ?? $"#{h.IssueId}")
-                                    </a>
-                                }
-                                else
-                                {
-                                    <span class="text-muted">—</span>
-                                }
-                            </td>
-                            <td>
-                                <span class="tint" style="--tint: @StatusColor(h.Status)">@h.Status</span>
-                            </td>
-                            <td class="text-muted max-w-xs truncate" title="@h.ErrorMessage">@(h.ErrorMessage ?? "—")</td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
+        <ul class="panel divide-y divide-line">
+            @foreach (var h in response.Items)
+            {
+                <li class="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-4 py-3">
+                    <span class="w-20"><span class="tint" style="--tint: @StatusColor(h.Status)">@h.Status</span></span>
+                    <div class="flex-1 min-w-0 basis-52">
+                        <div class="font-medium break-words">@h.AlertRuleName</div>
+                        @if (h.IssueId.HasValue)
+                        {
+                            <a href="/projects/@ProjectId/issues/@h.IssueId" class="block truncate text-muted hover:text-base-content underline underline-offset-4">@(string.IsNullOrEmpty(h.IssueTitle) ? $"Issue {h.IssueId}" : h.IssueTitle)</a>
+                        }
+                        @if (!string.IsNullOrEmpty(h.ErrorMessage))
+                        {
+                            <div class="@(h.Status == AlertDeliveryStatus.Failed ? "text-error" : "text-muted") break-words">@h.ErrorMessage</div>
+                        }
+                    </div>
+                    <span class="text-muted whitespace-nowrap"><RelativeTime Value="h.FiredAt" /></span>
+                </li>
+            }
+        </ul>
 
         <Pagination Page="Page" TotalCount="response.TotalCount" PageSize="PageSize" />
     }
@@ -69,6 +55,7 @@
 
     private PagedResponse<AlertHistoryResponse>? response;
     private bool loading = true;
+    private bool failed;
     private const int PageSize = 50;
 
     protected override async Task OnParametersSetAsync()
@@ -80,7 +67,9 @@
     private async Task Load()
     {
         loading = true;
-        response = await AlertService.GetAlertHistoryAsync(ProjectId, Page, PageSize);
+        failed = false;
+        try { response = await AlertService.GetAlertHistoryAsync(ProjectId, Page, PageSize); }
+        catch (HttpRequestException) { failed = true; }
         loading = false;
     }
 

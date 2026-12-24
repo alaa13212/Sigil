@@ -5,13 +5,14 @@
 @inject IReleaseHealthService ReleaseHealthService
 @inject NavigationManager NavigationManager
 
+@* The events of one issue share the page with it, so their filters stay folded and leave a chip when set. *@
 <div class="flex flex-wrap gap-2 items-center mb-3">
     <SearchBox ProjectId="ProjectId" Value="@Query.Search" Searched="ApplySearch" Class="flex-1 sm:basis-64" Label="Search events" Placeholder="Search, or filter by tag" />
-    <button type="button" class="btn btn-sm sm:hidden" aria-expanded="@(showFilters ? "true" : "false")" @onclick="() => showFilters = !showFilters">
+    <button type="button" class="btn btn-sm @(IssueId is null ? "sm:hidden" : "")" aria-expanded="@(showFilters ? "true" : "false")" @onclick="() => showFilters = !showFilters">
         <Icon Name="funnel" />Filters
     </button>
 
-    <div class="@(showFilters ? "basis-full flex flex-wrap gap-2 sm:contents" : "hidden sm:contents")">
+    <div class="@FilterClass">
     <form class="basis-44 max-sm:basis-full" @onsubmit="ApplyEventId" @onsubmit:preventDefault>
         <input type="text" class="input input-sm w-full font-mono" placeholder="Event ID" aria-label="Event ID"
                @bind="eventIdText" @bind:event="oninput" />
@@ -43,7 +44,10 @@
     </div>
 </div>
 
-<ActiveFilterChips Chips="SearchChips" Dismissed="RemoveTagFilter" />
+@if (Chips.Count > 0)
+{
+    <div class="mb-3"><ActiveFilterChips Chips="Chips" Dismissed="DismissChip" /></div>
+}
 
 @if (Error is not null)
 {
@@ -194,7 +198,36 @@ else
     private static string SortKey((string Label, EventSortBy SortBy, bool Descending) option) =>
         $"{option.SortBy}:{(option.Descending ? "desc" : "asc")}";
 
-    private IReadOnlyList<ActiveFilterChip> SearchChips => SearchTokenChips.FromSearch(Query.Search);
+    private string FilterClass => (showFilters, IssueId) switch
+    {
+        (true, null)  => "basis-full flex flex-wrap gap-2 sm:contents",
+        (false, null) => "hidden sm:contents",
+        (true, _)     => "basis-full flex flex-wrap gap-2",
+        _             => "hidden",
+    };
+
+    /// <summary>One chip per filter in effect that its own control does not show.</summary>
+    private IReadOnlyList<ActiveFilterChip> Chips
+    {
+        get
+        {
+            var chips = new List<ActiveFilterChip>();
+            if (IssueId is not null)
+            {
+                if (Query.Level is { } level)
+                    chips.Add(new ActiveFilterChip(ActiveFilterKind.Level, level.ToString()));
+                if (Query.ReleaseId is { } releaseId)
+                    chips.Add(new ActiveFilterChip(ActiveFilterKind.Release, $"Release {_releases.FirstOrDefault(r => r.Id == releaseId)?.RawName ?? "selected"}"));
+                if (ShowRange && IssueFilterChips.DescribeRange(Query.Since, Query.Until, DateTimeOffset.UtcNow) is { } range)
+                    chips.Add(new ActiveFilterChip(ActiveFilterKind.DateRange, range));
+                if (!string.IsNullOrEmpty(Query.EventId))
+                    chips.Add(new ActiveFilterChip(ActiveFilterKind.EventId, $"Event {Query.EventId}"));
+            }
+
+            chips.AddRange(SearchTokenChips.FromSearch(Query.Search));
+            return chips;
+        }
+    }
 
     protected override async Task OnParametersSetAsync()
     {
@@ -247,6 +280,15 @@ else
 
     private Task ApplyEventId() =>
         Emit(Query with { EventId = string.IsNullOrWhiteSpace(eventIdText) ? null : eventIdText.Trim() });
+
+    private Task DismissChip(ActiveFilterChip chip) => chip.Kind switch
+    {
+        ActiveFilterKind.Level     => Emit(Query with { Level = null }),
+        ActiveFilterKind.Release   => Emit(Query with { ReleaseId = null }),
+        ActiveFilterKind.DateRange => Emit(Query with { Since = null, Until = null }),
+        ActiveFilterKind.EventId   => Emit(Query with { EventId = null }),
+        _                          => RemoveTagFilter(chip),
+    };
 
     private Task RemoveTagFilter(ActiveFilterChip chip)
     {

@@ -15,19 +15,19 @@
             <label for="sidebar-toggle" class="btn btn-ghost btn-square" title="Open navigation">
                 <Icon Name="menu" Class="size-5" />
             </label>
-            <a href="/" class="text-xl font-semibold px-1" lang="ar" aria-label="Sigil home">سجل</a>
+            <a href="/" class="text-xl font-semibold px-1" ><span lang="ar">سجل</span><span class="sr-only"> Sigil home</span></a>
             <button type="button" class="btn btn-ghost btn-square ml-auto" aria-label="Search" onclick="@OpenSearchScript">
                 <Icon Name="search" Class="size-5" />
             </button>
         </header>
 
         <main id="content" tabindex="-1" class="flex-1 min-w-0 px-4 py-5 md:px-8 md:py-6 outline-none">
-            @Body
+            <AccessGate>@Body</AccessGate>
         </main>
     </div>
 
     <div class="drawer-side z-40">
-        <label for="sidebar-toggle" class="drawer-overlay" aria-label="Close navigation"></label>
+        <label for="sidebar-toggle" class="drawer-overlay"><span class="sr-only">Close navigation</span></label>
         <aside class="bg-base-200 w-72 lg:w-60 h-dvh border-r border-line flex flex-col">
             <NavMenu />
         </aside>

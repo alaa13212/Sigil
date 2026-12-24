@@ -10,64 +10,35 @@
 <PageTitle>Inbound filters — Sigil</PageTitle>
 
 <div class="space-y-6">
-    <SectionHeader Title="Inbound filters" Description="Events that match a Reject filter are dropped before they are stored.">
-        <button type="button" class="btn btn-primary btn-sm" @onclick="() => { _editingFilter = null; _modalOpen = true; }"><Icon Name="plus" />Add filter</button>
+    <SectionHeader Title="Inbound filters" Description="Events that match one of these filters are dropped before they are stored.">
+        <ManageOnly><button type="button" class="btn btn-primary btn-sm" @onclick="() => { _editingFilter = null; _modalOpen = true; }"><Icon Name="plus" />Add filter</button></ManageOnly>
     </SectionHeader>
 
     @if (loading)
     {
         <SkeletonRows Count="4" />
     }
+    else if (_failed)
+    {
+        <LoadError Message="Could not load the filters of this project." Retry="LoadAsync" />
+    }
     else if (filters.Count == 0)
     {
-        <div class="panel"><EmptyState Icon="funnel" Title="No filters" Description="Add a filter to start dropping unwanted events."/></div>
+        <div class="panel"><EmptyState Icon="funnel" Title="No inbound filters" Description="Every event is stored. A filter keeps out the ones you never act on, such as errors from browser extensions or bots." /></div>
     }
     else
     {
-        <div class="card bg-base-100">
-            <div class="overflow-x-auto">
-                <table class="table table-sm">
-                    <thead>
-                    <tr>
-                        <th>Description</th>
-                        <th>Field</th>
-                        <th>Operator</th>
-                        <th>Value</th>
-                        <th>Action</th>
-                        <th>Enabled</th>
-                        <th></th>
-                    </tr>
-                    </thead>
-                    <tbody>
-                    @foreach (var filter in filters)
-                    {
-                        <tr>
-                            <td class="text-muted">@(filter.Description ?? "—")</td>
-                            <td class="font-mono text-xs">@filter.Field</td>
-                            <td class="text-sm">@filter.Operator</td>
-                            <td class="font-mono text-xs break-all">@filter.Value</td>
-                            <td>
-                                <span class="tint" style="--tint: var(--color-error)">@filter.Action</span>
-                            </td>
-                            <td>
-                                <Toggle Value="filter.Enabled" Label="Enabled" Changed="() => ToggleEnabled(filter)" />
-                            </td>
-                            <td class="text-right whitespace-nowrap">
-                                <button class="btn btn-ghost btn-xs"
-                                        @onclick="() => { _editingFilter = filter; _modalOpen = true; }">
-                                    Edit
-                                </button>
-                                <button class="btn btn-ghost btn-xs text-error"
-                                        @onclick="() => DeleteFilter(filter)">
-                                    Delete
-                                </button>
-                            </td>
-                        </tr>
-                    }
-                    </tbody>
-                </table>
-            </div>
-        </div>
+        <ul class="panel divide-y divide-line">
+            @foreach (var filter in filters)
+            {
+                <SettingRow @key="filter.Id" Title="@(Title(filter))" Enabled="filter.Enabled" Toggled="() => ToggleEnabled(filter)"
+                            OnEdit="() => { _editingFilter = filter; _modalOpen = true; }" OnDelete="() => DeleteFilter(filter)">
+                    <div class="text-muted">
+                        @(filter.Action == FilterAction.Reject ? "Drops events" : filter.Action) where <RuleCondition Field="@filter.Field" Operation="filter.Operator" Value="@filter.Value" />
+                    </div>
+                </SettingRow>
+            }
+        </ul>
     }
 </div>
 
@@ -80,20 +51,19 @@
 
     private List<EventFilterResponse> filters = [];
     private bool loading = true;
+    private bool _failed;
     private bool _modalOpen;
     private EventFilterResponse? _editingFilter;
 
-    protected override async Task OnParametersSetAsync()
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private async Task LoadAsync()
     {
         loading = true;
-        await LoadFilters();
-        loading = false;
-    }
-
-    private async Task LoadFilters()
-    {
+        _failed = false;
         try { filters = await FilterService.GetFiltersAsync(ProjectId); }
-        catch (HttpRequestException) { filters = []; Actions.ReportLoadFailure(); }
+        catch (HttpRequestException) { _failed = true; }
+        loading = false;
     }
 
     private void OnSaved(EventFilterResponse saved)
@@ -103,6 +73,9 @@
         else filters.Add(saved);
         _modalOpen = false;
     }
+
+    private static string Title(EventFilterResponse filter) =>
+        string.IsNullOrWhiteSpace(filter.Description) ? $"Filter on {filter.Field}" : filter.Description;
 
     private Task ToggleEnabled(EventFilterResponse filter) =>
         Actions.RunAsync(async () =>

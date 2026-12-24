@@ -9,7 +9,7 @@ namespace Sigil.Server.Controllers.API;
 
 [ApiController]
 [Route("api/account")]
-public class AccountController(IAuthService authService, ICurrentUserService currentUserService) : SigilController
+public class AccountController(IAuthService authService, ICurrentUserService currentUserService, IUserAccessService accessService) : SigilController
 {
     [AllowAnonymous]
     [HttpPost("login")]
@@ -32,6 +32,11 @@ public class AccountController(IAuthService authService, ICurrentUserService cur
 
         return Ok(user);
     }
+
+    /// <summary>Teams and projects the caller can reach, with their role in each.</summary>
+    [Authorize]
+    [HttpGet("access")]
+    public async Task<IActionResult> GetAccess() => Ok(await accessService.GetAccessAsync());
 
     [Authorize]
     [HttpPost("/logout")]

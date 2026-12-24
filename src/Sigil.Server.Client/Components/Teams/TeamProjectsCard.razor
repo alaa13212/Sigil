@@ -9,7 +9,7 @@
 
     @if (Team.Projects.Count == 0)
     {
-        <div class="panel"><EmptyState Icon="folder-plus" Title="No projects yet" Description="Projects created for this team are listed here." /></div>
+        <div class="panel"><EmptyState Icon="folder-plus" Title="No projects yet" Description="An administrator creates projects and assigns them to a team." /></div>
     }
     else
     {
@@ -21,7 +21,7 @@
                         <a href="/projects/@project.Id/issues" class="font-medium hover:underline underline-offset-4">@project.Name</a>
                         <span class="text-muted ml-2">@Sigil.Application.Services.PlatformInfoProvider.DisplayName(project.Platform)</span>
                     </div>
-                    <a href="/projects/@project.Id/settings" class="btn btn-ghost btn-sm">Settings</a>
+                    <a href="/projects/@project.Id/settings" class="btn btn-ghost btn-sm">@(CanManage ? "Settings" : "View settings")</a>
                 </li>
             }
         </ul>
@@ -30,5 +30,6 @@
 
 @code {
     [Parameter, EditorRequired] public int TeamId { get; set; }
+    [Parameter] public bool CanManage { get; set; }
     [Parameter, EditorRequired] public TeamDetailResponse Team { get; set; } = default!;
 }

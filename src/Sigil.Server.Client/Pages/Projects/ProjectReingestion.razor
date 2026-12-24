@@ -4,119 +4,94 @@
 @using Sigil.Server.Client.Services
 @inject ActionRunner Actions
 @inject IReingestionService ReingestionService
+@inject AccessDirectory Access
 @implements IDisposable
 
 @layout ProjectSettingsLayout
 
 <PageTitle>Re-ingestion — Sigil</PageTitle>
 
-<SectionHeader Title="Re-ingestion">
-    <button type="button" class="btn btn-primary btn-sm" @onclick="StartReingestion" disabled="@(_hasActiveJob || _loading)">
-        <Icon Name="refresh-cw" />@(_hasActiveJob ? "Job running…" : "Re-ingest all issues")
-    </button>
-</SectionHeader>
-<p class="text-muted max-w-[70ch] mb-8">
-    Runs every stored event through the current filters, normalization rules and auto tags again.
-    Events that now match an inbound filter are deleted, and events whose fingerprint changed move to another issue.
-</p>
+<div class="max-w-3xl space-y-8">
+    <SectionHeader Title="Re-ingestion" Description="Runs every stored event through the current filters, normalization rules and auto tags again. Events that now match an inbound filter are deleted, and events whose fingerprint changed move to another issue.">
+        <ManageOnly>
+            <button type="button" class="btn btn-primary btn-sm" @onclick="StartReingestion" disabled="@(_hasActiveJob || _starting || _jobs is null)">
+                <Icon Name="refresh-cw" />@(_hasActiveJob ? "Job running…" : "Re-ingest all issues")
+            </button>
+        </ManageOnly>
+    </SectionHeader>
 
-@if (_jobs is not null && _jobs.Count > 0)
-{
-    <SectionHeader Title="Jobs" />
-    <div class="panel overflow-x-auto">
-        <table class="table table-sm">
-            <thead>
-                <tr>
-                    <th>Scope</th>
-                    <th>Status</th>
-                    <th>Progress</th>
-                    <th>Moved</th>
-                    <th>Deleted</th>
-                    <th>Started</th>
-                    <th>Completed</th>
-                    <th>Started by</th>
-                    <th></th>
-                </tr>
-            </thead>
-            <tbody>
+    @if (_failed)
+    {
+        <LoadError Message="Could not load the jobs of this project." Retry="ReloadAsync" />
+    }
+    else if (_jobs is null)
+    {
+        <SkeletonRows Count="3" />
+    }
+    else if (_jobs.Count == 0)
+    {
+        <div class="panel"><EmptyState Icon="refresh-cw" Title="No jobs yet" Description="Run one after you change a filter or a normalization rule, to apply it to the events you already have." /></div>
+    }
+    else
+    {
+        <section>
+            <h2 class="font-semibold mb-3">Jobs</h2>
+            <ul class="panel divide-y divide-line">
                 @foreach (var job in _jobs)
                 {
-                    <tr>
-                        <td>@(job.IssueId.HasValue ? $"Issue #{job.IssueId}" : "All issues")</td>
-                        <td>
+                    var isActive = job.Status is ReingestionJobStatus.Running or ReingestionJobStatus.Pending;
+                    <li @key="job.Id" class="px-4 py-3">
+                        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                            @if (job.IssueId is { } issueId)
+                            {
+                                <a href="/projects/@ProjectId/issues/@issueId" class="font-medium underline underline-offset-4">Issue @issueId</a>
+                            }
+                            else
+                            {
+                                <span class="font-medium">All issues</span>
+                            }
                             <span class="tint" style="--tint: @StatusColor(job.Status)">@job.Status</span>
-                        </td>
-                        <td>
-                            <div class="flex items-center gap-2">
-                                <span class="text-xs font-mono">@job.ProcessedEvents/@job.TotalEvents</span>
-                                @if (job.TotalEvents > 0)
-                                {
-                                    <progress class="progress progress-accent w-20" value="@job.ProcessedEvents" max="@job.TotalEvents"></progress>
-                                }
-                            </div>
-                        </td>
-                        <td class="font-mono">@job.MovedEvents</td>
-                        <td class="font-mono">@job.DeletedEvents</td>
-                        <td>
-                            @if (job.StartedAt.HasValue)
+                            <span class="ml-auto text-muted">
+                                <RelativeTime Value="job.CompletedAt ?? job.StartedAt ?? job.CreatedAt" />@(string.IsNullOrEmpty(job.CreatedByName) ? "" : $" by {job.CreatedByName}")
+                            </span>
+                            @if (isActive && _canCancel)
                             {
-                                <RelativeTime Value="job.StartedAt.Value" />
+                                <button type="button" class="btn btn-ghost btn-xs text-error -mr-2" @onclick="() => CancelJob(job.Id)">Cancel</button>
                             }
-                            else
-                            {
-                                <span class="text-muted">—</span>
-                            }
-                        </td>
-                        <td>
-                            @if (job.CompletedAt.HasValue)
-                            {
-                                <RelativeTime Value="job.CompletedAt.Value" />
-                            }
-                            else
-                            {
-                                <span class="text-muted">—</span>
-                            }
-                        </td>
-                        <td>@(job.CreatedByName ?? "—")</td>
-                        <td>
-                            @if (job.Status is ReingestionJobStatus.Running or ReingestionJobStatus.Pending)
-                            {
-                                <button class="btn btn-ghost btn-xs text-error" @onclick="() => CancelJob(job.Id)">Cancel</button>
-                            }
-                        </td>
-                    </tr>
-                    @if (job.Status == ReingestionJobStatus.Failed && !string.IsNullOrEmpty(job.Error))
-                    {
-                        <tr>
-                            <td colspan="9">
-                                <div class="text-error text-xs">@job.Error</div>
-                            </td>
-                        </tr>
-                    }
+                        </div>
+                        @if (isActive && job.TotalEvents > 0)
+                        {
+                            <progress class="progress progress-accent w-full h-1 mt-2" value="@job.ProcessedEvents" max="@job.TotalEvents" aria-label="Progress"></progress>
+                        }
+                        <p class="text-muted tabular-nums mt-0.5">@Summary(job)</p>
+                        @if (job.Status == ReingestionJobStatus.Failed && !string.IsNullOrEmpty(job.Error))
+                        {
+                            <p class="text-error break-words mt-0.5">@job.Error</p>
+                        }
+                    </li>
                 }
-            </tbody>
-        </table>
-    </div>
-}
-else if (_jobs is not null)
-{
-    <div class="panel"><EmptyState Icon="refresh-cw" Title="No jobs yet" Description="Run one after you change a filter or a normalization rule, to apply it to the events you already have." /></div>
-}
-
-else
-{
-    <SkeletonRows Count="3" />
-}
+            </ul>
+        </section>
+    }
+</div>
 
 @code {
     [Parameter] public int ProjectId { get; set; }
 
     private List<ReingestionJobResponse>? _jobs;
-    private bool _loading;
+    private bool _starting;
+    private bool _failed;
+    private bool _canCancel;
     private bool _hasActiveJob;
     private Timer? _pollTimer;
 
     protected override async Task OnInitializedAsync()
+    {
+        _canCancel = (await Access.GetAsync()).ReachesRoutesWithoutProject;
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
     {
         await LoadJobsAsync();
         StartPollingIfNeeded();
@@ -124,7 +99,18 @@ else
 
     private async Task LoadJobsAsync()
     {
-        _jobs = await ReingestionService.GetJobsForProjectAsync(ProjectId);
+        try
+        {
+            _jobs = await ReingestionService.GetJobsForProjectAsync(ProjectId);
+            _failed = false;
+        }
+        catch (HttpRequestException)
+        {
+            // Jobs that are already listed stay on screen; the next poll may reach the server again
+            _failed = _jobs is null;
+            return;
+        }
+
         _hasActiveJob = _jobs.Any(j => j.Status is ReingestionJobStatus.Pending or ReingestionJobStatus.Running);
     }
 
@@ -151,19 +137,29 @@ else
 
     private async Task StartReingestion()
     {
-        _loading = true;
+        _starting = true;
         await Actions.ConfirmAndRunAsync(
             new ConfirmRequest("Re-ingest all issues?", "Every event of this project is processed again. Some may be deleted or moved to another issue. This cannot be undone.", "Re-ingest all issues"),
             async () => await ReingestionService.StartProjectReingestionAsync(ProjectId), "The job was not started. Another one may already be running.", "Re-ingestion started.");
         await LoadJobsAsync();
         StartPollingIfNeeded();
-        _loading = false;
+        _starting = false;
     }
 
     private async Task CancelJob(int jobId)
     {
         await Actions.RunAsync(() => ReingestionService.CancelJobAsync(jobId), "The job was not cancelled. It may already have finished.", "Job cancelled.");
         await LoadJobsAsync();
+    }
+
+    private static string Summary(ReingestionJobResponse job)
+    {
+        if (job.Status == ReingestionJobStatus.Pending) return "Waiting to start";
+
+        var processed = job.ProcessedEvents == job.TotalEvents
+            ? $"{job.TotalEvents:N0} events processed"
+            : $"{job.ProcessedEvents:N0} of {job.TotalEvents:N0} events processed";
+        return $"{processed}, {job.MovedEvents:N0} moved, {job.DeletedEvents:N0} deleted";
     }
 
     private static string StatusColor(ReingestionJobStatus status) => status switch

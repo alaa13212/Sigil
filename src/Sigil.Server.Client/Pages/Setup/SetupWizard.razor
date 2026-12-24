@@ -10,13 +10,13 @@
 <PageTitle>Setup — Sigil</PageTitle>
 
 <div class="w-full max-w-lg">
-    <div class="mb-6 flex items-baseline justify-between">
+    <div class="mb-4 sm:mb-6 flex items-baseline justify-between gap-4">
         <span class="flex items-baseline gap-2 font-semibold"><span class="text-2xl leading-none" lang="ar">سجل</span>Sigil setup</span>
-        <span class="text-muted">@StepNames[step - 1], step @step of @StepNames.Length</span>
+        <span class="text-muted text-right">@StepNames[step - 1], step @step of @StepNames.Length</span>
     </div>
     <progress class="progress progress-accent w-full mb-6 h-1" value="@step" max="@StepNames.Length" aria-label="Setup progress"></progress>
     <div class="panel">
-        <div class="p-6">
+        <div class="p-4 sm:p-6">
             @if (step == 1)
             {
                 <!-- Step 1: Welcome -->
@@ -38,93 +38,88 @@
                     }
                     else if (dbStatus == DbConnectionStatus.ConnectionFailed)
                     {
-                        <div class="alert alert-error">
-                            <span>Cannot connect to the database server. Please check your connection string, credentials, and ensure PostgreSQL is running.</span>
-                        </div>
+                        <LoadError Message="Cannot connect to the database. Check that PostgreSQL is running, and the connection string of the server." />
                         @if (!string.IsNullOrEmpty(dbError))
                         {
-                            <pre class="text-xs text-muted bg-base-200 p-2 rounded overflow-x-auto">@dbError</pre>
+                            <CodeSnippet Label="Error of the database" Class="bg-base-300 rounded-field p-3 text-xs">@dbError</CodeSnippet>
                         }
-                        <button class="btn btn-outline btn-sm" @onclick="() => CheckDatabase(true)">Retry</button>
                     }
                     else if (dbStatus == DbConnectionStatus.DatabaseNotFound)
                     {
-                        <div class="alert alert-warning">
-                            <span>PostgreSQL is reachable, but the database does not exist yet.</span>
-                        </div>
-                        if (dbPending.Count > 0)
-                        {
-                            <div class="bg-base-300 rounded p-3 text-sm space-y-1">
-                                <div class="font-semibold mb-1">Pending migrations:</div>
-                                @foreach (var m in dbPending)
-                                {
-                                    <div class="font-mono text-xs">@m</div>
-                                }
-                            </div>
-                        }
-                        <div class="flex gap-2">
-                            <button class="btn btn-primary" @onclick="RunMigrations" disabled="@migrating">
-                                @(migrating ? "Creating the database…" : "Create the database")
-                            </button>
-                        </div>
-                        @if (!string.IsNullOrEmpty(migrateError))
-                        {
-                            <div class="alert alert-error text-sm">@migrateError</div>
-                        }
+                        <p class="text-muted">PostgreSQL answers, but the database of Sigil does not exist yet. Setup creates it with all its tables.</p>
                     }
                     else if (dbPending.Count > 0)
                     {
-                        <div class="alert alert-warning">
-                            <span>Database connected but @dbPending.Count migrations need to be applied.</span>
-                        </div>
-                        <div class="alert alert-info text-sm">
-                            <span>This will create or update database tables. Make sure you have a backup if this is an existing database.</span>
-                        </div>
-                        <div class="bg-base-300 rounded p-3 text-sm space-y-1">
-                            <div class="font-semibold mb-1">Pending migrations:</div>
-                            @foreach (var m in dbPending)
-                            {
-                                <div class="font-mono text-xs">@m</div>
-                            }
-                        </div>
-                        <div class="flex gap-2">
-                            <button class="btn btn-primary" @onclick="RunMigrations" disabled="@migrating">
-                                @(migrating ? "Applying…" : "Apply migrations")
-                            </button>
-                        </div>
-                        @if (!string.IsNullOrEmpty(migrateError))
-                        {
-                            <div class="alert alert-error text-sm">@migrateError</div>
-                        }
+                        <p class="text-muted">
+                            Sigil is connected. @(dbApplied.Count == 0 ? "Next it creates its tables." : $"{dbPending.Count} {(dbPending.Count == 1 ? "change" : "changes")} to the existing tables {(dbPending.Count == 1 ? "is" : "are")} missing. Back up the database before you apply {(dbPending.Count == 1 ? "it" : "them")}.")
+                        </p>
                     }
                     else
                     {
-                        <div class="alert alert-success">
-                            <span>Database connected and up to date. @dbApplied.Count migrations applied.</span>
-                        </div>
-                        <div class="flex justify-end">
-                            <button class="btn btn-primary" @onclick="() => GoTo(3)">Next</button>
-                        </div>
+                        <div class="alert alert-success" role="status"><Icon Name="circle-check" /><span>The database is connected and up to date.</span></div>
                     }
+
+                    @if (!dbLoading && dbStatus != DbConnectionStatus.ConnectionFailed && dbPending.Count > 0)
+                    {
+                        <details class="group">
+                            <summary class="flex items-center gap-1.5 cursor-pointer list-none text-muted hover:text-base-content"><Icon Name="chevron-right" Class="size-4 transition-transform group-open:rotate-90" />@dbPending.Count @(dbPending.Count == 1 ? "migration" : "migrations") to run</summary>
+                            <ul class="mt-2 space-y-1 font-mono text-xs break-all max-h-60 overflow-y-auto" tabindex="0" aria-label="Migrations to run">
+                                @foreach (var m in dbPending)
+                                {
+                                    <li>@m</li>
+                                }
+                            </ul>
+                        </details>
+                    }
+                    @if (!string.IsNullOrEmpty(migrateError))
+                    {
+                        <LoadError Message="@migrateError" />
+                    }
+
+                    <div class="flex justify-between">
+                        <button type="button" class="btn btn-ghost" @onclick="() => GoTo(1)">Back</button>
+                        @if (dbLoading)
+                        {
+                            <button type="button" class="btn btn-primary" disabled>Next</button>
+                        }
+                        else if (DatabaseReady)
+                        {
+                            <button type="button" class="btn btn-primary" @onclick="() => GoTo(3)">Next</button>
+                        }
+                        else if (dbStatus == DbConnectionStatus.ConnectionFailed)
+                        {
+                            <button type="button" class="btn btn-primary" @onclick="() => CheckDatabase(true)">Try again</button>
+                        }
+                        else
+                        {
+                            <button type="button" class="btn btn-primary" @onclick="RunMigrations" disabled="@migrating">
+                                @(migrating ? "Preparing the database…" : dbStatus == DbConnectionStatus.DatabaseNotFound ? "Create the database" : dbApplied.Count == 0 ? "Create the tables" : "Apply the changes")
+                            </button>
+                        }
+                    </div>
                 </div>
             }
             else if (step == 3)
             {
                 <!-- Step 3: Config -->
-                <div class="space-y-4">
+                <form class="space-y-4" @onsubmit="ValidateAddress">
                     <h1 class="text-xl font-semibold">Public address</h1>
-                    <p class="text-muted">Set the public URL where Sigil will be accessible. This is used to generate DSN strings for your SDKs.</p>
+                    <p class="text-muted">The address under which your applications and your team reach Sigil. It becomes part of every DSN, the string an SDK reports to.</p>
 
                     <label class="fieldset">
-                        <span class="fieldset-legend">Host URL</span>
+                        <span class="fieldset-legend">URL</span>
                         <input type="url" class="input w-full" placeholder="https://sigil.example.com" @bind="hostUrl" />
                     </label>
+                    @if (hostError is not null)
+                    {
+                        <LoadError Message="@hostError" />
+                    }
 
                     <div class="flex justify-between">
-                        <button class="btn btn-ghost" @onclick="() => GoTo(2)">Back</button>
-                        <button class="btn btn-primary" @onclick="() => GoTo(4)">Next</button>
+                        <button type="button" class="btn btn-ghost" @onclick="() => GoTo(2)">Back</button>
+                        <button type="submit" class="btn btn-primary">Next</button>
                     </div>
-                </div>
+                </form>
             }
             else if (step == 4)
             {
@@ -157,11 +152,11 @@
 
                     @if (!string.IsNullOrEmpty(adminError))
                     {
-                        <div class="alert alert-error text-sm">@adminError</div>
+                        <LoadError Message="@adminError" />
                     }
 
                     <div class="flex justify-between">
-                        <button class="btn btn-ghost" type="reset" @onclick="() => GoTo(3)">Back</button>
+                        <button type="button" class="btn btn-ghost" @onclick="() => GoTo(3)">Back</button>
                         <button class="btn btn-primary" type="submit">Next</button>
                     </div>
                 </form>
@@ -175,6 +170,7 @@
                     <label class="fieldset">
                         <span class="fieldset-legend">Team name</span>
                         <input type="text" class="input w-full" @bind="teamName" />
+                        <span class="text-muted text-[0.8125rem]">The team decides who sees the project. You can invite people afterwards.</span>
                     </label>
 
                     <label class="fieldset">
@@ -189,8 +185,8 @@
 
                     @if (setupErrors.Count > 0)
                     {
-                        <div class="alert alert-error text-sm">
-                            <ul class="list-disc list-inside">
+                        <div class="alert alert-error" role="alert">
+                            <ul>
                                 @foreach (var err in setupErrors)
                                 {
                                     <li>@err</li>
@@ -200,9 +196,9 @@
                     }
 
                     <div class="flex justify-between">
-                        <button class="btn btn-ghost" type="reset" @onclick="() => GoTo(4)">Back</button>
+                        <button type="button" class="btn btn-ghost" @onclick="() => GoTo(4)">Back</button>
                         <button class="btn btn-primary" type="submit" disabled="@initializing">
-                            @(initializing ? "Creating…" : "Create")
+                            @(initializing ? "Creating…" : "Finish setup")
                         </button>
                     </div>
                 </form>
@@ -213,7 +209,7 @@
                 <div class="space-y-4">
                     <div>
                         <h1 class="text-xl font-semibold">Sigil is ready</h1>
-                        <p class="text-muted mt-1">Point an SDK at this DSN to send your first event.</p>
+                        <p class="text-muted mt-1">@(string.IsNullOrEmpty(dsn) ? "Setup was completed before. Sign in to continue." : "Add the SDK to your application to send your first event.")</p>
                     </div>
 
                     @if (!string.IsNullOrEmpty(dsn))
@@ -222,32 +218,10 @@
                             <label class="fieldset-legend" for="setup-dsn">Your DSN</label>
                             <div class="join w-full">
                                 <input id="setup-dsn" type="text" class="input join-item flex-1 font-mono text-sm" value="@dsn" readonly/>
-                                <CopyButton Text="@dsn" Class="btn join-item"/>
-                            </div>
-                            <p class="label">Use this in your Sentry SDK configuration</p>
-                        </div>
-
-                        var setupPlatformInfo = PlatformInfoProvider.GetInfo(projectPlatform);
-                        <div class="collapse collapse-arrow bg-base-200">
-                            <input type="checkbox"/>
-                            <div class="collapse-title font-medium text-sm">@setupPlatformInfo.DisplayName SDK Setup</div>
-                            <div class="collapse-content space-y-3 text-sm">
-                                <div>
-                                    <div class="font-semibold text-muted">1. Install</div>
-                                    <pre class="bg-base-300 p-2 rounded text-xs overflow-x-auto"><code>@setupPlatformInfo.InstallCommand</code></pre>
-                                </div>
-                                <div>
-                                    <div class="font-semibold text-muted">2. Initialize</div>
-                                    <pre class="bg-base-300 p-2 rounded text-xs overflow-x-auto"><code>@PlatformInfoProvider.FormatSnippet(projectPlatform, dsn ?? "")</code></pre>
-                                </div>
-                                @if (setupPlatformInfo.DocumentationUrl is not null)
-                                {
-                                    <a href="@setupPlatformInfo.DocumentationUrl" target="_blank" class="link">
-                                        Read the full documentation
-                                    </a>
-                                }
+                                <CopyButton Text="@dsn" Title="Copy DSN" Class="btn join-item"/>
                             </div>
                         </div>
+                        <SdkInstructions Platform="projectPlatform" Dsn="@dsn" />
                     }
 
                     <div>
@@ -264,6 +238,8 @@
 
     private static readonly string[] StepNames = ["Welcome", "Database", "Address", "Administrator", "First project", "Done"];
 
+    private const int AccountStep = 4;
+
     private int step = 1;
     private bool _initialized;
 
@@ -279,6 +255,7 @@
 
     // Step 3: Config
     private string hostUrl = "";
+    private string? hostError;
 
     // Step 4: Admin
     private string adminDisplayName = "";
@@ -310,18 +287,31 @@
 
             hostUrl = Navigation.BaseUri.TrimEnd('/');
         }
-        catch { }
+        catch (HttpRequestException)
+        {
+            // The database step reports what is wrong
+        }
 
-        step = StepParam >= 1 && StepParam <= 6 ? StepParam : 1;
-        _initialized = true;
+        // Everything typed is gone after a reload, so it cannot continue behind the account
+        step = Math.Clamp(StepParam, 1, AccountStep);
         await CheckDatabase(false);
+        _initialized = true;
+        step = Reachable(step);
     }
 
     protected override void OnParametersSet()
     {
-        if (_initialized && StepParam >= 1 && StepParam <= 6)
-            step = StepParam;
+        if (_initialized && dsn is null)
+            step = Reachable(StepParam);
     }
+
+    /// <summary>The requested step, or the first one before it that is not finished.</summary>
+    private int Reachable(int requested) => Math.Clamp(requested, 1,
+        !DatabaseReady ? 2
+        : string.IsNullOrEmpty(adminPassword) ? AccountStep
+        : AccountStep + 1);
+
+    private bool DatabaseReady => dbStatus == DbConnectionStatus.Connected && dbPending.Count == 0;
 
     private void GoTo(int target)
     {
@@ -376,17 +366,26 @@
             }
             else
             {
-                migrateError = "Migration failed. Setup may already be complete.";
+                migrateError = "The database was not changed. Setup may already be complete.";
             }
         }
-        catch (Exception ex)
+        catch (HttpRequestException)
         {
-            migrateError = ex.Message;
+            migrateError = "The database could not be prepared. The log of the server says why.";
         }
         finally
         {
             migrating = false;
         }
+    }
+
+    private void ValidateAddress()
+    {
+        var valid = string.IsNullOrWhiteSpace(hostUrl)
+                    || Uri.TryCreate(hostUrl.Trim(), UriKind.Absolute, out var uri) && (uri.Scheme is "http" or "https");
+        hostError = valid ? null : "Enter a full address, such as https://sigil.example.com.";
+        if (valid)
+            GoTo(AccountStep);
     }
 
     private void ValidateAdmin()
@@ -395,12 +394,12 @@
 
         if (string.IsNullOrWhiteSpace(adminDisplayName))
         {
-            adminError = "Display name is required.";
+            adminError = "Enter a display name.";
             return;
         }
         if (string.IsNullOrWhiteSpace(adminEmail) || !adminEmail.Contains('@'))
         {
-            adminError = "A valid email is required.";
+            adminError = "Enter a valid email address.";
             return;
         }
         if (adminPassword.Length < 8)
@@ -443,7 +442,7 @@
 
         if (string.IsNullOrWhiteSpace(projectName))
         {
-            setupErrors.Add("Project name is required.");
+            setupErrors.Add("Enter a project name.");
             return;
         }
 
@@ -452,7 +451,7 @@
 
         try
         {
-            var host = string.IsNullOrWhiteSpace(hostUrl) ? null : hostUrl.TrimEnd('/');
+            var host = string.IsNullOrWhiteSpace(hostUrl) ? null : hostUrl.Trim().TrimEnd('/');
 
             var request = new SetupRequest(
                 adminEmail, adminPassword, adminDisplayName,
@@ -471,9 +470,9 @@
                 setupErrors.AddRange(result.Errors);
             }
         }
-        catch (Exception ex)
+        catch (HttpRequestException)
         {
-            setupErrors.Add(ex.Message);
+            setupErrors.Add("Setup did not finish. The log of the server says why.");
         }
         finally
         {

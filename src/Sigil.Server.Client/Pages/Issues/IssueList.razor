@@ -471,7 +471,8 @@ else
 
         await LoadIssues();
         StateHasChanged();
-        recommendationCount = await RecommendationService.GetRecommendationCountAsync(ProjectId);
+        try { recommendationCount = await RecommendationService.GetRecommendationCountAsync(ProjectId); }
+        catch (HttpRequestException) { /* the hint is optional */ }
     }
 
     private async Task LoadIssues()

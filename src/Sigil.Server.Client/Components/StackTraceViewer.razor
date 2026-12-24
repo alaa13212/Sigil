@@ -1,6 +1,7 @@
 @using Sigil.Application
 @using Sigil.Application.Models.Events
 @using Sigil.Application.Services
+@using System.Text.RegularExpressions
 @inject StackFrameCleanerService FrameCleaner
 @inject IUserPreferenceService Preferences
 
@@ -34,7 +35,7 @@ else
                     <button type="button" class="w-full flex items-center gap-2 px-3 py-1.5 text-left font-sans text-muted cursor-pointer hover:bg-base-content/4"
                             aria-expanded="@(group.Expanded ? "true" : "false")" @onclick="() => group.Expanded = !group.Expanded">
                         <Icon Name="chevron-right" Class="@($"size-3.5 transition-transform {(group.Expanded ? "rotate-90" : "")}")" />
-                        @FrameCount(group.Frames.Count)
+                        @GroupLabel(group)
                     </button>
                 </li>
             }
@@ -58,6 +59,9 @@ else
 
     /// <summary>Opens the source of the topmost frame that has any.</summary>
     [Parameter] public bool ExpandFirst { get; set; }
+
+    private const int TopFrames = 10;
+    private const int MinFoldedFrames = 3;
 
     /// <summary>Folds runs of framework frames, leaving the application's own frames in view.</summary>
     private bool _appFramesOnly = true;
@@ -87,7 +91,22 @@ else
         Regroup();
     }
 
-    private void Regroup() => _groups = GroupFrames(Frames, _appFramesOnly && Frames.Any(f => f.InApp));
+    private void Regroup() => _groups = Frames.Any(f => f.InApp)
+        ? GroupFrames(Frames, _appFramesOnly)
+        : FoldTail(Frames);
+
+    /// <summary>Without a frame of the application to lead to, only the top of a long trace is shown at first.</summary>
+    private static List<FrameGroup> FoldTail(List<StackFrameResponse> frames)
+    {
+        if (frames.Count <= TopFrames + MinFoldedFrames)
+            return GroupFrames(frames, hideExternal: false);
+
+        return
+        [
+            new FrameGroup { Frames = frames[..TopFrames] },
+            new FrameGroup { Frames = frames[TopFrames..], IsCollapsed = true },
+        ];
+    }
 
     private async Task ShowAppFramesOnly(bool appFramesOnly)
     {
@@ -123,6 +142,11 @@ else
         => _cleanTrace
             ? FrameCleaner.CleanMethodName(Platform, frame.Function)
             : frame.Function ?? "(unknown)";
+
+    /// <summary>The module without the version, culture and key of its .NET assembly, unless the full names are asked for.</summary>
+    private string ModuleName(string module) => _cleanTrace ? AssemblyIdentity.Replace(module, "") : module;
+
+    private static readonly Regex AssemblyIdentity = new(@", Version=[^,]+, Culture=[^,]+, PublicKeyToken=\w+", RegexOptions.Compiled);
 
     private static List<FrameGroup> GroupFrames(List<StackFrameResponse> frames, bool hideExternal)
     {
@@ -165,10 +189,25 @@ else
     {
         public bool IsCollapsed { get; set; }
         public bool Expanded { get; set; }
-        public List<StackFrameResponse> Frames { get; } = [];
+        public List<StackFrameResponse> Frames { get; init; } = [];
     }
 
-    private static string FrameCount(int count) => $"{count} framework {(count == 1 ? "frame" : "frames")}";
+    private string GroupLabel(FrameGroup group)
+    {
+        var count = group.Frames.Count;
+        var frames = count == 1 ? "frame" : "frames";
+        return Frames.Any(f => f.InApp) ? $"{count} framework {frames}" : $"{count} more {frames}";
+    }
+
+    /// <summary>A method name whose parameter list is left out on a phone, where it fills several lines.</summary>
+    private RenderFragment MethodLabel(StackFrameResponse frame)
+    {
+        var name = MethodName(frame);
+        var parameters = name.IndexOf('(');
+        return _cleanTrace && parameters > 0 && name.Length - parameters > "(…)".Length
+            ? @<text>@name[..parameters]<span class="max-sm:hidden">@name[parameters..]</span><span class="sm:hidden" title="@name">(…)</span></text>
+            : @<text>@name</text>;
+    }
 
     private RenderFragment FrameRow(StackFrameResponse frame) =>
         @<li class="@(frame.InApp ? "" : "text-muted")">
@@ -181,14 +220,14 @@ else
                     @onclick="() => { if (canExpand) ToggleFrame(frame); }">
                 <Icon Name="chevron-right" Class="@($"size-3.5 mt-1 text-muted transition-transform {(isExpanded ? "rotate-90" : "")} {(canExpand ? "" : "invisible")}")" />
                 <span class="min-w-0 flex-1 flex flex-wrap items-baseline gap-x-4">
-                    <span class="break-all @(frame.InApp ? "font-semibold" : "")">@MethodName(frame)</span>
+                    <span class="break-all @(frame.InApp ? "font-semibold" : "")">@MethodLabel(frame)</span>
                     @if (!string.IsNullOrEmpty(frame.Filename))
                     {
                         <span class="text-xs leading-5 text-muted break-all" title="@frame.Module">@FileLocationText(frame)</span>
                     }
                     else if (!string.IsNullOrEmpty(frame.Module))
                     {
-                        <span class="text-xs leading-5 text-muted break-all">@frame.Module</span>
+                        <span class="text-xs leading-5 text-muted break-all" title="@frame.Module">@ModuleName(frame.Module)</span>
                     }
                 </span>
             </button>

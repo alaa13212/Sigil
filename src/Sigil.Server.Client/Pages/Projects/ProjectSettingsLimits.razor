@@ -17,77 +17,72 @@
 }
 else if (loadError is not null)
 {
-    <div class="max-w-2xl space-y-4">
-        <div class="alert alert-error text-sm">
-            <span>@loadError</span>
-        </div>
-        <button class="btn btn-sm" @onclick="LoadAsync">Retry</button>
-    </div>
+    <LoadError Message="@loadError" Retry="LoadAsync" />
 }
 else
 {
     <div class="max-w-2xl space-y-6">
-<SectionHeader Title="Limits and retention" Description="Leave a field empty to use the default of this Sigil instance." />
+        <SectionHeader Title="Limits and retention" Description="@(CanManage ? "Leave a field empty to use the default of this Sigil instance." : "How long this project keeps its events, and how many.")" />
 
-        <!-- Prioritization -->
-        <div class="card bg-base-100">
-            <div class="card-body p-5 space-y-3">
-                <h2 class="font-semibold">Prioritization</h2>
-                <ConfigField Label="High-volume threshold (events)"
-                             Description="Issues exceeding this occurrence count get the high-volume tag and priority bump"
-                             Value="@GetProject(ProjectConfigKeys.HighVolumeThreshold)"
-                             OnSave='v => SaveProject(ProjectConfigKeys.HighVolumeThreshold, v)'
-                             Saving="@IsSaving(ProjectConfigKeys.HighVolumeThreshold)"
-                             InputType="number"
-                             Placeholder="1000" />
-            </div>
-        </div>
-
-        <!-- Rate Limiting -->
-        <div class="card bg-base-100">
-            <div class="card-body p-5 space-y-3">
-                <h2 class="font-semibold">Rate limiting</h2>
-                <ConfigField Label="Max events per window"
-                             Description="Maximum events accepted for this project per rate-limit window"
-                             Value="@GetProject(ProjectConfigKeys.RateLimitMaxEventsPerWindow)"
-                             OnSave='v => SaveProject(ProjectConfigKeys.RateLimitMaxEventsPerWindow, v)'
-                             Saving="@IsSaving(ProjectConfigKeys.RateLimitMaxEventsPerWindow)"
-                             GlobalDefault="@rateLimitDefault"
-                             InputType="number" />
-            </div>
-        </div>
-
-        <!-- Retention -->
-        <div class="card bg-base-100">
-            <div class="card-body p-5 space-y-3">
-                <h2 class="font-semibold">Event retention</h2>
-                <div class="text-muted space-y-1">
-                    @foreach (var line in notice)
-                    {
-                        <p>@line</p>
-                    }
-                </div>
+        @if (CanManage)
+        {
+            <SettingsSection Title="Event retention">
+                @Notice
                 <ConfigField Label="Max event age (days)"
-                             Description="Events older than this are deleted"
+                             Description="Events older than this are deleted."
                              Value="@GetProject(ProjectConfigKeys.RetentionMaxAgeDays)"
                              OnSave='v => SaveProject(ProjectConfigKeys.RetentionMaxAgeDays, v)'
                              Saving="@IsSaving(ProjectConfigKeys.RetentionMaxAgeDays)"
                              GlobalDefault="@retentionMaxAgeDaysDefault"
                              InputType="number" />
                 <ConfigField Label="Max event count"
-                             Description="When exceeded, the oldest events are deleted first"
+                             Description="Above this, the oldest events are deleted first."
                              Value="@GetProject(ProjectConfigKeys.RetentionMaxEventCount)"
                              OnSave='v => SaveProject(ProjectConfigKeys.RetentionMaxEventCount, v)'
                              Saving="@IsSaving(ProjectConfigKeys.RetentionMaxEventCount)"
                              GlobalDefault="@retentionMaxEventsDefault"
                              InputType="number" />
-            </div>
-        </div>
+            </SettingsSection>
+
+            <SettingsSection Title="Rate limit">
+                <ConfigField Label="Max events per window"
+                             Description="Events above this number are refused until the next rate limit window starts."
+                             Value="@GetProject(ProjectConfigKeys.RateLimitMaxEventsPerWindow)"
+                             OnSave='v => SaveProject(ProjectConfigKeys.RateLimitMaxEventsPerWindow, v)'
+                             Saving="@IsSaving(ProjectConfigKeys.RateLimitMaxEventsPerWindow)"
+                             GlobalDefault="@rateLimitDefault"
+                             InputType="number" />
+            </SettingsSection>
+
+            <SettingsSection Title="High-volume issues">
+                <ConfigField Label="High-volume threshold (events)"
+                             Description="An issue with more events than this gets the high-volume tag and a higher priority."
+                             Value="@GetProject(ProjectConfigKeys.HighVolumeThreshold)"
+                             OnSave='v => SaveProject(ProjectConfigKeys.HighVolumeThreshold, v)'
+                             Saving="@IsSaving(ProjectConfigKeys.HighVolumeThreshold)"
+                             InputType="number"
+                             Placeholder="1000" />
+            </SettingsSection>
+        }
+        else
+        {
+            <SettingsSection Title="Event retention">@Notice</SettingsSection>
+        }
     </div>
 }
 
 @code {
     [Parameter] public int ProjectId { get; set; }
+
+    [CascadingParameter(Name = ManageOnly.Name)] private bool CanManage { get; set; }
+
+    private RenderFragment Notice =>
+        @<div class="text-muted space-y-1 max-w-[70ch]">
+            @foreach (var line in notice)
+            {
+                <p>@line</p>
+            }
+        </div>;
 
     private Dictionary<string, string?> _projectConfig = [];
     private HashSet<string> _savingKeys = [];
@@ -107,12 +102,14 @@ else
 
         try
         {
-            _projectConfig = await ProjectConfigService.GetAllAsync(ProjectId);
+            // The values themselves are only readable for those who may change them
+            if (CanManage)
+                _projectConfig = await ProjectConfigService.GetAllAsync(ProjectId);
             await LoadLimitsAsync();
         }
         catch (Exception ex) when (ex is HttpRequestException or ArgumentException or InvalidOperationException)
         {
-            loadError = "The project limits could not be loaded.";
+            loadError = "Could not load the limits of this project.";
         }
         finally
         {

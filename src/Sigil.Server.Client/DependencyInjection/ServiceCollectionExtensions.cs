@@ -45,6 +45,9 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IIssueTrackerService, ApiIssueTrackerService>();
         services.AddScoped<IApiTokenService, ApiTokenClient>();
         services.AddScoped<IIdentityProviderService, ApiIdentityProviderService>();
+        services.AddScoped<IUserAccessService, ApiUserAccessService>();
+        services.AddScoped<AccessDirectory>();
+        services.AddScoped<RefusalLog>();
         services.AddScoped<ProjectDirectory>();
         services.AddScoped<ToastService>();
         services.AddScoped<IssueTriage>();

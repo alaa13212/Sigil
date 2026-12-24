@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models;
@@ -17,7 +18,7 @@ public class ApiReleaseHealthService(HttpClient http) : IReleaseHealthService
     public async Task<ReleaseDetailResponse?> GetReleaseDetailAsync(int releaseId)
     {
         try { return await http.GetFromJsonAsync<ReleaseDetailResponse>($"api/releases/{releaseId}"); }
-        catch (HttpRequestException) { return null; }
+        catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.NotFound) { return null; }
     }
 
     public async Task<int> GetUnseenReleaseCountAsync(int projectId, Guid userId)

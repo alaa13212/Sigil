@@ -4,38 +4,38 @@
 @using Sigil.Server.Client.Services
 @inject ActionRunner Actions
 @inject ISourceCodeService SourceCodeService
+@inject AccessDirectory Access
 @layout ProjectSettingsLayout
 
 <PageTitle>Source code — Sigil</PageTitle>
 
 <div class="max-w-2xl space-y-6">
     <SectionHeader Title="Repositories" Description="Show source code next to stack frames, and commits on releases.">
-        <button type="button" class="btn btn-primary btn-sm" @onclick="OpenLink"><Icon Name="plus" />Link repository</button>
+        <ManageOnly><button type="button" class="btn btn-primary btn-sm" @onclick="OpenLink"><Icon Name="plus" />Link repository</button></ManageOnly>
     </SectionHeader>
-
 
     @if (loading)
     {
         <SkeletonRows Count="4" />
     }
+    else if (_failed)
+    {
+        <LoadError Message="Could not load the repositories of this project." Retry="LoadAsync" />
+    }
     else if (repos.Count == 0)
     {
-        <div class="panel"><EmptyState Icon="code" Title="No repositories linked" Description="Link a repository to show source code context alongside stack frames." /></div>
+        <div class="panel"><EmptyState Icon="code" Title="No repositories linked" Description="Link the repository of this application to read the code around a frame without leaving the issue." /></div>
     }
     else
     {
         <ul class="panel divide-y divide-line">
             @foreach (var repo in repos)
             {
-                <li class="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-                    <div class="flex-1 min-w-0 basis-60">
-                        <div class="font-medium font-mono break-all">@repo.RepositoryOwner/@repo.RepositoryName</div>
-                        <div class="text-muted">
-                            @repo.ProviderType through @repo.ProviderName@(string.IsNullOrEmpty(repo.DefaultBranch) ? "" : $", branch {repo.DefaultBranch}")
-                        </div>
+                <SettingRow @key="repo.Id" Title="@($"{repo.RepositoryOwner}/{repo.RepositoryName}")" OnDelete="() => UnlinkRepo(repo)" DeleteText="Unlink">
+                    <div class="text-muted">
+                        @repo.ProviderType through @repo.ProviderName@(string.IsNullOrEmpty(repo.DefaultBranch) ? "" : $", branch {repo.DefaultBranch}")
                     </div>
-                    <button type="button" class="btn btn-ghost btn-xs text-error" @onclick="() => UnlinkRepo(repo)">Unlink</button>
-                </li>
+                </SettingRow>
             }
         </ul>
     }
@@ -47,8 +47,16 @@
         <form class="space-y-4" @onsubmit="SaveLink" @onsubmit:preventDefault>
             @if (providers.Count == 0)
             {
-                <div class="alert alert-warning text-sm">
-                    <span>An administrator has to connect a source code provider first. <a href="/admin/settings/source-code" class="link">Open admin settings</a></span>
+                <div class="alert alert-warning">
+                    <Icon Name="triangle-alert" />
+                    @if (_isAdmin)
+                    {
+                        <span>Connect a source code provider first. <a href="/admin/settings/source-code" class="underline underline-offset-4">Open admin settings</a></span>
+                    }
+                    else
+                    {
+                        <span>This project uses no source code provider yet. Ask an administrator to link the first repository.</span>
+                    }
                 </div>
             }
             else
@@ -58,7 +66,7 @@
                     <select class="select select-sm w-full" @bind="formProviderId">
                         @foreach (var p in providers)
                         {
-                            <option value="@p.Id">@p.Name (@p.Type)</option>
+                            <option value="@p.Id">@p.Label</option>
                         }
                     </select>
                 </label>
@@ -96,10 +104,15 @@
 }
 
 @code {
+    /// <summary>A provider a repository can be linked through.</summary>
+    private sealed record Provider(int Id, string Label);
+
     [Parameter] public int ProjectId { get; set; }
 
     private List<ProjectRepositoryResponse> repos = [];
-    private List<SourceCodeProviderResponse> providers = [];
+    private List<Provider> providers = [];
+    private bool _isAdmin;
+    private bool _failed;
     private bool loading = true;
 
     private bool showModal;
@@ -110,11 +123,26 @@
     private string formError = "";
     private bool formSaving;
 
-    protected override async Task OnParametersSetAsync()
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private async Task LoadAsync()
     {
         loading = true;
-        repos = await SourceCodeService.GetRepositoriesAsync(ProjectId);
-        providers = await SourceCodeService.GetProvidersAsync();
+        _failed = false;
+        try
+        {
+            _isAdmin = (await Access.GetAsync()).IsAdmin;
+            repos = await SourceCodeService.GetRepositoriesAsync(ProjectId);
+
+            // Only an administrator can list the providers of the instance; an admin of the team reuses those in use here
+            providers = _isAdmin
+                ? (await SourceCodeService.GetProvidersAsync()).Select(p => new Provider(p.Id, $"{p.Name} ({p.Type})")).ToList()
+                : repos.Select(r => new Provider(r.ProviderId, $"{r.ProviderName} ({r.ProviderType})")).Distinct().ToList();
+        }
+        catch (HttpRequestException)
+        {
+            _failed = true;
+        }
         loading = false;
     }
 
@@ -139,23 +167,14 @@
         }
 
         formSaving = true;
-        formError = "";
-        try
+        formError = await Actions.TryAsync(async () =>
         {
-            var repo = await SourceCodeService.LinkRepositoryAsync(ProjectId,
-                new LinkRepositoryRequest(formProviderId, formOwner, formName,
-                    string.IsNullOrWhiteSpace(formBranch) ? null : formBranch));
-            repos.Add(repo);
+            repos.Add(await SourceCodeService.LinkRepositoryAsync(ProjectId,
+                new LinkRepositoryRequest(formProviderId, formOwner.Trim(), formName.Trim(),
+                    string.IsNullOrWhiteSpace(formBranch) ? null : formBranch.Trim())));
             showModal = false;
-        }
-        catch (Exception ex)
-        {
-            formError = ex.Message;
-        }
-        finally
-        {
-            formSaving = false;
-        }
+        }, "The repository was not linked. Check that the provider can read it.") ?? "";
+        formSaving = false;
     }
 
     private async Task UnlinkRepo(ProjectRepositoryResponse repo)

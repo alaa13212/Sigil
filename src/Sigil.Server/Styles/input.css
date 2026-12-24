@@ -161,10 +161,6 @@
         font-variant-numeric: tabular-nums;
         --tw-border-style: solid;
     }
-    .table :where(thead) {
-        font-size: 0.75rem;
-        color: var(--muted);
-    }
     .table :where(th) { font-weight: 500; white-space: nowrap; }
     .table :where(thead tr, tbody tr:not(:last-child)) { border-color: var(--line); }
 
@@ -184,7 +180,8 @@
         font-size: 0.75rem;
         font-weight: 500;
         white-space: nowrap;
-        color: var(--tint, var(--muted));
+        /* Leans towards the text colour, which keeps every hue readable on its own tint */
+        color: color-mix(in oklab, var(--tint, var(--muted)) 78%, var(--color-base-content));
         background-color: color-mix(in oklab, var(--tint, var(--muted)) 14%, transparent);
     }
     .tint-solid {
@@ -255,6 +252,8 @@
     --btn-bg: var(--color-base-100);
     --btn-border: var(--line);
 }
+
+.table thead, .table thead th { color: var(--muted); }
 
 /* The chosen segment of a joined group. */
 .btn-active {

@@ -45,6 +45,10 @@ else if (issue is null)
 else
 {
     <PageHeader Title="@Heading" ProjectId="ProjectId" Parents="@([new PageBreadcrumb.BreadcrumbItem("Issues", Queue.ListUrl(ProjectId))])">
+        <TitleContent>
+            <VaryingMessage Message="@Heading" Parts="@(Heading == issue.Title ? TitleParts : null)" />
+        </TitleContent>
+        <ChildContent>
         @if (Queue.Find(ProjectId, IssueId) is { Total: > 1 } position)
         {
             <nav class="flex items-center gap-1" aria-label="Issues of the list">
@@ -55,21 +59,37 @@ else
                         disabled="@(position.NextId is null)" @onclick="() => OpenIssue(position.NextId!.Value)"><Icon Name="chevron-down" /></button>
             </nav>
         }
+        </ChildContent>
     </PageHeader>
 
     <div class="flex flex-wrap items-center gap-x-4 gap-y-3 -mt-4 mb-5">
         <div class="min-w-0 mr-auto text-muted">
-            @if (!string.IsNullOrEmpty(issue.ExceptionType) && !string.IsNullOrEmpty(issue.Title))
+            @if (issue.Title is { Length: > 0 } message && message != Heading && string.IsNullOrEmpty(issue.ExceptionType))
             {
-                <p class="break-words">@issue.Title</p>
+                // The heading already is the start of this message
+                <details class="group">
+                    <summary class="list-none cursor-pointer text-[0.8125rem] underline underline-offset-4 hover:text-base-content"><span class="group-open:hidden">Show full message</span><span class="hidden group-open:inline">Show less</span></summary>
+                    <div class="mt-1 max-w-[80ch] whitespace-pre-wrap break-words"><VaryingMessage Message="@message" Parts="TitleParts" /></div>
+                    @if (TitleParts is not null)
+                    {
+                        @VaryingNote
+                    }
+                </details>
             }
-            @if (!string.IsNullOrEmpty(issue.TitlePattern))
+            else
             {
-                <p class="text-[0.8125rem] break-words">Groups every message like <code class="text-xs">@issue.TitlePattern</code></p>
+                @if (issue.Title is { Length: > 0 } detail && detail != Heading)
+                {
+                    <ClampedText Text="@detail"><VaryingMessage Message="@detail" Parts="TitleParts" /></ClampedText>
+                }
+                @if (TitleParts is not null)
+                {
+                    @VaryingNote
+                }
             }
             @if (!string.IsNullOrEmpty(issue.Culprit))
             {
-                <p class="font-mono text-[0.8125rem] break-all">@issue.Culprit</p>
+                <p class="font-mono text-[0.8125rem] break-all max-sm:line-clamp-2" title="@issue.Culprit">@issue.Culprit</p>
             }
         </div>
 
@@ -141,7 +161,7 @@ else
     <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_18rem] gap-6 items-start">
         <div class="min-w-0">
             <IssueActivityChart IssueId="IssueId" View="ChartView" ViewChanged="OnChartViewChanged"
-                                Range="@(_activeTab == Tab.Events ? new DateRange(EventsQuery.Since, EventsQuery.Until) : null)" />
+                                Range="ChartRange" ShowPresets="@(_activeTab != Tab.Events)" />
 
             <TabBar TTab="Tab" Tabs="_visibleTabs" ActiveTab="_activeTab" TabLabel="GetTabLabel" Class="mt-3 sm:mt-5 mb-3 sm:mb-4" />
 
@@ -215,6 +235,15 @@ else
         BucketsParam ?? TimeSeriesGranularity.Auto,
         ChartModeParam ?? TimeSeriesChartMode.Bar);
 
+    /// <summary>
+    /// The listing sets the range on its own tab. Otherwise an issue that was last seen before the default window
+    /// opens on all of its events, as that window would be empty.
+    /// </summary>
+    private DateRange? ChartRange =>
+        _activeTab == Tab.Events ? new DateRange(EventsQuery.Since, EventsQuery.Until)
+        : RangeParam is not > 0 && issue?.LastSeen < DateTime.UtcNow.AddDays(-TimeSeriesChartView.DefaultRangeDays) ? DateRange.Empty
+        : null;
+
     /// <summary>Filters and paging of the event listing shown on the events tab.</summary>
     private EventQueryParams EventsQuery => EventQueryParamsFactory.Create(
         EventsPage, EventsSearch, EventsSort, EventsLevelQuery, EventsReleaseId,
@@ -239,10 +268,16 @@ else
     /// <summary>Recreates the activity tab after a change, which adds an entry to it.</summary>
     private int activityVersion;
 
+    private static readonly RenderFragment VaryingNote = @<p class="text-[0.8125rem]">Underlined values differ between events.</p>;
+
     private string Heading =>
         !string.IsNullOrEmpty(issue?.ExceptionType) ? issue.ExceptionType
-        : !string.IsNullOrEmpty(issue?.Title) ? issue.Title
+        : !string.IsNullOrEmpty(issue?.Title) ? IssueTitle.Headline(issue.Title)
         : "No message";
+
+    /// <summary>The message with its varying values, or <c>null</c> when there are none or they cannot be told apart.</summary>
+    private IReadOnlyList<IssueTitlePart>? TitleParts =>
+        issue is { TitlePattern: { } pattern, Title: { } title } ? IssueTitle.Split(title, pattern) : null;
 
     private enum Tab { EventDetails, Events, Activity, Similar }
 

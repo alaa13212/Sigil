@@ -1,5 +1,7 @@
 @using Sigil.Application.Models.Filters
+@using Sigil.Server.Client.Services
 @inject IEventFilterService FilterService
+@inject ActionRunner Actions
 
 <ModalBase IsOpen="IsOpen" OnClose="OnClosed" Title="@(EditingFilter is null ? "New filter" : "Edit filter")" Size="ModalSize.Medium">
     <form class="space-y-4" @onsubmit="Save" @onsubmit:preventDefault>
@@ -20,7 +22,7 @@
 
             <label class="fieldset">
                 <span class="fieldset-legend">Operator</span>
-                <EnumSelect TEnum="FilterOperator" @bind-Value="_operator" />
+                <EnumSelect TEnum="FilterOperator" @bind-Value="_operator" LabelSelector="RuleCondition.Operator" />
             </label>
 
             <label class="fieldset">
@@ -45,7 +47,7 @@
 
         @if (!string.IsNullOrEmpty(_error))
         {
-            <div class="alert alert-error text-sm py-2">@_error</div>
+            <LoadError Message="@_error" />
         }
 
         <div class="modal-action">
@@ -108,8 +110,7 @@
         if (string.IsNullOrWhiteSpace(_value)) { _error = "Value is required."; return; }
 
         _saving = true;
-        _error = "";
-        try
+        _error = await Actions.TryAsync(async () =>
         {
             EventFilterResponse result;
             if (EditingFilter is null)
@@ -124,14 +125,7 @@
                          ?? throw new InvalidOperationException("Filter not found.");
             }
             await OnSaved.InvokeAsync(result);
-        }
-        catch (Exception ex)
-        {
-            _error = ex.Message;
-        }
-        finally
-        {
-            _saving = false;
-        }
+        }, "The filter was not saved. Check the values and try again.") ?? "";
+        _saving = false;
     }
 }

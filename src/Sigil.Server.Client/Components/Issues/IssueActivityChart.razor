@@ -24,8 +24,8 @@
             <Icon Name="@(_expanded ? "chevron-up" : "chevron-down")" Class="size-4 shrink-0 text-muted" />
         </button>
         <div class="@(_expanded ? "max-sm:mt-3" : "max-sm:hidden")">
-            <TimeSeriesChart Data="_histogram" Height="104" RangeDays="View.RangeDays" Granularity="View.Granularity"
-                             Mode="View.Mode" ViewChanged="ViewChanged" ShowRange="Range is null" />
+            <TimeSeriesChart Data="_histogram" Height="104" RangeDays="@(Range is null ? View.RangeDays : 0)" Granularity="View.Granularity"
+                             Mode="View.Mode" ViewChanged="ViewChanged" ShowRange="ShowPresets" />
         </div>
     }
 </section>
@@ -35,8 +35,11 @@
     [Parameter, EditorRequired] public TimeSeriesChartView View { get; set; } = default!;
     [Parameter] public EventCallback<TimeSeriesChartView> ViewChanged { get; set; }
 
-    /// <summary>Date range of the listing below, which the chart then follows in place of its own presets.</summary>
+    /// <summary>Range to cover in place of the one the view selects; an empty one covers every event.</summary>
     [Parameter] public DateRange? Range { get; set; }
+
+    /// <summary>Offers the range presets. Off when the listing below sets the range.</summary>
+    [Parameter] public bool ShowPresets { get; set; } = true;
 
     private TimeSeries? _histogram;
     private bool _error;

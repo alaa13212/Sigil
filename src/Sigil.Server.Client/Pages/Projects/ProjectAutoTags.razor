@@ -11,67 +11,35 @@
 
 <div class="space-y-6">
     <SectionHeader Title="Auto tags" Description="Tag events as they arrive. Rules run from the highest priority to the lowest.">
-        <button type="button" class="btn btn-primary btn-sm" @onclick="() => { _editingRule = null; _modalOpen = true; }"><Icon Name="plus" />Add rule</button>
+        <ManageOnly><button type="button" class="btn btn-primary btn-sm" @onclick="() => { _editingRule = null; _modalOpen = true; }"><Icon Name="plus" />Add rule</button></ManageOnly>
     </SectionHeader>
 
     @if (loading)
     {
         <SkeletonRows Count="4" />
     }
+    else if (_failed)
+    {
+        <LoadError Message="Could not load the auto tags of this project." Retry="LoadAsync" />
+    }
     else if (rules.Count == 0)
     {
-        <div class="panel"><EmptyState Icon="tags" Title="No auto-tag rules" Description="Add a rule to automatically tag events during ingestion." /></div>
+        <div class="panel"><EmptyState Icon="tags" Title="No auto-tag rules" Description="A rule adds a tag to matching events, such as team:payments, so you can search and filter by it." /></div>
     }
     else
     {
-        <div class="card bg-base-100">
-            <div class="overflow-x-auto">
-                <table class="table table-sm">
-                    <thead>
-                        <tr>
-                            <th>Description</th>
-                            <th>Condition</th>
-                            <th>Applies Tag</th>
-                            <th>Priority</th>
-                            <th>Enabled</th>
-                            <th></th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var rule in rules)
-                        {
-                            <tr>
-                                <td class="text-muted">@(rule.Description ?? "—")</td>
-                                <td class="font-mono text-xs">
-                                    <span class="text-muted">@rule.Field</span>
-                                    <span class="tint mx-1">@rule.Operator</span>
-                                    <span title="@rule.Value">@TruncateValue(rule.Value)</span>
-                                </td>
-                                <td class="font-mono text-xs">
-                                    <span class="tint">@rule.TagKey</span>
-                                    <span class="text-muted mx-1">=</span>
-                                    <span>@rule.TagValue</span>
-                                </td>
-                                <td class="text-sm">@rule.Priority</td>
-                                <td>
-                                    <Toggle Value="rule.Enabled" Label="Enabled" Changed="() => ToggleEnabled(rule)" />
-                                </td>
-                                <td class="text-right whitespace-nowrap">
-                                    <button class="btn btn-ghost btn-xs"
-                                            @onclick="() => { _editingRule = rule; _modalOpen = true; }">
-                                        Edit
-                                    </button>
-                                    <button class="btn btn-ghost btn-xs text-error"
-                                            @onclick="() => DeleteRule(rule)">
-                                        Delete
-                                    </button>
-                                </td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
-        </div>
+        <ul class="panel divide-y divide-line">
+            @foreach (var rule in rules)
+            {
+                <SettingRow @key="rule.Id" Title="@(Title(rule))" Enabled="rule.Enabled" Toggled="() => ToggleEnabled(rule)"
+                            OnEdit="() => { _editingRule = rule; _modalOpen = true; }" OnDelete="() => DeleteRule(rule)">
+                    <div class="text-muted">
+                        Adds <span class="font-mono text-[0.8125rem] text-base-content break-all">@rule.TagKey:@rule.TagValue</span>
+                        where <RuleCondition Field="@rule.Field" Operation="rule.Operator" Value="@rule.Value" />@PriorityText(rule.Priority)
+                    </div>
+                </SettingRow>
+            }
+        </ul>
     }
 </div>
 
@@ -84,14 +52,18 @@
 
     private List<AutoTagRuleResponse> rules = [];
     private bool loading = true;
+    private bool _failed;
     private bool _modalOpen;
     private AutoTagRuleResponse? _editingRule;
 
-    protected override async Task OnParametersSetAsync()
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private async Task LoadAsync()
     {
         loading = true;
+        _failed = false;
         try { rules = await AutoTagService.GetRulesForProjectAsync(ProjectId); }
-        catch (HttpRequestException) { rules = []; Actions.ReportLoadFailure(); }
+        catch (HttpRequestException) { _failed = true; }
         loading = false;
     }
 
@@ -103,6 +75,11 @@
         rules.Sort((a, b) => b.Priority - a.Priority);
         _modalOpen = false;
     }
+
+    private static string Title(AutoTagRuleResponse rule) =>
+        string.IsNullOrWhiteSpace(rule.Description) ? $"Tag {rule.TagKey}" : rule.Description;
+
+    private static string PriorityText(int priority) => priority == 0 ? "" : $", priority {priority}";
 
     private Task ToggleEnabled(AutoTagRuleResponse rule) =>
         Actions.RunAsync(async () =>
@@ -123,7 +100,4 @@
         if (deleted)
             rules.Remove(rule);
     }
-
-    private static string TruncateValue(string value) =>
-        value.Length > 30 ? value[..27] + "…" : value;
 }

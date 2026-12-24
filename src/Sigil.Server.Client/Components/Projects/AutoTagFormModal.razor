@@ -1,5 +1,7 @@
 @using Sigil.Application.Models.AutoTags
+@using Sigil.Server.Client.Services
 @inject IAutoTagService AutoTagService
+@inject ActionRunner Actions
 
 <ModalBase IsOpen="IsOpen" OnClose="OnClosed" Title="@(EditingRule is null ? "New auto-tag rule" : "Edit auto-tag rule")" Size="ModalSize.Medium">
     <form class="space-y-4" @onsubmit="Save" @onsubmit:preventDefault>
@@ -20,7 +22,7 @@
 
             <label class="fieldset">
                 <span class="fieldset-legend">Operator</span>
-                <EnumSelect TEnum="FilterOperator" @bind-Value="_operator" />
+                <EnumSelect TEnum="FilterOperator" @bind-Value="_operator" LabelSelector="RuleCondition.Operator" />
             </label>
 
             <label class="fieldset">
@@ -62,7 +64,7 @@
 
         @if (!string.IsNullOrEmpty(_error))
         {
-            <div class="alert alert-error text-sm py-2">@_error</div>
+            <LoadError Message="@_error" />
         }
 
         <div class="modal-action">
@@ -134,8 +136,7 @@
         if (string.IsNullOrWhiteSpace(_tagValue)) { _error = "Tag value is required."; return; }
 
         _saving = true;
-        _error = "";
-        try
+        _error = await Actions.TryAsync(async () =>
         {
             AutoTagRuleResponse result;
             if (EditingRule is null)
@@ -156,14 +157,7 @@
                          ?? throw new InvalidOperationException("Rule not found.");
             }
             await OnSaved.InvokeAsync(result);
-        }
-        catch (Exception ex)
-        {
-            _error = ex.Message;
-        }
-        finally
-        {
-            _saving = false;
-        }
+        }, "The rule was not saved. Check the values and try again.") ?? "";
+        _saving = false;
     }
 }

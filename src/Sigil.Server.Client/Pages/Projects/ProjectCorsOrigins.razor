@@ -2,6 +2,7 @@
 @attribute [Authorize]
 @using Sigil.Application.Models.Projects
 @using Sigil.Server.Client.Services
+@inject ActionRunner Actions
 @inject ToastService Toasts
 @inject IProjectCorsService ProjectCorsService
 
@@ -13,85 +14,82 @@
 {
     <SkeletonRows Count="4" />
 }
+else if (_failed)
+{
+    <LoadError Message="Could not load the CORS origins of this project." Retry="LoadAsync" />
+}
 else
 {
     <div class="max-w-2xl space-y-6">
-<SectionHeader Title="CORS origins" Description="Browsers send events from the origin of your application. Only the origins listed here may report to this project; others get a 403 response." />
+        <SectionHeader Title="CORS origins" Description="Browsers send events from the origin of your application. Only the origins listed here may report to this project; others get a 403 response." />
 
-        <div class="card bg-base-100">
-            <div class="card-body p-5 space-y-3">
-                <div class="fieldset">
-                    <label class="grid gap-1.5">
-                        <span class="fieldset-legend">Allowed origins</span>
-                        <textarea class="textarea textarea-sm w-full font-mono"
-                                  rows="6"
-                                  placeholder="@("https://app.example.com\nhttps://admin.example.com")"
-                                  @bind="_origins"></textarea>
-                    </label>
-                    <p class="fieldset-label text-xs block">
-                        One origin per line, written as <code>scheme://host[:port]</code> using <code>http</code>
-                        or <code>https</code>. Use <code>*</code> to allow every origin. Requests without an
-                        <code>Origin</code> header, such as server-side SDKs, native apps and curl, are never blocked.
-                    </p>
-                </div>
-
-                @if (!string.IsNullOrEmpty(_error))
-                {
-                    <div class="alert alert-error">@_error</div>
-                }
-
-                <div class="flex justify-end">
-                    <button class="btn btn-primary btn-sm" disabled="@_saving" @onclick="Save">
-                        @(_saving ? "Saving…" : "Save")
-                    </button>
-                </div>
+        <form class="panel p-4 sm:p-5 space-y-4" @onsubmit="Save" @onsubmit:preventDefault>
+            <div class="fieldset">
+                <label class="fieldset-legend" for="cors-origins">Allowed origins</label>
+                <textarea id="cors-origins" class="textarea w-full font-mono text-[0.8125rem]" rows="6" readonly="@(!CanManage)" aria-describedby="cors-help"
+                          placeholder="@("https://app.example.com\nhttps://admin.example.com")"
+                          @bind="_origins" @bind:event="oninput"></textarea>
+                <p id="cors-help" class="text-muted text-[0.8125rem] max-w-[70ch]">
+                    One origin per line, written as <code>scheme://host[:port]</code>. Use <code>*</code> to allow every origin.
+                    Servers, native apps and other clients that send no <code>Origin</code> header are never blocked.
+                </p>
             </div>
-        </div>
+
+            @if (_error is not null)
+            {
+                <LoadError Message="@_error" />
+            }
+
+            <ManageOnly>
+                <button type="submit" class="btn btn-primary" disabled="@(_saving || _origins == _savedOrigins)">@(_saving ? "Saving…" : "Save")</button>
+            </ManageOnly>
+        </form>
     </div>
 }
 
 @code {
     [Parameter] public int ProjectId { get; set; }
+    [CascadingParameter(Name = ManageOnly.Name)] private bool CanManage { get; set; }
 
     private string _origins = "";
+    private string _savedOrigins = "";
     private bool _loading = true;
+    private bool _failed;
     private bool _saving;
-    private string _error = "";
+    private string? _error;
+    private int _loadedProjectId;
 
-    protected override async Task OnParametersSetAsync()
+    protected override Task OnParametersSetAsync()
+    {
+        if (_loadedProjectId == ProjectId) return Task.CompletedTask;
+
+        _loadedProjectId = ProjectId;
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
     {
         _loading = true;
-        _error = "";
-
-        var origins = await ProjectCorsService.GetOriginsAsync(ProjectId);
-        _origins = string.Join("\n", origins);
-
+        _failed = false;
+        _error = null;
+        try { Show(await ProjectCorsService.GetOriginsAsync(ProjectId)); }
+        catch (HttpRequestException) { _failed = true; }
         _loading = false;
     }
 
     private async Task Save()
     {
         _saving = true;
-        _error = "";
-
-        try
+        _error = await Actions.TryAsync(async () =>
         {
-            var lines = _origins.Split(
-                ['\n', '\r', ','],
-                StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            var lines = _origins.Split(['\n', '\r', ','], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            Show(await ProjectCorsService.SetOriginsAsync(ProjectId, new SetCorsOriginsRequest { Origins = lines }));
+        }, "The origins were not saved. Try again.");
 
-            var saved = await ProjectCorsService.SetOriginsAsync(ProjectId, new SetCorsOriginsRequest { Origins = lines });
-
-            _origins = string.Join("\n", saved);
+        if (_error is null)
             Toasts.Success("Origins saved.");
-        }
-        catch (Exception ex)
-        {
-            _error = ex.Message;
-        }
-        finally
-        {
-            _saving = false;
-        }
+        _saving = false;
     }
+
+    private void Show(IReadOnlyList<string> origins) => _origins = _savedOrigins = string.Join("\n", origins);
 }

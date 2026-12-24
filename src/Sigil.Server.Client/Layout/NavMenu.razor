@@ -1,7 +1,9 @@
 @using System.Text.RegularExpressions
+@using Sigil.Application.Models.Auth
 @using Sigil.Application.Models.Projects
 @using Sigil.Server.Client.Services
 @inject ProjectDirectory Projects
+@inject AccessDirectory Access
 @inject IBadgeService BadgeService
 @inject NavigationManager NavigationManager
 @implements IDisposable
@@ -38,6 +40,10 @@
                         <div class="skeleton-line w-1/2"></div>
                     </div>
                 }
+                else if (_projects.Count == 0)
+                {
+                    <p class="px-2.5 py-1 text-[0.8125rem] text-muted">@EmptyText</p>
+                }
                 else
                 {
                     <ul class="space-y-0.5">
@@ -45,14 +51,14 @@
                         {
                             var counts = _badgeCounts.GetValueOrDefault(project.Id) ?? ProjectBadgeCounts.Empty;
                             var isCurrent = project.Id == _currentProjectId;
-                            var unseen = counts.UnseenIssues + counts.UnseenReleases;
+                            var unseen = counts.UnseenIssues;
                             <li @key="project.Id">
                                 <a href="/projects/@project.Id/issues" class="nav-link @(isCurrent ? "text-base-content! font-medium" : "")">
                                     <Icon Name="@(isCurrent ? "chevron-down" : "chevron-right")" Class="size-3.5" />
                                     <span class="truncate" title="@project.Name">@project.Name</span>
                                     @if (unseen > 0 && !isCurrent)
                                     {
-                                        <span class="nav-count" title="@unseen unseen">@unseen</span>
+                                        <span class="nav-count" title="@unseen unseen @(unseen == 1 ? "issue" : "issues")">@unseen<span class="sr-only"> unseen</span></span>
                                     }
                                 </a>
                                 @if (isCurrent)
@@ -84,10 +90,11 @@
         </nav>
 
         <div class="p-3 border-t border-line">
-            <Menu TriggerClass="nav-link w-full cursor-pointer" OpenUp="true" PanelClass="w-54" Label="Account and theme">
+            <Menu TriggerClass="nav-link w-full cursor-pointer" OpenUp="true" PanelClass="w-54">
                 <Trigger>
                     <Avatar Name="@context.User.Identity?.Name" />
                     <span class="truncate flex-1 text-left">@context.User.Identity?.Name</span>
+                    <span class="sr-only">, account and theme</span>
                     <Icon Name="chevrons-up-down" Class="size-3.5" />
                 </Trigger>
                 <ChildContent>
@@ -114,6 +121,7 @@
     private IReadOnlyList<ProjectResponse>? _projects;
     private Dictionary<int, ProjectBadgeCounts> _badgeCounts = [];
     private int? _currentProjectId;
+    private UserAccess? _access;
 
     protected override async Task OnInitializedAsync()
     {
@@ -121,7 +129,7 @@
         Projects.Changed += OnProjectsChanged;
         _currentProjectId = ReadProjectId(NavigationManager.Uri);
 
-        _projects = await Projects.GetAllAsync();
+        await LoadProjectsAsync();
         try
         {
             _badgeCounts = await BadgeService.GetAllBadgeCountsAsync(Guid.Empty);
@@ -139,7 +147,7 @@
                 <span class="truncate">@label</span>
                 @if (count > 0)
                 {
-                    <span class="nav-count" title="@count unseen">@count</span>
+                    <span class="nav-count" title="@count unseen">@count<span class="sr-only"> unseen</span></span>
                 }
             </NavLink>
         </li>;
@@ -170,9 +178,21 @@
 
     private void OnProjectsChanged() => _ = InvokeAsync(async () =>
     {
-        _projects = await Projects.GetAllAsync();
+        await LoadProjectsAsync();
         StateHasChanged();
     });
+
+    private async Task LoadProjectsAsync()
+    {
+        _access = await Access.GetAsync();
+        _projects = await Projects.GetAllAsync();
+    }
+
+    /// <summary>Why the list is empty, which depends on who can change that.</summary>
+    private string EmptyText =>
+        _access is not { IsAdmin: false } access ? "No projects yet."
+        : access.Teams.Count == 0 ? "You are not on a team yet. An administrator can add you to one."
+        : "Your teams have no projects yet.";
 
     public void Dispose()
     {

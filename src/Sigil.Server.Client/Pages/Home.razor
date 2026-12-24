@@ -40,7 +40,7 @@ else if (_projects.Count == 0)
                 </EmptyState>
             </Authorized>
             <NotAuthorized>
-                <EmptyState Icon="inbox" Title="No projects yet" Description="You will see projects here once an administrator adds you to a team that has some." />
+                <EmptyState Icon="inbox" Title="No projects yet" Description="You see the projects of your teams here. Ask an administrator to add you to the team you work with." />
             </NotAuthorized>
         </AuthorizeView>
     </div>
@@ -80,7 +80,7 @@ else
                             <span class="text-muted">@PlatformInfoProvider.DisplayName(project.Platform)</span>
                             @if (_unseenIssues.GetValueOrDefault(project.Id) is > 0 and var unseen)
                             {
-                                <span class="tint ml-2" style="--tint: var(--color-accent)" title="Open issues you have not seen since you last opened this project's issue list">@unseen unseen</span>
+                                <span class="tint ml-2" style="--tint: var(--color-accent)" title="Open issues you have not seen since you last opened this project's issue list">@unseen unseen @(unseen == 1 ? "issue" : "issues")</span>
                             }
                         </td>
                         <td class="max-lg:hidden"><Sparkline Data="_sparklines.GetValueOrDefault(project.Id)" Class="w-full h-8 text-muted" /></td>

@@ -2,17 +2,25 @@
 
 @layout ExternalShareLayout
 @using Sigil.Application.Models.Events
+@using Sigil.Application.Models.Issues
 @using Sigil.Application.Models.Shared
+@using Sigil.Application.Authorization
 @using Sigil.Domain
+@using Sigil.Server.Client.Services
 @inject ISharedLinkService SharedLinkService
 @inject NavigationManager Navigation
 @inject AuthenticationStateProvider AuthStateProvider
+@inject AccessDirectory Access
 
 <PageTitle>Shared issue — Sigil</PageTitle>
 
 @if (_loading)
 {
     <SkeletonRows Count="6" />
+}
+else if (_failed)
+{
+    <LoadError Message="Could not load this issue. The link itself may still work." Retry="LoadAsync" />
 }
 else if (_result is null)
 {
@@ -23,12 +31,13 @@ else
     var issue = _result.Issue;
     var hasType = !string.IsNullOrEmpty(issue.ExceptionType);
     var message = string.IsNullOrEmpty(issue.Title) ? "No message" : issue.Title;
+    var heading = hasType ? issue.ExceptionType : IssueTitle.Headline(message);
 
     <header class="mb-6">
-        <h1 class="text-xl font-semibold break-words">@(hasType ? issue.ExceptionType : message)</h1>
+        <h1 class="text-xl font-semibold break-words">@heading</h1>
         @if (hasType)
         {
-            <p class="text-muted break-words">@message</p>
+            <div class="text-muted"><ClampedText Text="@message">@message</ClampedText></div>
         }
         @if (!string.IsNullOrEmpty(issue.Culprit))
         {
@@ -41,7 +50,7 @@ else
             {
                 <span class="tint" style="--tint: var(--color-warning)">@tag.Key[SystemTags.Prefix.Length..]</span>
             }
-            <span class="text-muted">@issue.OccurrenceCount.ToString("N0") events since @issue.FirstSeen.ToLocalTime().ToString("MMM d, yyyy")</span>
+            <span class="text-muted">@issue.OccurrenceCount.ToString("N0") @(issue.OccurrenceCount == 1 ? "event" : "events") since @issue.FirstSeen.ToLocalTime().ToString("MMM d, yyyy")</span>
             <span class="text-muted">Link expires @_result.ExpiresAt.ToLocalTime().ToString("MMM d 'at' HH:mm")</span>
         </div>
     </header>
@@ -50,6 +59,11 @@ else
         <button type="button" class="btn btn-sm join-item @(_activeTab == SharedTab.Event ? "btn-active" : "")" aria-pressed="@(_activeTab == SharedTab.Event ? "true" : "false")" @onclick="() => _activeTab = SharedTab.Event">Event</button>
         <button type="button" class="btn btn-sm join-item @(_activeTab == SharedTab.AllEvents ? "btn-active" : "")" aria-pressed="@(_activeTab == SharedTab.AllEvents ? "true" : "false")" @onclick="SwitchToAllEventsAsync">All events</button>
     </div>
+
+    @if (_loadError is not null)
+    {
+        <div class="mb-4"><LoadError Message="@_loadError" Retry="RetryAsync" /></div>
+    }
 
     @if (_activeTab == SharedTab.Event)
     {
@@ -75,13 +89,7 @@ else
                 <EventHighlights EventDetail="ev" />
 
                 <section class="panel p-4">
-                    <div class="font-mono text-[0.8125rem] break-words">
-                        @if (!string.IsNullOrEmpty(ev.ExceptionType))
-                        {
-                            <span class="font-semibold mr-1">@ev.ExceptionType:</span>
-                        }
-                        <span>@(string.IsNullOrEmpty(ev.Message) ? "No message" : ev.Message)</span>
-                    </div>
+                    <EventMessage ExceptionType="@ev.ExceptionType" Message="@ev.Message" />
                     @if (ev.StackFrames.Count > 0)
                     {
                         <div class="mt-4"><StackTraceViewer Frames="ev.StackFrames" Platform="ev.Platform" ExpandFirst="true" /></div>
@@ -118,13 +126,17 @@ else
             </div>
         }
     }
+    else if (_events is null && _loadError is not null)
+    {
+        // The message above says what went wrong
+    }
     else if (_events is null)
     {
         <SkeletonRows Count="6" />
     }
     else if (_events.Items.Count == 0)
     {
-        <div class="panel"><EmptyState Icon="list" Title="No events" /></div>
+        <div class="panel"><EmptyState Icon="list" Title="No events" Description="The events of this issue are no longer stored." /></div>
     }
     else
     {
@@ -175,16 +187,24 @@ else
     private bool _eventsLoading;
     private const int EventsPageSize = 20;
 
-    protected override async Task OnParametersSetAsync()
+    private bool _failed;
+    private string? _loadError;
+    private Func<Task> _retry = () => Task.CompletedTask;
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private async Task LoadAsync()
     {
         _loading = true;
+        _failed = false;
         try
         {
             _result = await SharedLinkService.ValidateLinkAsync(Token);
             if (_result is not null)
             {
                 var authState = await AuthStateProvider.GetAuthenticationStateAsync();
-                if (authState.User.Identity?.IsAuthenticated == true)
+                if (authState.User.Identity?.IsAuthenticated == true
+                    && (await Access.GetAsync()).OnProject(_result.Issue.ProjectId, SigilPermissions.CanViewProject))
                 {
                     Navigation.NavigateTo($"/projects/{_result.Issue.ProjectId}/issues/{_result.Issue.Id}");
                     return;
@@ -193,9 +213,9 @@ else
                 _currentEvent = _result.InitialEvent;
             }
         }
-        catch
+        catch (HttpRequestException)
         {
-            _result = null;
+            _failed = true;
         }
         finally
         {
@@ -218,14 +238,14 @@ else
     private async Task LoadEventAsync(long eventId)
     {
         _eventLoading = true;
-        try
+        await TryAsync("Could not load this event.", () => LoadEventAsync(eventId), async () =>
         {
-            _currentEvent = await SharedLinkService.GetSharedEventDetailAsync(Token, eventId);
-        }
-        finally
-        {
-            _eventLoading = false;
-        }
+            if (await SharedLinkService.GetSharedEventDetailAsync(Token, eventId) is { } detail)
+                _currentEvent = detail;
+            else
+                _loadError = "This event is no longer stored, or the link has expired.";
+        });
+        _eventLoading = false;
     }
 
     private async Task SwitchToAllEventsAsync()
@@ -238,20 +258,35 @@ else
     private async Task LoadEventsAsync(int page)
     {
         _eventsLoading = true;
-        _eventsPage = page;
-        try
+        await TryAsync("Could not load the events.", () => LoadEventsAsync(page), async () =>
         {
-            _events = await SharedLinkService.GetSharedEventsAsync(Token, page, EventsPageSize);
-        }
-        finally
-        {
-            _eventsLoading = false;
-        }
+            // No answer means that the link expired while the page was open
+            var events = await SharedLinkService.GetSharedEventsAsync(Token, page, EventsPageSize);
+            if (events is null)
+            {
+                _result = null;
+                return;
+            }
+
+            _events = events;
+            _eventsPage = page;
+        });
+        _eventsLoading = false;
     }
 
     private async Task SelectEventAsync(long eventId)
     {
         _activeTab = SharedTab.Event;
         await LoadEventAsync(eventId);
+    }
+
+    private Task RetryAsync() => _retry();
+
+    private async Task TryAsync(string failure, Func<Task> retry, Func<Task> load)
+    {
+        _loadError = null;
+        _retry = retry;
+        try { await load(); }
+        catch (HttpRequestException) { _loadError = failure; }
     }
 }

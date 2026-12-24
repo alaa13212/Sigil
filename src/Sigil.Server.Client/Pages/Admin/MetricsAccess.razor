@@ -110,7 +110,7 @@
             <div class="card-body p-5 space-y-3">
                 <h2 class="font-semibold">Prometheus scrape config</h2>
                 <p class="text-muted">Use the configured token as the bearer credential.</p>
-                <pre class="bg-base-300 rounded p-2 text-xs overflow-x-auto">scrape_configs:
+                <CodeSnippet Label="Prometheus scrape config" Class="bg-base-300 rounded-field p-2 text-xs">scrape_configs:
   - job_name: sigil
     metrics_path: /metrics
     scheme: https
@@ -118,7 +118,7 @@
       - targets: ['sigil.example.com']
     authorization:
       credentials: &lt;metrics_token&gt;
-      type: Bearer</pre>
+      type: Bearer</CodeSnippet>
             </div>
         </div>
     }

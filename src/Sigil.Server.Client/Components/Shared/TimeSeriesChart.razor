@@ -271,11 +271,9 @@
     /// <summary>Thins x labels to the width they can occupy without touching.</summary>
     private void BuildTicks(IReadOnlyList<TimeSeriesPoint> points, TimeSpan interval)
     {
-        var candidates = TimeSeriesAxis.TickIndices(points.Count, TimeSeriesAxis.DesiredTicks);
-        var widest = candidates.Max(index => TimeSeriesAxis.TickLabel(points[index].Start, interval).Length);
-        var maxTicks = TimeSeriesAxis.MaxTicksForWidth((int)_plotWidth, widest);
+        var widest = points.Max(point => TimeSeriesAxis.TickLabel(point.Start, interval).Length);
 
-        foreach (var index in TimeSeriesAxis.TickIndices(points.Count, maxTicks))
+        foreach (var index in TimeSeriesAxis.FittingTicks(points.Count, _plotWidth, widest))
         {
             var centre = AxisGutter + (index + 0.5) * _slot;
             _ticks.Add(new Tick(

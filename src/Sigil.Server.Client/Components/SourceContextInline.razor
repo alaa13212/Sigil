@@ -154,14 +154,14 @@ else if (CanLoadFromVcs)
     }
 
     private RenderFragment CodeLines(IReadOnlyList<SourceLine> lines, int? targetLine) =>
-        @<div class="bg-base-300 border-t border-line py-2 text-xs leading-5 overflow-x-auto">
+        @<div class="bg-base-300 border-t border-line py-2 text-xs leading-5 overflow-x-auto" tabindex="0" role="region" aria-label="Source code">
             <div class="w-max min-w-full">
                 @for (var i = 0; i < lines.Count; i++)
                 {
                     var line = lines[i];
                     var isTarget = line.LineNumber == targetLine;
                     <div class="flex pr-4 @(isTarget ? "bg-error/15" : "")">
-                        <span class="w-14 shrink-0 pr-4 text-right select-none tabular-nums @(isTarget ? "text-error font-semibold" : "text-muted")">@line.LineNumber</span>
+                        <span class="w-14 shrink-0 pr-4 text-right select-none tabular-nums @(isTarget ? "font-semibold" : "text-muted")">@line.LineNumber</span>
                         @if (_highlightedLines is not null && i < _highlightedLines.Length)
                         {
                             <span class="whitespace-pre">@((MarkupString)_highlightedLines[i])</span>

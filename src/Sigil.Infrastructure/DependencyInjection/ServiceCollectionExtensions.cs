@@ -54,7 +54,9 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ProjectService>();
         services.AddScoped<IProjectService>(UseExisting<ProjectService>);
         services.AddScoped<IProjectEntityAccess>(UseExisting<ProjectService>);
-        services.AddScoped<IProjectAccessService, ProjectAccessService>();
+        services.AddScoped<ProjectAccessService>();
+        services.AddScoped<IProjectAccessService>(UseExisting<ProjectAccessService>);
+        services.AddScoped<IUserAccessService>(UseExisting<ProjectAccessService>);
 
         services.AddScoped<IssueService>();
         services.AddScoped<IIssueService>(UseExisting<IssueService>);

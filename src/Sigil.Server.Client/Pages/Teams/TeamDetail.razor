@@ -1,35 +1,49 @@
 @page "/teams/{TeamId:int}"
 @attribute [Authorize]
+@using System.Security.Claims
+@using Sigil.Application.Authorization
 @using Sigil.Application.Models.Auth
 @using Sigil.Application.Models.Teams
 
 @using Sigil.Server.Client.Services
 @inject ActionRunner Actions
+@inject AccessDirectory Access
 @inject ITeamService TeamService
 @inject IAuthService AuthService
 @inject NavigationManager Navigation
 
-<PageTitle>Team — Sigil</PageTitle>
+<PageTitle>@(Team?.Name ?? "Team") — Sigil</PageTitle>
 
 @if (loading)
 {
     <SkeletonRows Count="4" />
 }
+else if (_failed)
+{
+    <LoadError Message="Could not load this team." Retry="ReloadAsync" />
+}
 else if (Team is null)
 {
-    <EmptyState Title="Team not found" />
+    <div class="panel">
+        <EmptyState Icon="users" Title="Team not found" Description="It may have been deleted.">
+            <a href="/teams" class="btn btn-sm">Back to teams</a>
+        </EmptyState>
+    </div>
 }
 else
 {
     <PageHeader Title="@Team.Name" Parents="@([new PageBreadcrumb.BreadcrumbItem("Teams", "/teams")])">
-        <button type="button" class="btn btn-sm" @onclick="StartEditName"><Icon Name="pencil" />Rename</button>
-        <button type="button" class="btn btn-sm text-error" @onclick="DeleteTeam"><Icon Name="trash-2" />Delete team</button>
+        @if (_canManage)
+        {
+            <button type="button" class="btn btn-sm" @onclick="StartEditName"><Icon Name="pencil" />Rename</button>
+            <button type="button" class="btn btn-sm text-error" @onclick="DeleteTeam"><Icon Name="trash-2" />Delete team</button>
+        }
     </PageHeader>
 
     <div class="max-w-4xl space-y-8">
-        <TeamMembersCard TeamId="TeamId" Team="Team" AllUsers="AllUsers" OnChanged="LoadTeam" />
+        <TeamMembersCard TeamId="TeamId" Team="Team" AllUsers="AllUsers" CanManage="_canManage" CurrentUserId="_currentUserId" OnChanged="OnMembersChangedAsync" />
 
-        <TeamProjectsCard TeamId="TeamId" Team="Team" />
+        <TeamProjectsCard TeamId="TeamId" Team="Team" CanManage="_canManage" />
     </div>
 
     <ModalBase IsOpen="editingName" Title="Rename team" Size="ModalSize.Small" OnClose="() => editingName = false">
@@ -49,6 +63,11 @@ else
 
     private TeamDetailResponse? Team { get; set; }
     private List<UserInfo>? AllUsers { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = null!;
+
+    private Guid _currentUserId;
+    private bool _canManage;
+    private bool _failed;
     private bool loading = true;
     private bool saving;
     private bool editingName;
@@ -58,21 +77,43 @@ else
     {
         if (Team?.Id == TeamId) return;
 
+        Guid.TryParse((await AuthState).User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out _currentUserId);
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
         loading = true;
         await LoadTeam();
         loading = false;
+    }
+
+    private async Task OnMembersChangedAsync()
+    {
+        // The change may concern the reader's own role
+        Access.Refresh();
+        if (!(await Access.GetAsync()).OnTeam(TeamId, SigilPermissions.CanViewTeam))
+            Navigation.NavigateTo("/teams");
+        else
+            await LoadTeam();
     }
 
     private async Task LoadTeam()
     {
         try
         {
+            _failed = false;
+            var access = await Access.GetAsync();
+            _canManage = access.OnTeam(TeamId, SigilPermissions.CanManageTeam);
             Team = await TeamService.GetTeamDetailAsync(TeamId);
-            AllUsers = await AuthService.GetAllUsersAsync();
+
+            // Only an administrator can list the accounts of the instance
+            if (access.IsAdmin)
+                AllUsers = await AuthService.GetAllUsersAsync();
         }
-        catch
+        catch (HttpRequestException)
         {
-            Team = null;
+            _failed = true;
         }
     }
 
@@ -98,7 +139,9 @@ else
         var deleted = await Actions.ConfirmAndRunAsync(
             new ConfirmRequest($"Delete {Team!.Name}?", "Its members lose the access they have through this team. This cannot be undone.", "Delete team"),
             () => TeamService.DeleteTeamAsync(TeamId), "The team was not deleted.", "Team deleted.");
-        if (deleted)
-            Navigation.NavigateTo("/teams");
+        if (!deleted) return;
+
+        Access.Refresh();
+        Navigation.NavigateTo("/teams");
     }
 }

@@ -96,7 +96,7 @@
                     <summary class="collapse-title text-sm font-medium">Webhook payload format</summary>
                     <div class="collapse-content text-muted space-y-1">
                         <p>Sigil sends a <code>POST</code> request with a JSON body:</p>
-                        <pre class="bg-base-300 rounded p-2 text-xs overflow-x-auto">{
+                        <CodeSnippet Label="Example payload" Class="bg-base-300 rounded-field p-2 text-xs">{
   "trigger": "NewIssue",
   "rule": { "id": 1, "name": "..." },
   "issue": {
@@ -105,7 +105,7 @@
     "occurrence_count": 5, "url": "..."
   },
   "timestamp": "2025-01-01T00:00:00Z"
-}</pre>
+}</CodeSnippet>
                         <p>If you set an HMAC secret, each request will include an <code>X-Sigil-Signature: sha256=…</code> header you can verify.</p>
                     </div>
                 </details>

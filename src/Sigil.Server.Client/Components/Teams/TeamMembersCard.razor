@@ -6,8 +6,15 @@
 
 <section>
     <SectionHeader Title="Members">
-        <button type="button" class="btn btn-sm" @onclick="OpenAdd"><Icon Name="user-plus" />Add member</button>
+        @if (CanManage && AllUsers is not null)
+        {
+            <button type="button" class="btn btn-sm" @onclick="OpenAdd"><Icon Name="user-plus" />Add member</button>
+        }
     </SectionHeader>
+    @if (AllUsers is null)
+    {
+        <p class="text-muted -mt-2 mb-3">@(CanManage ? "You can change roles and remove members. Ask an administrator to add someone, as only they can see all accounts." : "Admins and owners of the team change roles and remove members.")</p>
+    }
 
     @if (Team.Members.Count == 0)
     {
@@ -21,20 +28,27 @@
                 <li class="flex flex-wrap items-center gap-3 px-4 py-2.5">
                     <Avatar Name="@Label(member)" Class="size-8 text-xs" />
                     <div class="flex-1 min-w-0 basis-40">
-                        <div class="font-medium truncate">@Label(member)</div>
+                        <div class="font-medium truncate">@Label(member)@(member.UserId == CurrentUserId ? " (you)" : "")</div>
                         @if (!string.IsNullOrWhiteSpace(member.DisplayName))
                         {
                             <div class="text-muted truncate">@member.Email</div>
                         }
                     </div>
-                    <select class="select select-sm w-28" aria-label="Role of @Label(member)" value="@member.Role"
-                            @onchange="e => ChangeRole(member, Enum.Parse<TeamRole>(e.Value!.ToString()!))">
-                        @foreach (var role in Enum.GetValues<TeamRole>())
-                        {
-                            <option value="@role">@role</option>
-                        }
-                    </select>
-                    <button type="button" class="btn btn-ghost btn-sm text-error" @onclick="() => RemoveMember(member)">Remove</button>
+                    @if (!CanManage)
+                    {
+                        <span class="text-muted">@member.Role</span>
+                    }
+                    else
+                    {
+                        <select class="select select-sm w-28" aria-label="Role of @Label(member)" value="@member.Role"
+                                @onchange="e => ChangeRole(member, Enum.Parse<TeamRole>(e.Value!.ToString()!))">
+                            @foreach (var role in Enum.GetValues<TeamRole>())
+                            {
+                                <option value="@role">@role</option>
+                            }
+                        </select>
+                        <button type="button" class="btn btn-ghost btn-sm text-error" @onclick="() => RemoveMember(member)">@(member.UserId == CurrentUserId ? "Leave" : "Remove")</button>
+                    }
                 </li>
             }
         </ul>
@@ -75,6 +89,11 @@
     [Parameter, EditorRequired] public int TeamId { get; set; }
     [Parameter, EditorRequired] public TeamDetailResponse Team { get; set; } = default!;
     [Parameter] public List<UserInfo>? AllUsers { get; set; }
+
+    /// <summary>Whether the reader may change roles and members.</summary>
+    [Parameter] public bool CanManage { get; set; }
+
+    [Parameter] public Guid CurrentUserId { get; set; }
     [Parameter] public EventCallback OnChanged { get; set; }
 
     private bool _showAdd;
@@ -112,8 +131,10 @@
 
     private async Task RemoveMember(TeamMemberResponse member)
     {
-        var removed = await Actions.ConfirmAndRunAsync(
-            new ConfirmRequest($"Remove {Label(member)}?", "They lose the access to projects that they have through this team.", "Remove member"),
+        var request = member.UserId == CurrentUserId
+            ? new ConfirmRequest($"Leave {Team.Name}?", "You lose the access to projects that you have through this team, and only somebody else can add you again.", "Leave team")
+            : new ConfirmRequest($"Remove {Label(member)}?", "They lose the access to projects that they have through this team.", "Remove member");
+        var removed = await Actions.ConfirmAndRunAsync(request,
             () => TeamService.RemoveMemberAsync(TeamId, member.UserId), "The member was not removed.", "Member removed.");
         if (removed)
             await OnChanged.InvokeAsync();

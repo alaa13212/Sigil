@@ -1,9 +1,11 @@
 @page "/teams"
 @attribute [Authorize]
+@using Sigil.Application.Models.Auth
 @using Sigil.Application.Models.Teams
 @using Sigil.Server.Client.Services
 @inject ITeamService TeamService
 @inject ActionRunner Actions
+@inject AccessDirectory Access
 @inject NavigationManager Navigation
 
 <PageTitle>Teams — Sigil</PageTitle>
@@ -14,11 +16,7 @@
 
 @if (_failed)
 {
-    <div class="alert alert-error">
-        <Icon Name="circle-alert" />
-        <span>Could not load the teams.</span>
-        <button type="button" class="btn btn-sm" @onclick="LoadAsync">Retry</button>
-    </div>
+    <LoadError Message="Could not load the teams." Retry="LoadAsync" />
 }
 else if (_teams is null)
 {
@@ -34,22 +32,42 @@ else if (_teams.Count == 0)
 }
 else
 {
+    @if (_access is { IsAdmin: false, Teams.Count: 0 })
+    {
+        <div class="alert alert-info mb-4">
+            <Icon Name="info" />
+            <span>You are not on a team yet. Ask an administrator or an admin of a team to add you, and its projects appear here.</span>
+        </div>
+    }
     <div class="panel overflow-hidden">
         <table class="table">
             <thead>
                 <tr>
                     <th>Team</th>
-                    <th class="text-right">Members</th>
-                    <th class="text-right">Projects</th>
+                    <th>Your role</th>
+                    <th class="text-right max-sm:hidden">Members</th>
+                    <th class="text-right max-sm:hidden">Projects</th>
                 </tr>
             </thead>
             <tbody>
                 @foreach (var team in _teams)
                 {
-                    <tr class="relative hover:bg-base-content/4" data-row>
-                        <td class="w-full"><a href="/teams/@team.Id" class="stretched-link font-medium" data-row-link>@team.Name</a></td>
-                        <td class="text-right">@team.MemberCount</td>
-                        <td class="text-right">@team.ProjectCount</td>
+                    var role = _access is not null && _access.Teams.TryGetValue(team.Id, out var ownRole) ? ownRole : (TeamRole?)null;
+                    var canOpen = role is not null || _access is { IsAdmin: true };
+                    <tr class="@(canOpen ? "relative hover:bg-base-content/4" : "")" data-row="@canOpen">
+                        <td class="w-full">
+                            @if (canOpen)
+                            {
+                                <a href="/teams/@team.Id" class="stretched-link font-medium" data-row-link>@team.Name</a>
+                            }
+                            else
+                            {
+                                @team.Name
+                            }
+                        </td>
+                        <td class="@(role is null ? "text-muted" : "") whitespace-nowrap">@(role?.ToString() ?? "Not a member")</td>
+                        <td class="text-right max-sm:hidden">@team.MemberCount</td>
+                        <td class="text-right max-sm:hidden">@team.ProjectCount</td>
                     </tr>
                 }
             </tbody>
@@ -70,6 +88,7 @@ else
 
 @code {
     private List<TeamResponse>? _teams;
+    private UserAccess? _access;
     private bool _failed;
     private bool _creating;
     private bool _saving;
@@ -82,6 +101,7 @@ else
         _failed = false;
         try
         {
+            _access = await Access.GetAsync();
             _teams = await TeamService.GetTeamsAsync();
         }
         catch (HttpRequestException)
@@ -102,6 +122,7 @@ else
         await Actions.RunAsync(async () =>
         {
             var team = await TeamService.CreateTeamAsync(_name.Trim(), Guid.Empty);
+            Access.Refresh();
             Navigation.NavigateTo($"/teams/{team.Id}");
         }, "The team was not created. Try again.");
         _saving = false;

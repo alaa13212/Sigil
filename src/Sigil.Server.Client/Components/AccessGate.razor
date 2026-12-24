@@ -1,0 +1,66 @@
+@* Shows a page only to a reader who can use it, and tells everybody else whom to ask. *@
+@using System.Text.RegularExpressions
+@using Sigil.Application.Authorization
+@using Sigil.Application.Models.Auth
+@using Sigil.Server.Client.Services
+@inject AccessDirectory Access
+@inject NavigationManager Navigation
+
+@if (_access is null)
+{
+    <SkeletonRows Count="6" />
+}
+else if (_refusal is { } refusal)
+{
+    <PageTitle>No access — Sigil</PageTitle>
+    <div class="panel">
+        <EmptyState Icon="shield" Title="@refusal.Title" Description="@refusal.Description">
+            <a href="@refusal.Href" class="btn btn-sm">@refusal.LinkText</a>
+        </EmptyState>
+    </div>
+}
+else
+{
+    @ChildContent
+}
+
+@code {
+    private sealed record Refusal(string Title, string Description, string Href, string LinkText);
+
+    private static readonly Regex GuardedPath = new(@"^/(?<scope>projects|teams)/(?<id>\d+)(?:/|$)|^/(?<scope>admin)(?:/|$)", RegexOptions.Compiled);
+
+    [Parameter, EditorRequired] public RenderFragment? ChildContent { get; set; }
+
+    private UserAccess? _access;
+    private Refusal? _refusal;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _access = await Access.GetAsync();
+        _refusal = FindRefusal(_access, new Uri(Navigation.Uri).AbsolutePath);
+    }
+
+    private static Refusal? FindRefusal(UserAccess access, string path)
+    {
+        var match = GuardedPath.Match(path);
+        if (!match.Success) return null;
+
+        var id = match.Groups["id"].Success ? int.Parse(match.Groups["id"].Value) : 0;
+        return match.Groups["scope"].Value switch
+        {
+            "projects" when !access.OnProject(id, SigilPermissions.CanViewProject) => new Refusal(
+                "You do not have access to this project",
+                "Only members of the team that owns it can open it. Ask an administrator or an admin of that team to add you.",
+                "/", "Go to the overview"),
+            "teams" when !access.OnTeam(id, SigilPermissions.CanViewTeam) => new Refusal(
+                "You are not on this team",
+                "Only its members can see who is on it and which projects it has. Ask an administrator or an admin of the team to add you.",
+                "/teams", "Back to teams"),
+            "admin" when !access.IsAdmin => new Refusal(
+                "This page is for administrators",
+                "It holds the settings and accounts of the whole Sigil instance. Ask an administrator to make the change for you.",
+                "/", "Go to the overview"),
+            _ => null,
+        };
+    }
+}

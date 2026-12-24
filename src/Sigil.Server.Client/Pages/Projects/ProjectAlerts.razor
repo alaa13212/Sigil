@@ -5,6 +5,7 @@
 @inject ActionRunner Actions
 @inject IAlertService AlertService
 @inject IAlertChannelService ChannelService
+@inject AccessDirectory Access
 
 @layout ProjectSettingsLayout
 
@@ -12,34 +13,35 @@
 
 <div class="max-w-3xl space-y-6">
     <SectionHeader Title="Alert rules" Description="Get a message when an issue in this project meets a condition.">
-        <button type="button" class="btn btn-primary btn-sm" @onclick="OpenCreate"><Icon Name="plus" />New rule</button>
+        <ManageOnly><button type="button" class="btn btn-primary btn-sm" @onclick="OpenCreate"><Icon Name="plus" />New rule</button></ManageOnly>
     </SectionHeader>
 
     @if (loading)
     {
         <SkeletonRows Count="4" />
     }
+    else if (_failed)
+    {
+        <LoadError Message="Could not load the alert rules of this project." Retry="LoadAsync" />
+    }
     else if (rules.Count == 0)
     {
-        <div class="panel"><EmptyState Icon="bell" Title="No alert rules" Description="Create a rule to get notified when issues meet certain conditions." /></div>
+        <div class="panel"><EmptyState Icon="bell" Title="No alert rules" Description="A rule sends a message to Slack or a webhook, for example when a new issue appears or an old one comes back." /></div>
     }
     else
     {
         <ul class="panel divide-y divide-line">
             @foreach (var rule in rules)
             {
-                <li class="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-                    <Toggle Value="rule.Enabled" Label="@($"Enable {rule.Name}")" Changed="enabled => ToggleRule(rule, enabled)" />
-                    <div class="flex-1 min-w-0 basis-60 @(rule.Enabled ? "" : "text-muted")">
-                        <div class="font-medium">@rule.Name</div>
-                        <div class="text-muted">@Summary(rule)</div>
-                    </div>
-                    <div class="flex gap-1">
+                <SettingRow @key="rule.Id" Title="@rule.Name" Enabled="rule.Enabled" Toggled="enabled => ToggleRule(rule, enabled)"
+                            OnEdit="() => OpenEdit(rule)" OnDelete="() => DeleteRule(rule)">
+                    <Actions>
                         <button type="button" class="btn btn-ghost btn-xs" @onclick="() => TestRule(rule)" disabled="@(testingId == rule.Id)">@(testingId == rule.Id ? "Sending…" : "Send test")</button>
-                        <button type="button" class="btn btn-ghost btn-xs" @onclick="() => OpenEdit(rule)">Edit</button>
-                        <button type="button" class="btn btn-ghost btn-xs text-error" @onclick="() => DeleteRule(rule)">Delete</button>
-                    </div>
-                </li>
+                    </Actions>
+                    <ChildContent>
+                        <div class="text-muted">@Summary(rule)</div>
+                    </ChildContent>
+                </SettingRow>
             }
         </ul>
     }
@@ -48,7 +50,7 @@
 <AlertRuleModal IsOpen="showModal"
                 ProjectId="ProjectId"
                 EditingRule="editingRule"
-                Channels="channels"
+                Channels="channels" CanCreateChannel="_isAdmin"
                 OnSaved="OnRuleSaved"
                 OnClosed="CloseModal" />
 
@@ -56,19 +58,40 @@
     [Parameter] public int ProjectId { get; set; }
 
     private List<AlertRuleResponse> rules = [];
-    private List<AlertChannelResponse> channels = [];
+    private List<AlertRuleModal.Channel> channels = [];
+    private bool _isAdmin;
+    private bool _failed;
     private bool loading = true;
     private bool showModal;
     private AlertRuleResponse? editingRule;
     private int testingId;
 
-    protected override async Task OnParametersSetAsync()
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private async Task LoadAsync()
     {
         loading = true;
-        rules = await AlertService.GetRulesForProjectAsync(ProjectId);
-        channels = await ChannelService.GetAllChannelsAsync();
+        _failed = false;
+        try
+        {
+            _isAdmin = (await Access.GetAsync()).IsAdmin;
+            rules = await AlertService.GetRulesForProjectAsync(ProjectId);
+            await LoadChannelsAsync();
+        }
+        catch (HttpRequestException)
+        {
+            _failed = true;
+        }
         loading = false;
     }
+
+    /// <summary>
+    /// Channels belong to the instance and only an administrator can list them. An admin of the team can reuse the
+    /// ones this project already sends to.
+    /// </summary>
+    private async Task LoadChannelsAsync() => channels = _isAdmin
+        ? (await ChannelService.GetAllChannelsAsync()).Select(c => new AlertRuleModal.Channel(c.Id, $"{c.Name} ({c.Type})")).ToList()
+        : rules.Select(r => new AlertRuleModal.Channel(r.AlertChannelId, r.AlertChannelName)).Distinct().ToList();
 
     private void OpenCreate()
     {
@@ -98,7 +121,8 @@
         showModal = false;
 
         // Refresh channels in case a new one was created inline
-        channels = await ChannelService.GetAllChannelsAsync();
+        try { await LoadChannelsAsync(); }
+        catch (HttpRequestException) { /* the rule is saved; the list is read again with the page */ }
     }
 
     private Task ToggleRule(AlertRuleResponse rule, bool enabled) =>

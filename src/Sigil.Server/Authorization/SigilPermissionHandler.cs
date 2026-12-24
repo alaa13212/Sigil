@@ -2,7 +2,6 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
-using Sigil.Domain.Enums;
 
 namespace Sigil.Server.Authorization;
 
@@ -40,7 +39,7 @@ public class SigilPermissionHandler(ITeamRoleService teamService, IHttpContextAc
             if (projectId is null) return;
 
             var role = await teamService.GetUserRoleForProjectAsync(userId.Value, projectId.Value);
-            if (HasProjectPermission(role, permission))
+            if (RolePermissions.Allows(role, permission))
                 context.Succeed(requirement);
             return;
         }
@@ -52,7 +51,7 @@ public class SigilPermissionHandler(ITeamRoleService teamService, IHttpContextAc
             if (teamId is null) return;
 
             var role = await teamService.GetUserRoleForTeamAsync(userId.Value, teamId.Value);
-            if (HasTeamPermission(role, permission))
+            if (RolePermissions.Allows(role, permission))
                 context.Succeed(requirement);
         }
     }
@@ -69,21 +68,4 @@ public class SigilPermissionHandler(ITeamRoleService teamService, IHttpContextAc
         var claim = user.FindFirstValue(ClaimTypes.NameIdentifier);
         return claim is not null ? Guid.Parse(claim) : null;
     }
-
-    private static bool HasProjectPermission(TeamRole? role, string permission) => permission switch
-    {
-        SigilPermissions.CanViewProject    => role is not null,
-        SigilPermissions.CanEditIssue      => role is TeamRole.Member or TeamRole.Admin or TeamRole.Owner,
-        SigilPermissions.CanDeleteIssue    => role is TeamRole.Admin or TeamRole.Owner,
-        SigilPermissions.CanManageProject  => role is TeamRole.Admin or TeamRole.Owner,
-        SigilPermissions.CanDeleteProject  => role is TeamRole.Owner,
-        _                                  => false
-    };
-
-    private static bool HasTeamPermission(TeamRole? role, string permission) => permission switch
-    {
-        SigilPermissions.CanViewTeam   => role is not null,
-        SigilPermissions.CanManageTeam => role is TeamRole.Admin or TeamRole.Owner,
-        _                              => false
-    };
 }

@@ -1,10 +1,11 @@
 @page "/projects/{ProjectId:int}/issues/recommendations"
 @attribute [Authorize]
+@using Sigil.Application.Authorization
 @using Sigil.Application.Models.Recommendations
 @using Sigil.Server.Client.Services
 @inject ActionRunner Actions
+@inject AccessDirectory Access
 @inject IRecommendationService RecommendationService
-@inject IProjectService ProjectService
 
 <PageTitle>Recommendations — Sigil</PageTitle>
 
@@ -17,6 +18,10 @@
     @if (loading)
     {
         <SkeletonRows Count="4" />
+    }
+    else if (_failed)
+    {
+        <LoadError Message="Could not load the recommendations of this project." Retry="LoadAsync" />
     }
     else if (recommendations.Count == 0)
     {
@@ -33,7 +38,7 @@
                         <h2 class="font-semibold">@rec.Title</h2>
                         <div class="text-muted max-w-[70ch]"><MarkdownView Content="@rec.Description" /></div>
                         <div class="flex flex-wrap items-center gap-3 mt-3">
-                            @if (!string.IsNullOrEmpty(rec.ActionUrl))
+                            @if (_canManage && !string.IsNullOrEmpty(rec.ActionUrl))
                             {
                                 <a href="@rec.ActionUrl" class="btn btn-sm">Configure</a>
                             }
@@ -53,18 +58,28 @@
     private List<ProjectRecommendationResponse> recommendations = [];
     private bool loading = true;
     private bool refreshing;
+    private bool _failed;
+    private bool _canManage;
 
     protected override async Task OnParametersSetAsync()
     {
+        _canManage = (await Access.GetAsync()).OnProject(ProjectId, SigilPermissions.CanManageProject);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
         loading = true;
-        recommendations = await RecommendationService.GetRecommendationsAsync(ProjectId);
+        _failed = false;
+        try { recommendations = await RecommendationService.GetRecommendationsAsync(ProjectId); }
+        catch (HttpRequestException) { _failed = true; }
         loading = false;
     }
 
     private async Task Refresh()
     {
         refreshing = true;
-        recommendations = await RecommendationService.GetRecommendationsAsync(ProjectId);
+        await Actions.RunAsync(async () => { recommendations = await RecommendationService.GetRecommendationsAsync(ProjectId); }, "The recommendations were not refreshed. Try again.");
         refreshing = false;
     }
 

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.Teams;
@@ -18,7 +19,7 @@ public class ApiTeamService(HttpClient http) : ITeamService
         {
             return await http.GetFromJsonAsync<TeamDetailResponse>($"api/teams/{teamId}");
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.NotFound)
         {
             return null;
         }

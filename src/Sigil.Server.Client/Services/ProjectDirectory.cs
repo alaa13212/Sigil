@@ -1,10 +1,11 @@
+using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.Projects;
 
 namespace Sigil.Server.Client.Services;
 
 /// <summary>The projects the signed-in user can open, loaded once and shared by the navigation and the page headers.</summary>
-public sealed class ProjectDirectory(IProjectService projectService)
+public sealed class ProjectDirectory(IProjectService projectService, AccessDirectory access)
 {
     private Task<List<ProjectResponse>>? _projects;
 
@@ -16,7 +17,9 @@ public sealed class ProjectDirectory(IProjectService projectService)
         _projects ??= projectService.GetProjectListAsync();
         try
         {
-            return await _projects;
+            var projects = await _projects;
+            var allowed = await access.GetAsync();
+            return projects.Where(p => allowed.OnProject(p.Id, SigilPermissions.CanViewProject)).ToList();
         }
         catch (HttpRequestException)
         {
@@ -31,6 +34,7 @@ public sealed class ProjectDirectory(IProjectService projectService)
     public void Refresh()
     {
         _projects = null;
+        access.Refresh();
         Changed?.Invoke();
     }
 }

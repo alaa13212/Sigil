@@ -1,0 +1,10 @@
+@* Preformatted text that scrolls sideways. It takes focus, because the keyboard cannot reach the hidden part otherwise. *@
+<pre class="font-mono overflow-x-auto @Class" tabindex="0" role="region" aria-label="@Label">@ChildContent</pre>
+
+@code {
+    /// <summary>What the text is, read out by assistive technology.</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+
+    [Parameter] public string Class { get; set; } = "text-xs px-4 py-3";
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+}

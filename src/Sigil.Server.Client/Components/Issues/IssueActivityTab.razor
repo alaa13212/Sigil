@@ -1,6 +1,11 @@
 @using Sigil.Application.Models.Issues
+@using Sigil.Server.Client.Services
 @inject IIssueActivityService ActivityService
+@inject AccessDirectory Access
+@inject ActionRunner Actions
 
+@if (_canComment)
+{
 <form class="panel p-3 mb-5 space-y-2" @onsubmit="SubmitComment" @onsubmit:preventDefault>
     <textarea class="textarea w-full" rows="3" placeholder="Add a comment for your team" aria-label="Comment"
               @bind="_commentText" @bind:event="oninput" disabled="@_commentLoading"></textarea>
@@ -14,14 +19,15 @@
         </button>
     </div>
 </form>
+}
+else if (_accessKnown)
+{
+    <p class="text-muted mb-5">Only administrators can comment on issues at the moment.</p>
+}
 
 @if (_loadFailed)
 {
-    <div class="alert alert-error">
-        <Icon Name="circle-alert" />
-        <span>Could not load the activity of this issue.</span>
-        <button type="button" class="btn btn-sm" @onclick="LoadActivity">Retry</button>
-    </div>
+    <LoadError Message="Could not load the activity of this issue." Retry="LoadActivity" />
 }
 else if (_activities is null)
 {
@@ -62,6 +68,8 @@ else
 
     private PagedResponse<ActivityResponse>? _activities;
     private bool _loadFailed;
+    private bool _canComment;
+    private bool _accessKnown;
     private string _commentText = "";
     private bool _commentLoading;
     private string _commentError = "";
@@ -70,6 +78,8 @@ else
     {
         _commentText = "";
         _commentError = "";
+        _canComment = (await Access.GetAsync()).ReachesRoutesWithoutProject;
+        _accessKnown = true;
         await LoadActivity();
     }
 
@@ -84,21 +94,13 @@ else
     {
         if (string.IsNullOrWhiteSpace(_commentText)) return;
         _commentLoading = true;
-        _commentError = "";
-        try
+        _commentError = await Actions.TryAsync(() => ActivityService.AddCommentAsync(IssueId, _commentText.Trim()), "The comment was not saved. Try again.") ?? "";
+        if (_commentError.Length == 0)
         {
-            await ActivityService.AddCommentAsync(IssueId, _commentText.Trim());
             _commentText = "";
             await LoadActivity();
         }
-        catch (Exception)
-        {
-            _commentError = "The comment was not saved. Try again.";
-        }
-        finally
-        {
-            _commentLoading = false;
-        }
+        _commentLoading = false;
     }
 
     /// <summary>What the actor did, continuing a sentence that starts with their name.</summary>

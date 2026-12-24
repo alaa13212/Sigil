@@ -1,0 +1,53 @@
+@* One rule, filter or connection of a project: what it does, whether it is on, and what can be done with it. *@
+<li class="flex flex-wrap items-start gap-x-4 gap-y-1.5 px-4 py-3">
+    @if (Enabled is { } enabled)
+    {
+        <span class="flex pt-0.5">
+            @if (CanManage)
+            {
+                <Toggle Value="enabled" Label="@($"Enable {Title}")" Changed="Toggled" />
+            }
+            else
+            {
+                <span class="tint w-11 justify-center" style="--tint: @(enabled ? "var(--color-success)" : "var(--muted)")">@(enabled ? "On" : "Off")</span>
+            }
+        </span>
+    }
+    <div class="flex-1 min-w-0 basis-52 @(Enabled is false ? "text-muted" : "")">
+        <div class="font-medium break-words">@Title</div>
+        @ChildContent
+    </div>
+    @if (CanManage)
+    {
+        <div class="flex gap-1 max-sm:-ml-2 @(Enabled is null ? "" : "max-sm:basis-full max-sm:pl-12")">
+            @Actions
+            @if (OnEdit.HasDelegate)
+            {
+                <button type="button" class="btn btn-ghost btn-xs" aria-label="Edit @Title" @onclick="OnEdit">Edit</button>
+            }
+            @if (OnDelete.HasDelegate)
+            {
+                <button type="button" class="btn btn-ghost btn-xs text-error" aria-label="@DeleteText @Title" @onclick="OnDelete">@DeleteText</button>
+            }
+        </div>
+    }
+</li>
+
+@code {
+    [CascadingParameter(Name = ManageOnly.Name)] private bool CanManage { get; set; }
+
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+
+    /// <summary>State of the switch, or <c>null</c> for an entry that is always on.</summary>
+    [Parameter] public bool? Enabled { get; set; }
+
+    [Parameter] public EventCallback<bool> Toggled { get; set; }
+    [Parameter] public EventCallback OnEdit { get; set; }
+    [Parameter] public EventCallback OnDelete { get; set; }
+    [Parameter] public string DeleteText { get; set; } = "Delete";
+
+    /// <summary>Actions besides editing and deleting.</summary>
+    [Parameter] public RenderFragment? Actions { get; set; }
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

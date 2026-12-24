@@ -1,6 +1,6 @@
 @inject IJSRuntime JS
 
-<button type="button" class="@Class" @onclick="Copy" title="@(Title ?? Label)" aria-label="@(_copied ? "Copied" : Label)">
+<button type="button" class="@Class" @onclick="Copy" title="@(Title ?? Label)" aria-label="@(_copied ? "Copied" : _failed ? "Copy failed" : Label)">
     <Icon Name="@(_copied ? "check" : "copy")" Class="size-3.5" />
     @if (!IconOnly)
     {

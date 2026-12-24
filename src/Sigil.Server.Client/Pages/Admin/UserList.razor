@@ -18,7 +18,7 @@
 }
 else if (_users is null || _users.Count == 0)
 {
-    <div class="panel"><EmptyState Icon="user" Title="Could not load the users" Description="Reload the page to try again." /></div>
+    <LoadError Message="Could not load the users." Retry="LoadAsync" />
 }
 else
 {
@@ -42,7 +42,7 @@ else
                             <div class="flex items-center gap-3">
                                 <Avatar Name="@name" Class="size-8 text-xs" />
                                 <div class="min-w-0">
-                                    <div class="font-medium">@name@(isSelf ? " (you)" : "")</div>
+                                    <div class="font-medium wrap-anywhere">@name@(isSelf ? " (you)" : "")</div>
                                     @if (name != user.Email)
                                     {
                                         <div class="text-muted break-all">@user.Email</div>
@@ -93,12 +93,17 @@ else
         var claim = authState.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
         if (claim is not null) Guid.TryParse(claim, out _currentUserId);
 
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
         loading = true;
         try
         {
             _users = await AuthService.GetAllUsersAsync();
         }
-        catch
+        catch (HttpRequestException)
         {
             _users = null;
         }

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models;
@@ -21,7 +22,7 @@ public class ApiSharedLinkService(HttpClient http) : ISharedLinkService
         {
             return await http.GetFromJsonAsync<SharedIssueViewResponse>($"api/shared/{token}");
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.NotFound)
         {
             return null;
         }
@@ -34,7 +35,7 @@ public class ApiSharedLinkService(HttpClient http) : ISharedLinkService
             return await http.GetFromJsonAsync<PagedResponse<EventSummary>>(
                 $"api/shared/{token}/events?page={page}&pageSize={pageSize}");
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.NotFound)
         {
             return null;
         }
@@ -46,7 +47,7 @@ public class ApiSharedLinkService(HttpClient http) : ISharedLinkService
         {
             return await http.GetFromJsonAsync<IssueEventDetailResponse>($"api/shared/{token}/events/{eventId}");
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.NotFound)
         {
             return null;
         }

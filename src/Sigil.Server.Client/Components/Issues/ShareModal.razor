@@ -1,5 +1,7 @@
 @using Sigil.Application.Models.Shared
+@using Sigil.Server.Client.Services
 @inject ISharedLinkService SharedLinkService
+@inject ActionRunner Actions
 
 <ModalBase IsOpen="IsOpen" Title="Share this issue" Size="ModalSize.Small" OnClose="OnClose">
     <form @onsubmit="CreateLink" @onsubmit:preventDefault>
@@ -16,7 +18,7 @@
             </label>
             @if (_error is not null)
             {
-                <div class="alert alert-error mt-3">@_error</div>
+                <div class="mt-3"><LoadError Message="@_error" /></div>
             }
         }
         else
@@ -60,19 +62,10 @@
     private async Task CreateLink()
     {
         _loading = true;
-        _error = null;
-        try
+        _error = await Actions.TryAsync(async () =>
         {
-            _shareLink = await SharedLinkService.CreateLinkAsync(IssueId, Guid.Empty, string.Empty,
-                TimeSpan.FromHours(_durationHours));
-        }
-        catch (HttpRequestException)
-        {
-            _error = "The link was not created. Try again.";
-        }
-        finally
-        {
-            _loading = false;
-        }
+            _shareLink = await SharedLinkService.CreateLinkAsync(IssueId, Guid.Empty, string.Empty, TimeSpan.FromHours(_durationHours));
+        }, "The link was not created. Try again.");
+        _loading = false;
     }
 }

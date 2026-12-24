@@ -1,6 +1,8 @@
 @using Sigil.Application.Models.Events
+@using Sigil.Server.Client.Services
 @inject ISourceCodeService SourceCodeSvc
 @inject IEventService EventService
+@inject AccessDirectory Access
 @inject NavigationManager NavigationManager
 
 <div class="flex flex-col gap-3 sm:gap-4 transition-opacity @(Navigating ? "opacity-60" : "")" aria-busy="@(Navigating ? "true" : "false")">
@@ -42,24 +44,11 @@
         <div class="max-sm:order-1"><EventHighlights EventDetail="EventDetail" ProjectId="ProjectId" /></div>
 
         <section class="panel p-4">
-            <div class="font-mono text-[0.8125rem] break-words">
-                @if (!string.IsNullOrEmpty(EventDetail.ExceptionType))
-                {
-                    <span class="font-semibold mr-1">@EventDetail.ExceptionType:</span>
-                }
-                @if (!string.IsNullOrEmpty(EventDetail.Message))
-                {
-                    <span>@EventDetail.Message</span>
-                }
-                else if (string.IsNullOrEmpty(EventDetail.ExceptionType))
-                {
-                    <span class="italic text-muted">No message</span>
-                }
-            </div>
+            <EventMessage ExceptionType="@EventDetail.ExceptionType" Message="@EventDetail.Message" />
             @if (EventDetail.StackFrames.Count > 0)
             {
                 <div class="mt-4">
-                    <StackTraceViewer Frames="EventDetail.StackFrames" Platform="EventDetail.Platform" EventId="EventDetail.Id" HasLinkedRepository="_hasLinkedRepository" HasSourceMaps="EventDetail.HasSourceMaps" ExpandFirst="true"/>
+                    <StackTraceViewer Frames="EventDetail.StackFrames" Platform="EventDetail.Platform" EventId="EventDetail.Id" HasLinkedRepository="_hasLinkedRepository" HasSourceMaps="@(_hasSourceMaps && EventDetail.HasSourceMaps)" ExpandFirst="true"/>
                 </div>
             }
         </section>
@@ -78,7 +67,7 @@
                     @if (ex.StackFrames.Count > 0)
                     {
                         <div class="px-4 pb-4">
-                            <StackTraceViewer Frames="ex.StackFrames" Platform="EventDetail.Platform" EventId="EventDetail.Id" HasLinkedRepository="_hasLinkedRepository" HasSourceMaps="EventDetail.HasSourceMaps"/>
+                            <StackTraceViewer Frames="ex.StackFrames" Platform="EventDetail.Platform" EventId="EventDetail.Id" HasLinkedRepository="_hasLinkedRepository" HasSourceMaps="@(_hasSourceMaps && EventDetail.HasSourceMaps)"/>
                         </div>
                     }
                 </details>
@@ -109,14 +98,32 @@
     [Parameter] public string? EventTabParam { get; set; }
 
     private bool _hasLinkedRepository;
+    private bool _hasSourceMaps;
     private int _linkedRepositoryProjectId = -1;
 
     protected override async Task OnParametersSetAsync()
     {
         if (ProjectId == _linkedRepositoryProjectId) return;
-        var repos = await SourceCodeSvc.GetRepositoriesAsync(ProjectId);
-        _hasLinkedRepository = repos.Count > 0;
         _linkedRepositoryProjectId = ProjectId;
+
+        // The server hands out source code to administrators only, so nobody else is offered to open a frame for it
+        var access = await Access.GetAsync();
+        if (!access.ReachesRoutesWithoutProject)
+        {
+            _hasLinkedRepository = false;
+            _hasSourceMaps = false;
+            return;
+        }
+
+        _hasSourceMaps = true;
+        try
+        {
+            _hasLinkedRepository = (await SourceCodeSvc.GetRepositoriesAsync(ProjectId)).Count > 0;
+        }
+        catch (HttpRequestException)
+        {
+            _hasLinkedRepository = false; // frames then show what the SDK sent
+        }
     }
 
     /// <summary>The raw payload replaces the formatted sections; every other value shows the sections.</summary>

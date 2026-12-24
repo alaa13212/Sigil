@@ -13,80 +13,55 @@
 <PageTitle>Message normalization — Sigil</PageTitle>
 
 <div class="space-y-6">
-    <SectionHeader Title="Normalization" Description="Replace the parts of a message that change between events, so they group into one issue. Your rules run after the built-in ones for UUIDs, numbers and emails, from the highest priority to the lowest.">
-        <button type="button" class="btn btn-primary btn-sm" @onclick="() => { _editingRule = null; _modalOpen = true; }"><Icon Name="plus" />Add rule</button>
+    <SectionHeader Title="Normalization" Description="Replace the parts of a message that change between events, so they group into one issue. Rules run from the highest priority to the lowest.">
+        <ManageOnly><button type="button" class="btn btn-primary btn-sm" @onclick="() => { _editingRule = null; _modalOpen = true; }"><Icon Name="plus" />Add rule</button></ManageOnly>
     </SectionHeader>
 
-    <!-- Preview -->
-    <div class="card bg-base-100">
-        <div class="card-body p-5 space-y-3">
-            <h2 class="font-semibold">Try a message</h2>
-
-            <form class="flex gap-2" @onsubmit="RunPreview" @onsubmit:preventDefault>
-                <input type="text" class="input input-sm flex-1 min-w-0 font-mono" aria-label="Message to normalize"
-                       placeholder="e.g. Failed to process order-12345 for user abc@example.com"
-                       @bind="previewInput" />
-                <button type="submit" class="btn btn-sm">Preview</button>
-            </form>
+    <section class="panel p-4">
+        <form class="fieldset" @onsubmit="RunPreview" @onsubmit:preventDefault>
+            <label class="fieldset-legend" for="normalize-input">Try a message</label>
+            <div class="flex gap-2">
+                <input id="normalize-input" type="text" class="input flex-1 min-w-0 font-mono text-[0.8125rem]"
+                       placeholder="Failed to process order-12345 for user abc@example.com"
+                       @bind="previewInput" @bind:event="oninput" />
+                <button type="submit" class="btn" disabled="@(loading || _failed || string.IsNullOrWhiteSpace(previewInput))">Preview</button>
+            </div>
+        </form>
+        <div role="status">
             @if (previewResult is not null)
             {
-                <div class="bg-base-300 rounded p-3 font-mono text-sm break-all">
-                    @previewResult
-                </div>
+                <p class="text-muted mt-3">Events with this message are grouped as</p>
+                <code class="block mt-1 text-[0.8125rem] break-words">@previewResult</code>
             }
         </div>
-    </div>
+    </section>
 
     @if (loading)
     {
         <SkeletonRows Count="4" />
     }
+    else if (_failed)
+    {
+        <LoadError Message="Could not load the normalization rules of this project." Retry="LoadAsync" />
+    }
     else if (rules.Count == 0)
     {
-        <div class="panel"><EmptyState Icon="wand-sparkles" Title="No custom rules" Description="Add a rule to normalize project-specific patterns like order IDs, user tokens, or internal codes." /></div>
+        <div class="panel"><EmptyState Icon="wand-sparkles" Title="No normalization rules" Description="A rule replaces values such as order numbers or tokens, so that messages which differ only there share an issue." /></div>
     }
     else
     {
-        <div class="card bg-base-100">
-            <div class="overflow-x-auto">
-                <table class="table table-sm">
-                    <thead>
-                        <tr>
-                            <th>Description</th>
-                            <th>Pattern</th>
-                            <th>Replacement</th>
-                            <th>Priority</th>
-                            <th>Enabled</th>
-                            <th></th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var rule in rules)
-                        {
-                            <tr>
-                                <td class="text-muted">@(rule.Description ?? "—")</td>
-                                <td class="font-mono text-xs" title="@rule.Pattern">@TruncateValue(rule.Pattern)</td>
-                                <td class="font-mono text-xs">@rule.Replacement</td>
-                                <td class="text-sm">@rule.Priority</td>
-                                <td>
-                                    <Toggle Value="rule.Enabled" Label="Enabled" Changed="() => ToggleEnabled(rule)" />
-                                </td>
-                                <td class="text-right whitespace-nowrap">
-                                    <button class="btn btn-ghost btn-xs"
-                                            @onclick="() => { _editingRule = rule; _modalOpen = true; }">
-                                        Edit
-                                    </button>
-                                    <button class="btn btn-ghost btn-xs text-error"
-                                            @onclick="() => DeleteRule(rule)">
-                                        Delete
-                                    </button>
-                                </td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
-        </div>
+        <ul class="panel divide-y divide-line">
+            @foreach (var rule in rules)
+            {
+                <SettingRow @key="rule.Id" Title="@(Title(rule))" Enabled="rule.Enabled" Toggled="() => ToggleEnabled(rule)"
+                            OnEdit="() => { _editingRule = rule; _modalOpen = true; }" OnDelete="() => DeleteRule(rule)">
+                    <div class="text-muted">
+                        <code class="text-[0.8125rem] text-base-content break-all">@rule.Pattern</code>
+                        becomes <code class="text-[0.8125rem] text-base-content break-all">@rule.Replacement</code>, priority @rule.Priority
+                    </div>
+                </SettingRow>
+            }
+        </ul>
     }
 </div>
 
@@ -101,14 +76,18 @@
     private bool loading = true;
     private string previewInput = "";
     private string? previewResult;
+    private bool _failed;
     private bool _modalOpen;
     private TextNormalizationRule? _editingRule;
 
-    protected override async Task OnParametersSetAsync()
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private async Task LoadAsync()
     {
         loading = true;
+        _failed = false;
         try { rules = await NormalizationService.GetRulesAsync(ProjectId); }
-        catch (HttpRequestException) { rules = []; Actions.ReportLoadFailure(); }
+        catch (HttpRequestException) { _failed = true; }
         loading = false;
     }
 
@@ -125,6 +104,9 @@
     {
         previewResult = MessageNormalizer.NormalizeMessage(rules, previewInput);
     }
+
+    private static string Title(TextNormalizationRule rule) =>
+        string.IsNullOrWhiteSpace(rule.Description) ? $"Replace with {rule.Replacement}" : rule.Description;
 
     private Task ToggleEnabled(TextNormalizationRule rule) =>
         Actions.RunAsync(async () =>
@@ -144,7 +126,4 @@
         if (deleted)
             rules.Remove(rule);
     }
-
-    private static string TruncateValue(string value) =>
-        value.Length > 40 ? value[..37] + "…" : value;
 }

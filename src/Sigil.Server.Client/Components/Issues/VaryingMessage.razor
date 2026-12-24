@@ -1,0 +1,27 @@
+@* A message whose values that differ between the events of the issue are underlined. *@
+@using Sigil.Application.Models.Issues
+@if (Parts is null)
+{
+    @Message
+}
+else
+{
+    @foreach (var part in Parts)
+    {
+        @if (part.Varies)
+        {
+            <span class="underline decoration-dotted decoration-1 underline-offset-4" title="Other events of this issue have another value here">@part.Text</span>
+        }
+        else
+        {
+            @part.Text
+        }
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public string Message { get; set; } = "";
+
+    /// <summary>The message in pieces, or <c>null</c> when its values cannot be told apart.</summary>
+    [Parameter] public IReadOnlyList<IssueTitlePart>? Parts { get; set; }
+}

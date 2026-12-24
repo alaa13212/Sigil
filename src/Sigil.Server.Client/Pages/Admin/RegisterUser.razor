@@ -20,13 +20,16 @@
                 <input readonly value="@inviteLink" aria-label="Invite link" class="input join-item flex-1 min-w-0 font-mono text-xs" />
                 <CopyButton Text="@inviteLink" Class="btn btn-primary join-item" />
             </div>
+            @if (_warning is not null)
+            {
+                <div class="alert alert-warning mt-4" role="alert"><Icon Name="triangle-alert" /><span>@_warning</span></div>
+            }
             <a href="/admin/users" class="btn btn-sm mt-5">Back to users</a>
         </div>
     }
     else
     {
-        <div class="card bg-base-100">
-            <form class="card-body p-5 space-y-3" @onsubmit="Invite" @onsubmit:preventDefault>
+            <form class="panel p-4 sm:p-5 space-y-4" @onsubmit="Invite" @onsubmit:preventDefault>
                 <label class="fieldset">
                     <span class="fieldset-legend">Email</span>
                     <input type="email" class="input w-full" @bind="email" placeholder="user@example.com" />
@@ -37,19 +40,23 @@
                 </label>
                 <label class="fieldset">
                     <span class="fieldset-legend">Team (optional)</span>
-                    <select class="select select-sm w-full" @bind="selectedTeamId">
+                    <select class="select w-full" @bind="selectedTeamId" disabled="@_teamsFailed">
                         <option value="0">No team</option>
                         @foreach (var team in _teams)
                         {
                             <option value="@team.Id">@team.Name</option>
                         }
                     </select>
+                    @if (_teamsFailed)
+                    {
+                        <span class="text-muted text-[0.8125rem]">The teams could not be loaded. You can add this person to a team later.</span>
+                    }
                 </label>
                 @if (selectedTeamId > 0)
                 {
                     <label class="fieldset">
                         <span class="fieldset-legend">Team role</span>
-                        <select class="select select-sm w-full" @bind="selectedTeamRole">
+                        <select class="select w-full" @bind="selectedTeamRole">
                             <option value="@TeamRole.Member">Member</option>
                             <option value="@TeamRole.Admin">Admin</option>
                             <option value="@TeamRole.Owner">Owner</option>
@@ -58,17 +65,16 @@
                 }
                 <label class="flex items-center gap-2 cursor-pointer">
                     <input type="checkbox" class="checkbox checkbox-sm" @bind="isAdmin" />
-                    <span class="text-sm">Give administrator rights on this whole instance</span>
+                    <span>Give administrator rights on this whole instance</span>
                 </label>
                 @if (!string.IsNullOrEmpty(error))
                 {
-                    <div class="alert alert-error text-sm">@error</div>
+                    <LoadError Message="@error" />
                 }
                 <button type="submit" class="btn btn-primary" disabled="@submitting">
                     @(submitting ? "Creating…" : "Create invite")
                 </button>
             </form>
-        </div>
     }
 </div>
 
@@ -82,17 +88,22 @@
     private string? inviteLink;
     private bool submitting;
     private List<TeamResponse> _teams = [];
+    private bool _teamsFailed;
+
+    /// <summary>What was not done, although the account exists.</summary>
+    private string? _warning;
 
     protected override async Task OnInitializedAsync()
     {
-        _teams = await TeamService.GetTeamsAsync();
+        try { _teams = await TeamService.GetTeamsAsync(); }
+        catch (HttpRequestException) { _teamsFailed = true; }
     }
 
     private async Task Invite()
     {
         if (string.IsNullOrWhiteSpace(email))
         {
-            error = "Email is required.";
+            error = "Enter an email address.";
             return;
         }
 
@@ -107,15 +118,10 @@
                 return;
             }
 
-            if (isAdmin)
-                await AuthService.SetUserAdminAsync(result.UserId, true);
-
-            if (selectedTeamId > 0)
-                await TeamService.AddMemberAsync(selectedTeamId, result.UserId, selectedTeamRole);
-
             inviteLink = result.ActivationUri;
+            await ApplyRightsAsync(result.UserId);
         }
-        catch
+        catch (HttpRequestException)
         {
             error = "The invite was not created. Try again.";
         }
@@ -123,5 +129,27 @@
         {
             submitting = false;
         }
+    }
+
+    /// <summary>Grants what was chosen. The account exists by now, so a failure must not hide its invite link.</summary>
+    private async Task ApplyRightsAsync(Guid userId)
+    {
+        List<string> missing = [];
+        try
+        {
+            if (isAdmin)
+                await AuthService.SetUserAdminAsync(userId, true);
+        }
+        catch (HttpRequestException) { missing.Add("they are not an administrator"); }
+
+        try
+        {
+            if (selectedTeamId > 0 && !await TeamService.AddMemberAsync(selectedTeamId, userId, selectedTeamRole))
+                missing.Add("they are not on the team");
+        }
+        catch (HttpRequestException) { missing.Add("they are not on the team"); }
+
+        if (missing.Count > 0)
+            _warning = $"The invite was created, but {string.Join(" and ", missing)} yet. Change that on the page of users or of the team.";
     }
 }

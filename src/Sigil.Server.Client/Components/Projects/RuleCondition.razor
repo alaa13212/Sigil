@@ -1,0 +1,21 @@
+@* The condition of a rule, written as "field contains value". *@
+<span class="font-mono text-[0.8125rem] text-base-content break-words">@Field</span>
+@Operator(Operation)
+<code class="text-[0.8125rem] text-base-content break-all">@Value</code>
+
+@code {
+    [Parameter, EditorRequired] public string Field { get; set; } = "";
+    [Parameter, EditorRequired] public FilterOperator Operation { get; set; }
+    [Parameter, EditorRequired] public string Value { get; set; } = "";
+
+    /// <summary>The operator as a verb that reads between a field and a value.</summary>
+    public static string Operator(FilterOperator operation) => operation switch
+    {
+        FilterOperator.Equals     => "is",
+        FilterOperator.Contains   => "contains",
+        FilterOperator.StartsWith => "starts with",
+        FilterOperator.EndsWith   => "ends with",
+        FilterOperator.Regex      => "matches the pattern",
+        _                         => operation.ToString()
+    };
+}
