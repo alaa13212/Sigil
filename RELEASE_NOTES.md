@@ -1,59 +1,46 @@
-# Sigil v0.11.0
+# Sigil v0.12.0
 
-Stack traces that show where to look, less repetition on the issue page, and stricter
-rules for team owners.
+`sigil`, a command that reads issues, events and releases from a terminal, a script or a
+coding agent.
 
-**Upgrading is recommended for every installation with teams.** See [Security](#security).
-
-**2003 → 2086 tests · no migration · no new dependencies.**
+**2086 → 2161 tests · no migration · nothing changes on the server.**
 
 ---
 
-## Stack traces
+## The `sigil` command
 
-- When the SDK marks no frame as your own code, the frames that probably are stand out in
-  bold. If there are none, the first frame outside of logging and the runtime does. This
-  covers .NET, Unity, Java, Android, Python, Node.js, PHP and Go.
-- Frames of logging libraries and of the runtime, such as thread pools and async
-  machinery, are folded, and so is the end of a long trace.
-- Each frame shows its type and method on one line. Turn off **Short names** for the full
-  signature.
+- List and search issues, events and releases with the search of the web interface, and
+  filter by level and time.
+- See an issue with the stack trace of an example event, or a single event with its tags
+  and breadcrumbs.
+- Paste a link from the browser or an alert in place of an id. Put it in quotes.
+- Add `--json` to use the result in a script.
 
-## Issue page
+```bash
+sigil login --url https://sigil.example.com
+sigil issue list --project Shop --since 24h --level error
+sigil issue view "https://sigil.example.com/projects/1/issues/42"
+```
 
-- Facts are no longer repeated: the tag panel leaves out what the event already says.
-- An issue with activity in only one or two periods gets a one-line chart, which expands.
+It connects with an API token from **Settings → API Tokens** and cannot change issues,
+projects or settings. As in the web interface, opening an issue or a list marks it as
+viewed for the owner of the token.
 
-## Issue lists
+The [README](https://github.com/alaa13212/Sigil/blob/v0.12.0/README.md#command-line)
+describes all of it, including how to let a coding agent investigate a link you paste.
 
-- Exception types are shown without their namespace, so more of the message fits. The full
-  name is on the issue page and in the tooltip.
-- Issues made from a plain message show their transaction, logger, release and environment.
-- The time range moved into the filter row, and the owner column appears only when a listed
-  issue has an owner.
+## Install
 
-## Also improved
-
-- Every page names the signed-in user the same way. If the menu still shows your email,
-  sign in again.
-- Dates on shared issue pages are in UTC.
-- Disabled buttons are readable, and long choices no longer run under the arrow of a list.
-
----
-
-## Security
-
-Only owners of a team and administrators can now make somebody an owner, change the role
-of an owner, or remove one. Admins of a team still manage all other members.
-
-After upgrading, check that the owners of your teams are the people you expect.
+Download the archive for your system below and put `sigil` on your `PATH`. It needs no
+.NET installation. There are archives for Linux, macOS and Windows, each for x64 and
+arm64, and `sigil-cli-checksums.txt` holds their SHA-256 checksums.
 
 ---
 
 ## Upgrading
 
-The Docker image is published as `ghcr.io/alaa13212/sigil:0.11.0` and `:latest`.
+The Docker image is published as `ghcr.io/alaa13212/sigil:0.12.0` and `:latest`.
 
-There is no new migration when you come from v0.10.0. When you come from an older version,
-follow the [upgrade steps of v0.10.0](https://github.com/alaa13212/Sigil/releases/tag/v0.10.0)
+There is no new migration when you come from v0.10.0 or later. When you come from an older
+version, follow the [upgrade steps of v0.10.0](https://github.com/alaa13212/Sigil/releases/tag/v0.10.0)
 as well.

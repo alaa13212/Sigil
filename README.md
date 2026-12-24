@@ -169,6 +169,64 @@ Each recommendation carries a severity, a description, an action link, and can b
 
 ---
 
+## Command Line
+
+`sigil` reads issues, events and releases from a terminal, a script or a coding agent. It cannot change
+issues, projects or settings.
+
+### Install
+
+Download the archive for your system from the [latest release](https://github.com/alaa13212/Sigil/releases/latest)
+and put `sigil` on your `PATH`. It needs no .NET installation. The archives are `sigil-cli-<system>`, for
+`linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64`, `win-x64` and `win-arm64`.
+
+```bash
+curl -fsSL https://github.com/alaa13212/Sigil/releases/latest/download/sigil-cli-linux-x64.tar.gz | sudo tar -xz -C /usr/local/bin sigil
+```
+
+### Connect
+
+Create a token in **Settings → API Tokens**, then:
+
+```bash
+sigil login --url https://sigil.example.com
+```
+
+The token is stored in your user profile, readable only by you. A script can set `SIGIL_URL` and
+`SIGIL_TOKEN` instead, which take precedence. `SIGIL_PROJECT` sets the default for `--project`.
+
+### Use
+
+```bash
+sigil project list
+sigil issue list --project Shop --since 24h --level error
+sigil issue list -p Shop is:unassigned environment:production timeout
+sigil issue view 42                 # with the stack trace of an example event
+sigil issue view "https://sigil.example.com/projects/1/issues/42?event=1234"
+sigil event list --issue 42
+sigil event view 1234 --all-frames  # library frames are left out otherwise
+sigil release list -p Shop
+sigil issue view 42 --json          # every command that lists or shows data takes --json
+```
+
+Wherever a command takes the id of an issue, event or release, it also takes the link from the browser or an
+alert. Put it in quotes, since shells give `&` and `?` a meaning of their own.
+
+To let a coding agent investigate a link you paste, add this to its instructions, such as `AGENTS.md`:
+
+```markdown
+For a Sigil link, run `sigil issue view "<link>"`. `sigil event list --issue "<link>"` lists the other events.
+Add `--json` for all details.
+```
+
+`sigil issue list` shows open issues unless `--status` says otherwise, and its search is the one of the web
+interface. `sigil <command> --help` lists all options. A failure exits with a code other than 0 and explains
+itself on the error stream.
+
+As in the web interface, opening an issue or a list marks it as viewed for the owner of the token.
+
+---
+
 ## SDK Integration
 
 Sigil accepts events from any Sentry SDK. After creating a project, copy its DSN from the project settings page or the setup wizard.
@@ -400,14 +458,14 @@ src/Sigil.Server/Tools/tailwindcss -i src/Sigil.Server/Styles/input.css -o src/S
 dotnet test Sigil.slnx
 ```
 
-`Sigil.Domain.Tests` and `Sigil.Application.Tests` are pure unit tests and run anywhere.
+`Sigil.Domain.Tests`, `Sigil.Application.Tests` and `Sigil.Cli.Tests` are pure unit tests and run anywhere.
 `Sigil.Infrastructure.Tests` needs Docker, because it exercises EF Core against a real PostgreSQL
 container rather than an in-memory substitute.
 
 ### CI
 
 `.github/workflows/ci.yml` runs on every pull request and on pushes to `master`, in two jobs: a fast
-job that builds and runs the Domain and Application suites, and a slower job that runs the
+job that builds and runs the Domain, Application and CLI suites, and a slower job that runs the
 Infrastructure suite with Docker available.
 
 ### Database Migrations
@@ -431,6 +489,7 @@ dotnet ef database update \
 ```
 Sigil.Server ─┬─> Sigil.Infrastructure ─> Sigil.Application ─> Sigil.Domain
               └─> Sigil.Server.Client ───> Sigil.Application
+Sigil.Cli ───────────────────────────────> Sigil.Application
 ```
 
 | Layer | Responsibility |
@@ -440,6 +499,7 @@ Sigil.Server ─┬─> Sigil.Infrastructure ─> Sigil.Application ─> Sigil.D
 | **Infrastructure** | EF Core/PostgreSQL, parsing, caching, background workers |
 | **Server** | ASP.NET Core host, Blazor UI, API controllers |
 | **Server.Client** | Blazor UI components, typed HTTP client services |
+| **Cli** | The `sigil` command, a client of the API |
 
 The UI is a Blazor Web App. `Sigil.Server` hosts the app and the API; `Sigil.Server.Client` holds the
 components and the typed client services that talk to the API over HTTP. **No component talks to

@@ -67,14 +67,21 @@ public sealed class SigilHost : IAsyncLifetime
     public HttpClient Client(Caller caller) => _clients[caller];
     public Guid UserId(Caller caller) => _userIds[caller];
 
+    /// <summary>Reaches the server without a session, for a program that makes its own client.</summary>
+    public HttpMessageHandler CreateHandler() => _factory.Server.CreateHandler();
+
     /// <summary>A client without a session that presents an API token of <paramref name="caller"/>.</summary>
     public async Task<HttpClient> TokenClientAsync(Caller caller)
     {
-        using var scope = Services.CreateScope();
-        var token = await scope.ServiceProvider.GetRequiredService<IApiTokenService>().CreateAsync(UserId(caller), "script");
         var client = CreateClient();
-        client.DefaultRequestHeaders.Authorization = new("Bearer", token.Token);
+        client.DefaultRequestHeaders.Authorization = new("Bearer", await CreateTokenAsync(caller));
         return client;
+    }
+
+    public async Task<string> CreateTokenAsync(Caller caller)
+    {
+        using var scope = Services.CreateScope();
+        return (await scope.ServiceProvider.GetRequiredService<IApiTokenService>().CreateAsync(UserId(caller), "script")).Token;
     }
 
     public async Task InitializeAsync()
