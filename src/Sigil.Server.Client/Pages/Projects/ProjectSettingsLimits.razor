@@ -2,99 +2,87 @@
 @attribute [Authorize]
 @using Sigil.Domain
 @using Sigil.Application.Models.Projects
+@using Sigil.Server.Client.Services
+@inject ActionRunner Actions
 @inject IProjectConfigEditorService ProjectConfigService
 @inject IProjectLimitsService ProjectLimitsService
 
 @layout ProjectSettingsLayout
 
-<PageTitle>Project Limits — Sigil</PageTitle>
+<PageTitle>Project limits — Sigil</PageTitle>
 
 @if (loading)
 {
-    <div class="flex justify-center py-16">
-        <span class="loading loading-spinner loading-lg"></span>
-    </div>
+    <SkeletonRows Count="4" />
 }
 else if (loadError is not null)
 {
-    <div class="max-w-2xl space-y-4">
-        <div class="alert alert-error text-sm">
-            <span>@loadError</span>
-        </div>
-        <button class="btn btn-sm" @onclick="LoadAsync">Retry</button>
-    </div>
+    <LoadError Message="@loadError" Retry="LoadAsync" />
 }
 else
 {
     <div class="max-w-2xl space-y-6">
-        <h2 class="text-lg font-bold">Rate Limiting & Retention</h2>
-        <p class="text-sm opacity-60">
-            Override the <a href="/admin/settings" class="link">global defaults</a> for this project.
-            Leave a field blank to inherit the global default.
-        </p>
+        <SectionHeader Title="Limits and retention" Description="@(CanManage ? "Leave a field empty to use the default of this Sigil instance." : "How long this project keeps its events, and how many.")" />
 
-        <!-- Prioritization -->
-        <div class="card bg-base-100">
-            <div class="card-body p-5 space-y-3">
-                <h2 class="font-semibold">Prioritization</h2>
-                <ConfigField Label="High-volume threshold (events)"
-                             Description="Issues exceeding this occurrence count get the high-volume tag and priority bump"
-                             Value="@GetProject(ProjectConfigKeys.HighVolumeThreshold)"
-                             OnSave='v => SaveProject(ProjectConfigKeys.HighVolumeThreshold, v)'
-                             Saving="@IsSaving(ProjectConfigKeys.HighVolumeThreshold)"
-                             InputType="number"
-                             Placeholder="1000" />
-            </div>
-        </div>
-
-        <!-- Rate Limiting -->
-        <div class="card bg-base-100">
-            <div class="card-body p-5 space-y-3">
-                <h2 class="font-semibold">Rate Limiting</h2>
-                <ConfigField Label="Max events per window (override)"
-                             Description="Maximum events accepted for this project per rate-limit window"
-                             Value="@GetProject(ProjectConfigKeys.RateLimitMaxEventsPerWindow)"
-                             OnSave='v => SaveProject(ProjectConfigKeys.RateLimitMaxEventsPerWindow, v)'
-                             Saving="@IsSaving(ProjectConfigKeys.RateLimitMaxEventsPerWindow)"
-                             GlobalDefault="@rateLimitDefault"
-                             InputType="number" />
-            </div>
-        </div>
-
-        <!-- Retention -->
-        <div class="card bg-base-100">
-            <div class="card-body p-5 space-y-3">
-                <h2 class="font-semibold">Event Retention</h2>
-
-                <div class="alert alert-info text-sm flex-col items-start gap-1">
-                    <span class="font-semibold">What is enforced right now</span>
-                    @foreach (var line in notice)
-                    {
-                        <span>@line</span>
-                    }
-                </div>
-
-                <ConfigField Label="Max event age (days, override)"
-                             Description="Events older than this are deleted"
+        @if (CanManage)
+        {
+            <SettingsSection Title="Event retention">
+                @Notice
+                <ConfigField Label="Max event age (days)"
+                             Description="Events older than this are deleted."
                              Value="@GetProject(ProjectConfigKeys.RetentionMaxAgeDays)"
                              OnSave='v => SaveProject(ProjectConfigKeys.RetentionMaxAgeDays, v)'
                              Saving="@IsSaving(ProjectConfigKeys.RetentionMaxAgeDays)"
                              GlobalDefault="@retentionMaxAgeDaysDefault"
                              InputType="number" />
-                <ConfigField Label="Max event count (override)"
-                             Description="When exceeded, the oldest events are deleted first"
+                <ConfigField Label="Max event count"
+                             Description="Above this, the oldest events are deleted first."
                              Value="@GetProject(ProjectConfigKeys.RetentionMaxEventCount)"
                              OnSave='v => SaveProject(ProjectConfigKeys.RetentionMaxEventCount, v)'
                              Saving="@IsSaving(ProjectConfigKeys.RetentionMaxEventCount)"
                              GlobalDefault="@retentionMaxEventsDefault"
                              InputType="number" />
-            </div>
-        </div>
+            </SettingsSection>
+
+            <SettingsSection Title="Rate limit">
+                <ConfigField Label="Max events per window"
+                             Description="Events above this number are refused until the next rate limit window starts."
+                             Value="@GetProject(ProjectConfigKeys.RateLimitMaxEventsPerWindow)"
+                             OnSave='v => SaveProject(ProjectConfigKeys.RateLimitMaxEventsPerWindow, v)'
+                             Saving="@IsSaving(ProjectConfigKeys.RateLimitMaxEventsPerWindow)"
+                             GlobalDefault="@rateLimitDefault"
+                             InputType="number" />
+            </SettingsSection>
+
+            <SettingsSection Title="High-volume issues">
+                <ConfigField Label="High-volume threshold (events)"
+                             Description="An issue with more events than this gets the high-volume tag and a higher priority."
+                             Value="@GetProject(ProjectConfigKeys.HighVolumeThreshold)"
+                             OnSave='v => SaveProject(ProjectConfigKeys.HighVolumeThreshold, v)'
+                             Saving="@IsSaving(ProjectConfigKeys.HighVolumeThreshold)"
+                             InputType="number"
+                             Placeholder="1000" />
+            </SettingsSection>
+        }
+        else
+        {
+            <SettingsSection Title="Event retention">@Notice</SettingsSection>
+        }
     </div>
 }
 
 @code {
     [Parameter] public int ProjectId { get; set; }
+
+    [CascadingParameter(Name = ManageOnly.Name)] private bool CanManage { get; set; }
+
+    private RenderFragment Notice =>
+        @<div class="text-muted space-y-1 max-w-[70ch]">
+            @foreach (var line in notice)
+            {
+                <p>@line</p>
+            }
+        </div>;
 
     private Dictionary<string, string?> _projectConfig = [];
     private HashSet<string> _savingKeys = [];
@@ -114,12 +102,14 @@ else
 
         try
         {
-            _projectConfig = await ProjectConfigService.GetAllAsync(ProjectId);
+            // The values themselves are only readable for those who may change them
+            if (CanManage)
+                _projectConfig = await ProjectConfigService.GetAllAsync(ProjectId);
             await LoadLimitsAsync();
         }
         catch (Exception ex) when (ex is HttpRequestException or ArgumentException or InvalidOperationException)
         {
-            loadError = "The project limits could not be loaded.";
+            loadError = "Could not load the limits of this project.";
         }
         finally
         {
@@ -143,15 +133,12 @@ else
     private async Task SaveProject(string key, string? value)
     {
         _savingKeys.Add(key);
-        try
+        await Actions.RunAsync(async () =>
         {
             await ProjectConfigService.SetAsync(ProjectId, key, value);
             _projectConfig[key] = value;
             await LoadLimitsAsync();
-        }
-        finally
-        {
-            _savingKeys.Remove(key);
-        }
+        }, "The setting was not saved.", "Setting saved.");
+        _savingKeys.Remove(key);
     }
 }

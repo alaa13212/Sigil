@@ -1,6 +1,7 @@
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.Common;
 using Sigil.Application.Models.Events;
+using Sigil.Application.Models.Shared;
 using Sigil.Domain.Entities;
 using Sigil.Domain.Enums;
 using Sigil.Domain.Ingestion;
@@ -145,6 +146,118 @@ public class EventServiceTests(TestDatabaseFixture fixture)
         var series = await service.GetProjectEventSeriesAsync(project.Id, 1);
 
         series.To.Should().Be(new DateTimeOffset(SeriesNow, TimeSpan.Zero));
+    }
+
+    // ── Series of a date range ───────────────────────────────────────────────
+
+    private static EventBucket Bucket(int issueId, DateTime start, int count) =>
+        new() { IssueId = issueId, BucketStart = DateTime.SpecifyKind(start, DateTimeKind.Utc), Count = count };
+
+    private static DateTimeOffset Utc(int year, int month, int day, int hour = 0, int minute = 0) =>
+        new(year, month, day, hour, minute, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task RangeSeries_CountsOnlyTheEventsBetweenBothEnds()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        ctx.EventBuckets.AddRange(
+            Bucket(issue.Id, new DateTime(2025, 5, 9, 23, 0, 0), 100),
+            Bucket(issue.Id, new DateTime(2025, 5, 10, 8, 0, 0), 3),
+            Bucket(issue.Id, new DateTime(2025, 5, 12, 8, 0, 0), 4),
+            Bucket(issue.Id, new DateTime(2025, 5, 13, 1, 0, 0), 100));
+        await ctx.SaveChangesAsync();
+
+        var series = await Create(ctx).GetProjectEventSeriesAsync(project.Id, new DateRange(Utc(2025, 5, 10), Utc(2025, 5, 12, 23, 59)));
+
+        series.Points.Sum(p => p.Count).Should().Be(7);
+    }
+
+    [Fact]
+    public async Task RangeSeries_CountsTheWholeHourTheRangeStartsIn()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        ctx.EventBuckets.Add(Bucket(issue.Id, new DateTime(2025, 5, 31, 8, 0, 0), 3));
+        await ctx.SaveChangesAsync();
+
+        var series = await Create(ctx).GetProjectEventSeriesAsync(project.Id, new DateRange(Utc(2025, 5, 31, 8, 30), null));
+
+        series.Points.Sum(p => p.Count).Should().Be(3);
+    }
+
+    [Fact]
+    public async Task RangeSeries_WithoutARange_ReachesBackToTheFirstEvent()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        ctx.EventBuckets.AddRange(
+            Bucket(issue.Id, new DateTime(2025, 2, 3, 4, 0, 0), 2),
+            Bucket(issue.Id, new DateTime(2025, 5, 31, 4, 0, 0), 5));
+        await ctx.SaveChangesAsync();
+
+        var series = await Create(ctx).GetProjectEventSeriesAsync(project.Id, DateRange.Empty);
+
+        series.Points.Sum(p => p.Count).Should().Be(7);
+        series.From.Should().BeOnOrAfter(Utc(2025, 1, 27)).And.BeOnOrBefore(Utc(2025, 2, 3, 4));
+    }
+
+    [Fact]
+    public async Task RangeSeries_HourlyOverAYear_FallsBackToAWidthThatFits()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+
+        var series = await Create(ctx).GetProjectEventSeriesAsync(project.Id,
+            new DateRange(Utc(2024, 6, 10), Utc(2025, 5, 31)), TimeSeriesGranularity.Hour);
+
+        series.Points.Count.Should().BeLessThan(400);
+    }
+
+    [Fact]
+    public async Task RangeSeries_ReversedRange_IsRejected()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var service = Create(ctx);
+
+        var act = () => service.GetProjectEventSeriesAsync(project.Id, new DateRange(Utc(2025, 5, 12), Utc(2025, 5, 10)));
+
+        await act.Should().ThrowAsync<ArgumentException>();
+    }
+
+    [Fact]
+    public async Task IssueRangeSeries_LeavesOutTheOtherIssuesOfTheProject()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        var other = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        ctx.EventBuckets.AddRange(
+            Bucket(issue.Id, new DateTime(2025, 5, 31, 4, 0, 0), 2),
+            Bucket(other.Id, new DateTime(2025, 5, 31, 4, 0, 0), 9));
+        await ctx.SaveChangesAsync();
+
+        var series = await Create(ctx, access: new StubProjectAccessService(project.Id)).GetIssueEventSeriesAsync(issue.Id, DateRange.Empty);
+
+        series.Points.Sum(p => p.Count).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task IssueRangeSeries_OfAProjectTheCallerCannotSee_CountsNothing()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        ctx.EventBuckets.Add(Bucket(issue.Id, new DateTime(2025, 5, 31, 4, 0, 0), 2));
+        await ctx.SaveChangesAsync();
+
+        var series = await Create(ctx).GetIssueEventSeriesAsync(issue.Id, DateRange.Empty);
+
+        series.Points.Sum(p => p.Count).Should().Be(0);
     }
 
     // ── GetDashboardEventSeriesAsync / GetBulkProjectEventSeriesAsync ───────
@@ -345,7 +458,7 @@ public class EventServiceTests(TestDatabaseFixture fixture)
         await using var ctx = Ctx();
         var project = await TestHelper.CreateProjectAsync(ctx);
         var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
-        var eventUser = await TestHelper.CreateEventUserAsync(ctx, "user123");
+        var eventUser = await TestHelper.CreateEventUserAsync(ctx, project.Id, "user123");
         var service = Create(ctx);
         var parsedEvent = MakeEvent(user: new ParsedEventUser { UniqueIdentifier = eventUser.UniqueIdentifier });
 
@@ -557,6 +670,94 @@ public class EventServiceTests(TestDatabaseFixture fixture)
         result.Items.Should().HaveCount(3);
         result.TotalCount.Should().Be(3);
         result.Items.Should().AllSatisfy(s => s.Id.Should().BeGreaterThan(0));
+    }
+
+    [Fact]
+    public async Task GetEventSummaries_IncludesReleaseName()
+    {
+        await using var arrange = Ctx();
+        var project = await TestHelper.CreateProjectAsync(arrange);
+        var issue = await TestHelper.CreateIssueAsync(arrange, project.Id);
+        var rawName = $"app@{Guid.NewGuid():N}";
+        var release = await TestHelper.CreateReleaseAsync(arrange, project.Id, rawName);
+        await TestHelper.CreateEventAsync(arrange, project.Id, issue.Id, releaseId: release.Id);
+
+        // A fresh context: the arranging one already tracks the release and would fill it in
+        await using var ctx = Ctx();
+        var result = await Create(ctx).GetEventSummariesAsync(issue.Id, new EventQueryParams { Page = 1, PageSize = 10 });
+
+        result.Items.Should().ContainSingle().Which.Release.Should().Be(rawName);
+    }
+
+    [Fact]
+    public async Task GetEventSummaries_TellsTheEventsOfAnIssueApart()
+    {
+        await using var arrange = Ctx();
+        var project = await TestHelper.CreateProjectAsync(arrange);
+        var issue = await TestHelper.CreateIssueAsync(arrange, project.Id);
+        var evt = await TestHelper.CreateEventAsync(arrange, project.Id, issue.Id);
+        await TestHelper.TagEventAsync(arrange, evt.Id, "environment", "staging");
+        await TestHelper.TagEventAsync(arrange, evt.Id, "region", "eu");
+        evt.RawCompressedJson = System.Text.Encoding.UTF8.GetBytes(
+            """{"request":{"method":"POST","url":"https://shop.test/api/orders?page=2"},"contexts":{"browser":{"name":"Firefox","version":"144"}}}""");
+        await arrange.SaveChangesAsync();
+
+        await using var ctx = Ctx();
+        var result = await Create(ctx).GetEventSummariesAsync(issue.Id, new EventQueryParams { Page = 1, PageSize = 10 });
+
+        var traits = result.Items.Should().ContainSingle().Which.Traits;
+        traits!.Environment.Should().Be("staging");
+        traits.Browser.Should().Be("Firefox 144");
+        traits.Request.Should().StartWith("POST ").And.Contain("/api/orders");
+    }
+
+    [Fact]
+    public async Task GetEventSummaries_DescribesTheDeviceOfAMobileApp()
+    {
+        await using var arrange = Ctx();
+        var project = await TestHelper.CreateProjectAsync(arrange);
+        var issue = await TestHelper.CreateIssueAsync(arrange, project.Id);
+        var evt = await TestHelper.CreateEventAsync(arrange, project.Id, issue.Id);
+        evt.RawCompressedJson = System.Text.Encoding.UTF8.GetBytes(
+            """{"transaction":"CheckoutActivity","contexts":{"device":{"name":"Jo's phone","brand":"Google","model":"Pixel 9"},"os":{"name":"Android","version":"16"}}}""");
+        await arrange.SaveChangesAsync();
+
+        await using var ctx = Ctx();
+        var result = await Create(ctx).GetEventSummariesAsync(issue.Id, new EventQueryParams { Page = 1, PageSize = 10 });
+
+        var traits = result.Items.Should().ContainSingle().Which.Traits!;
+        traits.Device.Should().Be("Google Pixel 9");
+        traits.System.Should().Be("Android 16");
+        traits.Transaction.Should().Be("CheckoutActivity");
+        traits.Request.Should().BeNull();
+        traits.Browser.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ProjectSeries_OverTheLast24Hours_HasHourlyBuckets()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var until = new DateTimeOffset(2025, 5, 31, 10, 20, 0, TimeSpan.Zero);
+
+        var series = await Create(ctx).GetProjectEventSeriesAsync(project.Id, new DateRange(until.AddDays(-1), until));
+
+        series.Interval.Should().Be(TimeSpan.FromHours(1));
+    }
+
+    [Fact]
+    public async Task GetEventSummaries_UnreadablePayload_StillListsTheEvent()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        var evt = await TestHelper.CreateEventAsync(ctx, project.Id, issue.Id);
+        evt.RawCompressedJson = System.Text.Encoding.UTF8.GetBytes("not json");
+        await ctx.SaveChangesAsync();
+
+        var result = await Create(ctx).GetEventSummariesAsync(issue.Id, new EventQueryParams { Page = 1, PageSize = 10 });
+
+        result.Items.Should().ContainSingle().Which.Traits!.Request.Should().BeNull();
     }
 
     [Fact]

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.NormalizationRules;
 using Sigil.Domain.Entities;
+using Sigil.Infrastructure.Persistence.Analyzers;
 
 namespace Sigil.Infrastructure.Persistence;
 
@@ -10,48 +11,29 @@ internal class NormalizationRuleService(
     INormalizationRuleCache cache,
     IDateTime dateTime) : INormalizationRuleService, INormalizationRuleEngine
 {
-    private record TextNormalizationRulePreset(string Pattern, string Replacement, string Description);
-    private static readonly List<TextNormalizationRulePreset> DefaultNormalizationRules =
-    [
-        // Specific typed values first (so they're not caught by generic patterns)
-        new (@"\b(?:\d{1,3}\.){3}\d{1,3}(:\d{4,6})?\b", "{ip}", "IP Addresses"),
-        new (@"\b[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\b", "{uuid}", "UUIDs"),
-        new (@"\b\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}:\d{2}(?:\.\d{1,6}Z?)?)?\b", "{datetime}", "Dates"),
-        new (@"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[A-Za-z]{2,}", "{email}", "Emails"),
-        new (@"https?:\/\/[^\s/$.?#].[^\s]*", "{url}", "URLs"),
-        new (@"/[A-Za-z0-9\-_]+(?:/[A-Za-z0-9\-_]+)*", "{urlpath}", "URL Paths"),
-        new (@"(/\S+){2,}\b", "{filepath}", "File Paths"),
+    public List<TextNormalizationRule> CreateDefaultRulesPreset() => DefaultNormalizationRules.Create(dateTime.UtcNow);
 
-        new (@"\b\d{10}\b", "{epoch}", "Epoch seconds"),
-        new (@"\b\d{13}\b", "{epochms}", "Epoch millis"),
-        
-        new (@"\b([Tt][Rr][Uu][Ee]|[Ff][Aa][Ll][Ss][Ee])\b", "{bool}", "Boolean Values"),
-        
-        // Quoted strings
-        new (@"""([^""\{\}:]*?)""", "\"{str}\"", "Quoted Strings (Souble Quotes)"),
-        new (@"'([^'\{\}:]*?)'", "'{str}'", "Quoted Strings (Single Quotes)"),
-        
-        // Generic key-value pattern: "Key: value," or "Key: value)" or "Key: value]" or "Key: value}"
-        // This normalizes variable values in structured messages
-        new (@"(:\s*)\b(?=[^,(){}\[\]]*[^\d,(){}\[\]])[^,(){}\[\]]+\b(?=\s*[,)}\]])", "$1{val}", "Catch-all: Value of a Key: Value Pair"),
-        
-        new (@"\b\d+\b", "{int}", "Numbers"),
-        new (@"\b[0-9A-Fa-f]{8,}\b", "{hex}", "Hexadecimal Numbers"),
-        
-        new (@"\b\d+(d|h|m|s)", "{int}$1", "Duration"),
-    ];
+    public async Task<List<DefaultRuleUpdate>> GetDefaultRuleUpdatesAsync(int projectId) =>
+        DefaultNormalizationRules.FindUpdates(await GetRulesAsync(projectId));
 
-    public List<TextNormalizationRule> CreateDefaultRulesPreset()
+    public async Task<List<TextNormalizationRule>> ApplyDefaultRuleUpdatesAsync(int projectId, ApplyDefaultRulesRequest request)
     {
-        return DefaultNormalizationRules.Select((preset, index) => new TextNormalizationRule
-        {
-            Pattern = preset.Pattern,
-            Replacement = preset.Replacement,
-            Priority = 1000 + (DefaultNormalizationRules.Count - index) * 10,
-            Enabled = true,
-            Description = preset.Description,
-            CreatedAt = dateTime.UtcNow
-        }).ToList();
+        var rules = await dbContext.TextNormalizationRules.AsTracking().Where(r => r.ProjectId == projectId).ToListAsync();
+        var existing = rules.ToHashSet();
+
+        DefaultNormalizationRules.Apply(rules, request.Names, projectId, dateTime.UtcNow);
+
+        dbContext.TextNormalizationRules.AddRange(rules.Where(r => !existing.Contains(r)));
+        await dbContext.SaveChangesAsync();
+        cache.Invalidate(projectId);
+
+        // The recommendation led here, and would otherwise stay until the next analysis
+        if ((await GetDefaultRuleUpdatesAsync(projectId)).Count == 0)
+            await dbContext.ProjectRecommendations
+                .Where(r => r.ProjectId == projectId && r.AnalyzerId == OutdatedNormalizationRulesAnalyzer.Id)
+                .ExecuteDeleteAsync();
+
+        return rules.OrderByDescending(r => r.Priority).ToList();
     }
 
     public async Task<List<TextNormalizationRule>> GetRulesAsync(int projectId)
@@ -84,7 +66,7 @@ internal class NormalizationRuleService(
 
     public async Task<TextNormalizationRule?> UpdateRuleAsync(int projectId, int ruleId, UpdateNormalizationRuleRequest request)
     {
-        var rule = await dbContext.TextNormalizationRules.AsTracking().FirstOrDefaultAsync(r => r.Id == ruleId);
+        var rule = await dbContext.TextNormalizationRules.AsTracking().FirstOrDefaultAsync(r => r.Id == ruleId && r.ProjectId == projectId);
         if (rule is null) return null;
 
         rule.Pattern = request.Pattern;
@@ -100,10 +82,10 @@ internal class NormalizationRuleService(
 
     public async Task<bool> DeleteRuleAsync(int projectId, int ruleId)
     {
-        var rule = await dbContext.TextNormalizationRules.FirstOrDefaultAsync(r => r.Id == ruleId);
+        var rule = await dbContext.TextNormalizationRules.FirstOrDefaultAsync(r => r.Id == ruleId && r.ProjectId == projectId);
         if (rule is null) return false;
 
-        await dbContext.TextNormalizationRules.Where(r => r.Id == ruleId).ExecuteDeleteAsync();
+        await dbContext.TextNormalizationRules.Where(r => r.Id == ruleId && r.ProjectId == projectId).ExecuteDeleteAsync();
         cache.Invalidate(rule.ProjectId);
         return true;
     }

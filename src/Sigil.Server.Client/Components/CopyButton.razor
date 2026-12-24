@@ -1,22 +1,55 @@
 @inject IJSRuntime JS
 
-<button class="@Class" @onclick="Copy">@(_copied ? "Copied!" : Label)</button>
+<button type="button" class="@Class" @onclick="Copy" title="@(Title ?? Label)" aria-label="@(_copied ? "Copied" : _failed ? "Copy failed" : Label)">
+    <Icon Name="@(_copied ? "check" : "copy")" Class="size-3.5" />
+    @if (!IconOnly)
+    {
+        <span>@(_copied ? "Copied" : _failed ? "Copy failed" : Label)</span>
+    }
+</button>
 
 @code {
-    [Parameter, EditorRequired] public string? Text { get; set; }
+    private static readonly TimeSpan FeedbackDuration = TimeSpan.FromSeconds(2);
+
+    [Parameter] public string? Text { get; set; }
+
+    /// <summary>Fetches the text when the button is pressed, for content too large to load up front.</summary>
+    [Parameter] public Func<Task<string?>>? LoadText { get; set; }
+
     [Parameter] public string Label { get; set; } = "Copy";
+
+    /// <summary>Longer explanation shown on hover, when the label is not enough.</summary>
+    [Parameter] public string? Title { get; set; }
+
     [Parameter] public string Class { get; set; } = "btn btn-ghost btn-xs";
+    [Parameter] public bool IconOnly { get; set; }
 
     private bool _copied;
+    private bool _failed;
 
     private async Task Copy()
     {
-        if (!string.IsNullOrEmpty(Text))
+        var text = LoadText is null ? Text : await LoadText();
+        if (string.IsNullOrEmpty(text) && LoadText is null) return;
+
+        try
         {
-            try { await JS.InvokeVoidAsync("navigator.clipboard.writeText", Text); }
-            catch { }
+            if (string.IsNullOrEmpty(text))
+                _failed = true;
+            else
+            {
+                await JS.InvokeVoidAsync("navigator.clipboard.writeText", text);
+                _copied = true;
+            }
         }
-        _copied = true;
+        catch (JSException)
+        {
+            // The clipboard is refused on an insecure origin
+            _failed = true;
+        }
+
         StateHasChanged();
+        await Task.Delay(FeedbackDuration);
+        _copied = _failed = false;
     }
 }

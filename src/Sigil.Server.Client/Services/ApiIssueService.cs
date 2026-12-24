@@ -1,3 +1,5 @@
+using System.Collections.Specialized;
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Web;
@@ -40,10 +42,45 @@ public class ApiIssueService(HttpClient http) : IIssueService
         {
             return await http.GetFromJsonAsync<IssueDetailResponse>($"api/issues/{issueId}");
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
         {
             return null;
         }
+    }
+
+    public async Task<IssueStatusCounts> GetStatusCountsAsync(int projectId, IssueQueryParams query)
+    {
+        return await http.GetFromJsonAsync<IssueStatusCounts>($"api/projects/{projectId}/issues/status-counts?{Filters(query)}")
+            ?? new IssueStatusCounts([]);
+    }
+
+    public async Task<IssueListChanges> GetChangesAsync(int projectId, IssueQueryParams query, DateTime? since)
+    {
+        var qs = Filters(query);
+        if (query.Status.HasValue) qs["status"] = query.Status.Value.ToString();
+        if (since is { } instant) qs["after"] = instant.ToString("O");
+
+        return await http.GetFromJsonAsync<IssueListChanges>($"api/projects/{projectId}/issues/changes?{qs}")
+            ?? new IssueListChanges(null, 0);
+    }
+
+    /// <summary>The filters of a listing, without its status, order and page.</summary>
+    private static NameValueCollection Filters(IssueQueryParams query)
+    {
+        var qs = HttpUtility.ParseQueryString(string.Empty);
+        if (query.Level.HasValue) qs["level"] = query.Level.Value.ToString();
+        if (!string.IsNullOrWhiteSpace(query.Search)) qs["search"] = query.Search;
+        if (query.Since.HasValue) qs["since"] = UtcDateRangeInput.ToQueryValue(query.Since.Value);
+        if (query.Until.HasValue) qs["until"] = UtcDateRangeInput.ToQueryValue(query.Until.Value);
+        if (query.Bookmarked) qs["bookmarked"] = "true";
+        return qs;
+    }
+
+    public async Task<Dictionary<int, int>> GetAffectedUserCountsAsync(int projectId, List<int> issueIds)
+    {
+        var response = await http.PostAsJsonAsync($"api/projects/{projectId}/issues/affected-users", issueIds);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromJsonAsync<Dictionary<int, int>>() ?? [];
     }
 
     public async Task<(List<Issue> Items, int TotalCount)> GetIssuesAsync(int projectId, IssueQueryParams query)

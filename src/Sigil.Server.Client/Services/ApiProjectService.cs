@@ -31,6 +31,11 @@ public class ApiProjectService(HttpClient http) : IProjectService
         return await http.GetFromJsonAsync<List<ProjectOverviewResponse>>($"api/projects/overviews?days={windowDays}") ?? [];
     }
 
+    public async Task<List<ProjectMemberResponse>> GetProjectMembersAsync(int projectId)
+    {
+        return await http.GetFromJsonAsync<List<ProjectMemberResponse>>($"api/projects/{projectId}/members") ?? [];
+    }
+
     public async Task<Project> CreateProjectAsync(string name, Platform platform, int? teamId = null)
     {
         var response = await http.PostAsJsonAsync("api/projects", new CreateProjectRequest(name, platform, teamId));

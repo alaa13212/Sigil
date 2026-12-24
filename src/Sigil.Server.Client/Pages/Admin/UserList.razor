@@ -1,94 +1,90 @@
 @page "/admin/users"
 @attribute [Authorize]
 @using Sigil.Application.Models.Auth
+@using Sigil.Server.Client.Services
+@inject ActionRunner Actions
 @inject IAuthService AuthService
 @inject AuthenticationStateProvider AuthStateProvider
 
 <PageTitle>Users — Sigil</PageTitle>
 
-<div class="max-w-4xl space-y-6">
-    <div class="flex items-center justify-between">
-        <h1 class="text-2xl font-bold">Users</h1>
-        <a href="/admin/users/register" class="btn btn-primary btn-sm">Invite User</a>
-    </div>
+<PageHeader Title="Users" Count="_users?.Count">
+    <a href="/admin/users/register" class="btn btn-primary btn-sm"><Icon Name="user-plus" />Invite user</a>
+</PageHeader>
 
-    @if (!string.IsNullOrEmpty(_error))
-    {
-        <div class="alert alert-error text-sm">@_error</div>
-    }
-
-    @if (loading)
-    {
-        <div class="flex justify-center py-16">
-            <span class="loading loading-spinner loading-lg"></span>
-        </div>
-    }
-    else if (Users is null || Users.Count == 0)
-    {
-        <EmptyState Title="No users found" />
-    }
-    else
-    {
-        <div class="card bg-base-100">
-            <div class="card-body p-0">
-                <div class="overflow-x-auto">
-                    <table class="table">
-                        <thead>
-                            <tr>
-                                <th>Display Name</th>
-                                <th>Email</th>
-                                <th>Created</th>
-                                <th>Last Login</th>
-                                <th>Admin</th>
-                                <th></th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach (var user in Users)
+@if (loading)
+{
+    <SkeletonRows Count="4" />
+}
+else if (_users is null || _users.Count == 0)
+{
+    <LoadError Message="Could not load the users." Retry="LoadAsync" />
+}
+else
+{
+    <div class="panel overflow-x-auto">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>User</th>
+                    <th class="max-md:hidden">Joined</th>
+                    <th class="max-sm:hidden">Last sign-in</th>
+                    <th>Admin</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var user in _users)
+                {
+                    var isSelf = user.Id == _currentUserId;
+                    var name = string.IsNullOrWhiteSpace(user.DisplayName) ? user.Email : user.DisplayName;
+                    <tr>
+                        <td class="w-full">
+                            <div class="flex items-center gap-3">
+                                <Avatar Name="@name" Class="size-8 text-xs" />
+                                <div class="min-w-0">
+                                    <div class="font-medium wrap-anywhere">@name@(isSelf ? " (you)" : "")</div>
+                                    @if (name != user.Email)
+                                    {
+                                        <div class="text-muted break-all">@user.Email</div>
+                                    }
+                                    @if (!user.IsActivated)
+                                    {
+                                        <div class="flex flex-wrap items-center gap-1 mt-1">
+                                            <span class="tint" style="--tint: var(--color-warning)">Invited</span>
+                                            @if (user.ActivationUri is not null)
+                                            {
+                                                <CopyButton Text="@user.ActivationUri" Label="Copy invite link" />
+                                            }
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                        </td>
+                        <td class="text-muted whitespace-nowrap max-md:hidden"><RelativeTime Value="user.CreatedAt" /></td>
+                        <td class="text-muted whitespace-nowrap max-sm:hidden">
+                            @if (user.LastLogin is { } lastLogin)
                             {
-                                var isAdmin = user.Roles.Contains("Admin");
-                                var isSelf = user.Id == _currentUserId;
-                                <tr>
-                                    <td>@(user.DisplayName ?? "—")</td>
-                                    <td>
-                                        @user.Email
-                                        @if (!user.IsActivated)
-                                        {
-                                            <span class="badge badge-warning badge-sm ml-2">Pending</span>
-                                        }
-                                    </td>
-                                    <td>@user.CreatedAt.ToString("yyyy-MM-dd")</td>
-                                    <td>@(user.LastLogin?.ToString("yyyy-MM-dd HH:mm") ?? "Never")</td>
-                                    <td>
-                                        <input type="checkbox" class="toggle toggle-sm"
-                                               checked="@isAdmin"
-                                               disabled="@isSelf"
-                                               title="@(isSelf ? "Cannot change your own admin role" : "")"
-                                               @onchange="e => ToggleAdmin(user.Id, (bool)e.Value!)" />
-                                    </td>
-                                    <td>
-                                        @if (user is { IsActivated: false, ActivationUri: not null })
-                                        {
-                                            <div class="flex items-center gap-1">
-                                                <span class="text-xs opacity-60">Invite link</span>
-                                                <CopyButton Text="@user.ActivationUri" />
-                                            </div>
-                                        }
-                                    </td>
-                                </tr>
+                                <RelativeTime Value="lastLogin" />
                             }
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
-    }
-</div>
+                            else
+                            {
+                                <span>Never</span>
+                            }
+                        </td>
+                        <td>
+                            <Toggle Value="@user.Roles.Contains("Admin")" Label="@($"Administrator rights for {name}")" Disabled="isSelf"
+                                    Title="@(isSelf ? "You cannot change your own administrator rights" : null)" Changed="isAdmin => ToggleAdmin(user, isAdmin)" />
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
 
 @code {
-    [PersistentState] public List<UserInfo>? Users { get; set; }
+    private List<UserInfo>? _users;
     private bool loading = true;
-    private string? _error;
     private Guid _currentUserId;
 
     protected override async Task OnInitializedAsync()
@@ -97,20 +93,19 @@
         var claim = authState.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
         if (claim is not null) Guid.TryParse(claim, out _currentUserId);
 
-        if (Users is not null)
-        {
-            loading = false;
-            return;
-        }
+        await LoadAsync();
+    }
 
+    private async Task LoadAsync()
+    {
         loading = true;
         try
         {
-            Users = await AuthService.GetAllUsersAsync();
+            _users = await AuthService.GetAllUsersAsync();
         }
-        catch
+        catch (HttpRequestException)
         {
-            Users = null;
+            _users = null;
         }
         finally
         {
@@ -118,17 +113,13 @@
         }
     }
 
-    private async Task ToggleAdmin(Guid userId, bool isAdmin)
+    private Task ToggleAdmin(UserInfo user, bool isAdmin)
     {
-        _error = null;
-        try
+        var name = string.IsNullOrWhiteSpace(user.DisplayName) ? user.Email : user.DisplayName;
+        return Actions.RunAsync(async () =>
         {
-            await AuthService.SetUserAdminAsync(userId, isAdmin);
-            Users = await AuthService.GetAllUsersAsync();
-        }
-        catch
-        {
-            _error = "Failed to update admin role.";
-        }
+            await AuthService.SetUserAdminAsync(user.Id, isAdmin);
+            _users = await AuthService.GetAllUsersAsync();
+        }, "The administrator rights were not changed.", isAdmin ? $"{name} is now an administrator." : $"{name} is no longer an administrator.");
     }
 }

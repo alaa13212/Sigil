@@ -1,140 +1,53 @@
 @using Sigil.Application
 @using Sigil.Application.Models.Events
 @using Sigil.Application.Services
+@using System.Text.RegularExpressions
 @inject StackFrameCleanerService FrameCleaner
 @inject IUserPreferenceService Preferences
 
 @if (Frames.Count == 0)
 {
-    <p class="text-sm opacity-60">No stack frames available.</p>
+    <p class="text-muted">No stack frames available.</p>
 }
 else
 {
-    <!-- Header bar -->
-    <div class="flex items-center justify-between mb-2">
-        <span class="text-xs opacity-60">
-            @Frames.Count frames (@Frames.Count(f => f.InApp) in-app)
-        </span>
-        <div class="flex items-center gap-2">
-            <label class="flex items-center gap-1.5 text-xs cursor-pointer select-none">
-                <input type="checkbox" class="checkbox checkbox-xs" @bind="_cleanTrace" @bind:after="SaveCleanPreference" />
-                Clean names
-            </label>
-            @if (_interactive)
-            {
-                <label class="flex items-center gap-1.5 text-xs cursor-pointer select-none">
-                    <input type="checkbox" class="checkbox checkbox-xs" @bind="_hideExternal" @bind:after="OnParametersSet"  />
-                    Hide external
-                </label>
-            }
-            <button class="btn btn-xs btn-ghost" @onclick="ToggleMode" title="@(_interactive ? "Switch to simple view" : "Switch to interactive view")">
-                @(_interactive ? "Simple" : "Interactive")
-            </button>
-        </div>
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-2 mb-2">
+        <h2 class="font-semibold mr-auto">Stack trace</h2>
+        <label class="flex items-center gap-2 text-[0.8125rem] cursor-pointer select-none" title="Hide compiler-generated parts of method names">
+            <input type="checkbox" class="checkbox checkbox-xs" @bind="_cleanTrace" @bind:after="SaveCleanPreference" />
+            Clean names
+        </label>
+        @if (Frames.Any(f => f.InApp) && Frames.Any(f => !f.InApp))
+        {
+            <div class="join" role="group" aria-label="Frames shown">
+                <button type="button" class="btn btn-xs join-item @(_appFramesOnly ? "btn-active" : "")" aria-pressed="@(_appFramesOnly ? "true" : "false")" @onclick="() => ShowAppFramesOnly(true)">App (@Frames.Count(f => f.InApp))</button>
+                <button type="button" class="btn btn-xs join-item @(_appFramesOnly ? "" : "btn-active")" aria-pressed="@(_appFramesOnly ? "false" : "true")" @onclick="() => ShowAppFramesOnly(false)">All (@Frames.Count)</button>
+            </div>
+        }
     </div>
 
-    @if (_interactive)
-    {
-        <!-- Interactive view: collapse consecutive external frames -->
-        <div class="space-y-1">
-            @foreach (var group in _groups)
+    <ol class="font-mono text-[0.8125rem] border border-line rounded-field divide-y divide-line overflow-hidden">
+        @foreach (var group in _groups)
+        {
+            @if (group.IsCollapsed)
             {
-                @if (group.IsCollapsed)
+                <li>
+                    <button type="button" class="w-full flex items-center gap-2 px-3 py-1.5 text-left font-sans text-muted cursor-pointer hover:bg-base-content/4"
+                            aria-expanded="@(group.Expanded ? "true" : "false")" @onclick="() => group.Expanded = !group.Expanded">
+                        <Icon Name="chevron-right" Class="@($"size-3.5 transition-transform {(group.Expanded ? "rotate-90" : "")}")" />
+                        @GroupLabel(group)
+                    </button>
+                </li>
+            }
+            @if (!group.IsCollapsed || group.Expanded)
+            {
+                foreach (var frame in group.Frames)
                 {
-                    <div class="text-xs opacity-40 px-3 py-1 font-mono italic cursor-pointer hover:opacity-70"
-                         @onclick="() => group.Expanded = !group.Expanded">
-                        @if (group.Expanded)
-                        {
-                            @foreach (var frame in group.Frames)
-                            {
-                                <div class="opacity-50 rounded px-3 py-1 text-sm font-mono">
-                                    <div>@MethodName(frame)</div>
-                                    @if (!string.IsNullOrEmpty(frame.Filename))
-                                    {
-                                        <div class="text-xs opacity-70">@frame.Filename@(frame.LineNumber.HasValue ? $":{frame.LineNumber}" : "")</div>
-                                    }
-                                </div>
-                            }
-                            <div class="mt-1 text-primary">▲ hide @group.Frames.Count framework frame@(group.Frames.Count == 1 ? "" : "s")</div>
-                        }
-                        else
-                        {
-                            <span>▶ @group.Frames.Count framework frame@(group.Frames.Count == 1 ? "" : "s")</span>
-                        }
-                    </div>
-                }
-                else
-                {
-                    @foreach (var frame in group.Frames)
-                    {
-                        var canExpand = FrameCanExpand(frame);
-                        var isExpanded = _expandedFrames.Contains(frame);
-                        <div class="px-3 py-1 text-sm font-mono">
-                            <div class="@(canExpand ? "cursor-pointer hover:opacity-80 select-none" : "") font-semibold flex items-center gap-1"
-                                 @onclick="() => { if (canExpand) ToggleFrame(frame); }">
-                                @if (canExpand)
-                                {
-                                    <span class="text-xs opacity-40 w-3 shrink-0">@(isExpanded ? "▼" : "▶")</span>
-                                }
-                                @MethodName(frame)
-                                
-                                @if (!string.IsNullOrEmpty(frame.Module))
-                                {
-                                    <span class="ml-2 opacity-50">in @frame.Module</span>
-                                }
-                            </div>
-                            @if (!string.IsNullOrEmpty(frame.Filename))
-                            {
-                                <div class="text-xs opacity-70">
-                                    @FileLocationText(frame)
-                                </div>
-                                @if (isExpanded)
-                                {
-                                    <SourceContextInline Frame="frame" EventId="EventId" HasLinkedRepository="HasLinkedRepository" HasSourceMaps="HasSourceMaps" />
-                                }
-                            }
-                        </div>
-                    }
+                    @FrameRow(frame)
                 }
             }
-        </div>
-    }
-    else
-    {
-        <!-- Simple view: flat list -->
-        <div class="space-y-1">
-            @foreach (var frame in Frames)
-            {
-                var canExpand = FrameCanExpand(frame);
-                var isExpanded = _expandedFrames.Contains(frame);
-                var bgClass = frame.InApp ? "" : "opacity-50";
-                <div class="@bgClass rounded px-3 py-1 text-sm font-mono">
-                    <div class="@(canExpand ? "cursor-pointer hover:opacity-80 select-none" : "") font-semibold flex items-center gap-1"
-                         @onclick="() => { if (canExpand) ToggleFrame(frame); }">
-                        @if (canExpand)
-                        {
-                            <span class="text-xs opacity-40 w-3 shrink-0">@(isExpanded ? "▼" : "▶")</span>
-                        }
-                        @MethodName(frame)
-                        @if (!string.IsNullOrEmpty(frame.Module))
-                        {
-                            <span class="ml-2 opacity-50">in @frame.Module</span>
-                        }
-                    </div>
-                    @if (!string.IsNullOrEmpty(frame.Filename))
-                    {
-                        <div class="text-xs opacity-70">
-                            @FileLocationText(frame)
-                        </div>
-                        @if (isExpanded)
-                        {
-                            <SourceContextInline Frame="frame" EventId="EventId" HasLinkedRepository="HasLinkedRepository" />
-                        }
-                    }
-                </div>
-            }
-        </div>
-    }
+        }
+    </ol>
 }
 
 @code {
@@ -144,38 +57,76 @@ else
     [Parameter] public bool HasLinkedRepository { get; set; }
     [Parameter] public bool HasSourceMaps { get; set; }
 
-    private bool _interactive;
-    private bool _hideExternal = true;
+    /// <summary>Opens the source of the topmost frame that has any.</summary>
+    [Parameter] public bool ExpandFirst { get; set; }
+
+    private const int TopFrames = 10;
+    private const int MinFoldedFrames = 3;
+
+    /// <summary>Folds runs of framework frames, leaving the application's own frames in view.</summary>
+    private bool _appFramesOnly = true;
     private bool _cleanTrace = true;
     private List<FrameGroup> _groups = [];
     private readonly HashSet<StackFrameResponse> _expandedFrames = [];
+    private List<StackFrameResponse>? _shownFrames;
 
     protected override async Task OnInitializedAsync()
     {
-        _interactive = await Preferences.GetAsync(UserPreferenceKeys.StackTraceMode) == "interactive";
+        _appFramesOnly = await Preferences.GetAsync(UserPreferenceKeys.StackTraceMode) != "simple";
         _cleanTrace  = await Preferences.GetAsync(UserPreferenceKeys.StackTraceClean) != "false";
 
-        _groups = GroupFrames(Frames, _hideExternal);
+        Regroup();
     }
 
     protected override void OnParametersSet()
     {
-        _expandedFrames.Clear();
-        _groups = GroupFrames(Frames, _hideExternal);
+        if (!ReferenceEquals(_shownFrames, Frames))
+        {
+            _shownFrames = Frames;
+            _expandedFrames.Clear();
+            if (ExpandFirst && Frames.FirstOrDefault(FrameCanExpand) is { } first)
+                _expandedFrames.Add(first);
+        }
+
+        Regroup();
     }
 
-    private async Task ToggleMode()
+    private void Regroup() => _groups = Frames.Any(f => f.InApp)
+        ? GroupFrames(Frames, _appFramesOnly)
+        : FoldTail(Frames);
+
+    /// <summary>Without a frame of the application to lead to, only the top of a long trace is shown at first, below the logging library.</summary>
+    private static List<FrameGroup> FoldTail(List<StackFrameResponse> frames)
     {
-        _interactive = !_interactive;
-        await Preferences.SetAsync(UserPreferenceKeys.StackTraceMode, _interactive ? "interactive" : "simple");
-        _groups = GroupFrames(Frames, _hideExternal);
+        // A logged event starts inside of the logging library, which is not where to look
+        var logging = frames.TakeWhile(f => LoggingFrames.IsLogging(f.Module, f.Filename, f.Function)).Count();
+        if (logging == frames.Count) logging = 0;
+
+        var groups = new List<FrameGroup>();
+        if (logging > 0)
+            groups.Add(new FrameGroup { Frames = frames[..logging], IsCollapsed = true, IsLogging = true });
+
+        var rest = frames[logging..];
+        if (rest.Count <= TopFrames + MinFoldedFrames)
+            return [.. groups, .. GroupFrames(rest, hideExternal: false)];
+
+        return
+        [
+            .. groups,
+            new FrameGroup { Frames = rest[..TopFrames] },
+            new FrameGroup { Frames = rest[TopFrames..], IsCollapsed = true },
+        ];
     }
 
-    private async Task SaveCleanPreference()
+    private async Task ShowAppFramesOnly(bool appFramesOnly)
     {
-        await Preferences.SetAsync(UserPreferenceKeys.StackTraceClean, _cleanTrace ? "true" : "false");
-        _groups = GroupFrames(Frames, _hideExternal);
+        _appFramesOnly = appFramesOnly;
+        Regroup();
+        await Preferences.SetAsync(UserPreferenceKeys.StackTraceMode, appFramesOnly ? "interactive" : "simple");
     }
+
+    private Task SaveCleanPreference() =>
+        Preferences.SetAsync(UserPreferenceKeys.StackTraceClean, _cleanTrace ? "true" : "false");
 
     private void ToggleFrame(StackFrameResponse frame)
     {
@@ -201,6 +152,11 @@ else
         => _cleanTrace
             ? FrameCleaner.CleanMethodName(Platform, frame.Function)
             : frame.Function ?? "(unknown)";
+
+    /// <summary>The module without the version, culture and key of its .NET assembly, unless the full names are asked for.</summary>
+    private string ModuleName(string module) => _cleanTrace ? AssemblyIdentity.Replace(module, "") : module;
+
+    private static readonly Regex AssemblyIdentity = new(@", Version=[^,]+, Culture=[^,]+, PublicKeyToken=\w+", RegexOptions.Compiled);
 
     private static List<FrameGroup> GroupFrames(List<StackFrameResponse> frames, bool hideExternal)
     {
@@ -243,6 +199,53 @@ else
     {
         public bool IsCollapsed { get; set; }
         public bool Expanded { get; set; }
-        public List<StackFrameResponse> Frames { get; } = [];
+        public bool IsLogging { get; init; }
+        public List<StackFrameResponse> Frames { get; init; } = [];
     }
+
+    private string GroupLabel(FrameGroup group)
+    {
+        var count = group.Frames.Count;
+        var frames = count == 1 ? "frame" : "frames";
+        if (group.IsLogging) return $"{count} logging {frames}";
+        return Frames.Any(f => f.InApp) ? $"{count} framework {frames}" : $"{count} more {frames}";
+    }
+
+    /// <summary>A method name whose parameter list is left out on a phone, where it fills several lines.</summary>
+    private RenderFragment MethodLabel(StackFrameResponse frame)
+    {
+        var name = MethodName(frame);
+        var parameters = name.IndexOf('(');
+        return _cleanTrace && parameters > 0 && name.Length - parameters > "(…)".Length
+            ? @<text>@name[..parameters]<span class="max-sm:hidden">@name[parameters..]</span><span class="sm:hidden" title="@name">(…)</span></text>
+            : @<text>@name</text>;
+    }
+
+    private RenderFragment FrameRow(StackFrameResponse frame) =>
+        @<li class="@(frame.InApp ? "" : "text-muted")">
+            @{
+                var canExpand = FrameCanExpand(frame);
+                var isExpanded = _expandedFrames.Contains(frame);
+            }
+            <button type="button" class="w-full flex items-start gap-2 px-3 py-1.5 text-left @(canExpand ? "cursor-pointer hover:bg-base-content/4" : "cursor-text select-text")"
+                    aria-expanded="@(canExpand ? (isExpanded ? "true" : "false") : null)" tabindex="@(canExpand ? 0 : -1)"
+                    @onclick="() => { if (canExpand) ToggleFrame(frame); }">
+                <Icon Name="chevron-right" Class="@($"size-3.5 mt-1 text-muted transition-transform {(isExpanded ? "rotate-90" : "")} {(canExpand ? "" : "invisible")}")" />
+                <span class="min-w-0 flex-1 flex flex-wrap items-baseline gap-x-4">
+                    <span class="break-all @(frame.InApp ? "font-semibold" : "")">@MethodLabel(frame)</span>
+                    @if (!string.IsNullOrEmpty(frame.Filename))
+                    {
+                        <span class="text-xs leading-5 text-muted break-all" title="@frame.Module">@FileLocationText(frame)</span>
+                    }
+                    else if (!string.IsNullOrEmpty(frame.Module))
+                    {
+                        <span class="text-xs leading-5 text-muted break-all" title="@frame.Module">@ModuleName(frame.Module)</span>
+                    }
+                </span>
+            </button>
+            @if (isExpanded)
+            {
+                <SourceContextInline Frame="frame" EventId="EventId" HasLinkedRepository="HasLinkedRepository" HasSourceMaps="HasSourceMaps" />
+            }
+        </li>;
 }

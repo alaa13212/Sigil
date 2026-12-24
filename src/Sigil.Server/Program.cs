@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Sigil.Application.Authorization;
@@ -120,6 +121,7 @@ builder.Services.AddAuthorization(options =>
 });
 builder.Services.AddScoped<IAuthorizationHandler, SetupNotCompleteHandler>();
 builder.Services.AddScoped<IAuthorizationHandler, SigilPermissionHandler>();
+builder.Services.AddSingleton<IAuthorizationMiddlewareResultHandler, HiddenResourceResultHandler>();
 builder.Services.AddScoped<AuthenticationStateProvider, PersistingServerAuthenticationStateProvider>();
 builder.Services.AddCascadingAuthenticationState();
 
@@ -144,8 +146,11 @@ var app = builder.Build();
 // Load all configs into memory before accepting requests
 await using (AsyncServiceScope scope = app.Services.CreateAsyncScope())
 {
-    DbConnectionStatus status = await scope.ServiceProvider.GetRequiredService<IDatabaseMigrator>().CheckConnectionAsync();
-    if (status == DbConnectionStatus.Connected)
+    var migrator = scope.ServiceProvider.GetRequiredService<IDatabaseMigrator>();
+    DbConnectionStatus status = await migrator.CheckConnectionAsync();
+
+    // A new installation has an empty database until the setup wizard creates the tables, which also loads the configs
+    if (status == DbConnectionStatus.Connected && (await migrator.GetAppliedMigrationsAsync()).Count > 0)
     {
         foreach (IAsyncStartupInitializer service in scope.ServiceProvider.GetServices<IAsyncStartupInitializer>())
         {
@@ -176,6 +181,19 @@ else
     app.UseHttpsRedirection();
     
 }
+
+// An address that no page has. The API and asset requests keep their plain answers.
+app.UseStatusCodePagesWithReExecute("/not-found");
+app.Use((context, next) =>
+{
+    var isPage = HttpMethods.IsGet(context.Request.Method)
+        && context.Request.Headers.Accept.ToString().Contains("text/html")
+        && !context.Request.Path.StartsWithSegments("/api");
+    if (!isPage && context.Features.Get<IStatusCodePagesFeature>() is { } statusCodePages)
+        statusCodePages.Enabled = false;
+
+    return next(context);
+});
 
 app.UseMiddleware<ProjectCorsMiddleware>();
 app.UseAuthentication();

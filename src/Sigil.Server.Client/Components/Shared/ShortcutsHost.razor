@@ -1,0 +1,88 @@
+@implements IAsyncDisposable
+@using Sigil.Application.Input
+@inject IJSRuntime JS
+@inject NavigationManager Navigation
+
+<ModalBase IsOpen="_open" Title="Keyboard shortcuts" Size="ModalSize.Small" OnClose="Close">
+    <dl class="grid grid-cols-[auto_1fr] items-center gap-x-6 gap-y-2.5">
+        @foreach (var (keys, description) in Shortcuts)
+        {
+            <dt class="flex gap-1">
+                @foreach (var key in keys)
+                {
+                    <kbd class="kbd kbd-sm">@key</kbd>
+                }
+            </dt>
+            <dd>@description</dd>
+        }
+    </dl>
+    <div class="modal-action">
+        <button type="button" class="btn" @onclick="Close">Close</button>
+    </div>
+</ModalBase>
+
+@code {
+    private static readonly (string[] Keys, string Description)[] Shortcuts =
+    [
+        (["Ctrl", "K"], "Search issues, releases, tags and pages"),
+        (["/"], "Filter the current list"),
+        (["J"], "Next row"),
+        (["K"], "Previous row"),
+        (["Enter"], "Open the highlighted issue"),
+        (["X"], "Select the highlighted issue"),
+        (["E"], "Resolve the open, highlighted or selected issues"),
+        (["I"], "Ignore the open, highlighted or selected issues"),
+        (["N"], "Next issue of the list, while one is open"),
+        (["P"], "Previous issue of the list, while one is open"),
+        (["["], "Older event of an issue"),
+        (["]"], "Newer event of an issue"),
+        (["G", "I"], "Go to the issues of this project"),
+        (["G", "E"], "Go to its events"),
+        (["G", "R"], "Go to its releases"),
+        (["G", "D"], "Go to the dashboard"),
+        (["?"], "Show this list"),
+    ];
+
+    private bool _open;
+    private IJSObjectReference? _module;
+    private DotNetObjectReference<ShortcutsHost>? _self;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+
+        _self = DotNetObjectReference.Create(this);
+        _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/shortcuts.js");
+        await _module.InvokeVoidAsync("register", _self);
+    }
+
+    [JSInvokable]
+    public void ShowShortcuts()
+    {
+        _open = true;
+        StateHasChanged();
+    }
+
+    /// <summary>Opens the page the key after "g" stands for.</summary>
+    [JSInvokable]
+    public void GoTo(string key)
+    {
+        var section = key switch { "i" => "issues", "e" => "events", "r" => "releases", _ => null };
+        if (key == "d")
+            Navigation.NavigateTo("/");
+        else if (section is not null && ProjectPath.ProjectIdFrom(Navigation.Uri) is { } projectId)
+            Navigation.NavigateTo($"/projects/{projectId}/{section}");
+    }
+
+    private void Close() => _open = false;
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_module is not null)
+        {
+            await _module.InvokeVoidAsync("unregister");
+            await _module.DisposeAsync();
+        }
+        _self?.Dispose();
+    }
+}

@@ -1,169 +1,148 @@
 @using Sigil.Application.Models.Events
 @inject ITagValueFormatter TagValueFormatter
 
-<div class="columns-1 md:columns-xl space-y-4 gap 4">
-    <!-- Context -->
-    <div class="card bg-base-300 break-inside-avoid">
-        <div class="card-body p-4">
-            <h2 class="card-title text-base">Context</h2>
-            <div class="overflow-x-auto">
-                <table class="table table-sm table-auto">
-                    <colgroup>
-                        <col class="w-[1px] pe-4" />
-                        <col/>
-                    </colgroup>
-                    <tbody>
-                    <tr>
-                        <td class="opacity-60">Platform</td>
-                        <td class="font-mono">@EventDetail.Platform</td>
-                    </tr>
-                    @if (!string.IsNullOrEmpty(EventDetail.Release))
-                    {
-                        <tr>
-                            <td class="opacity-60">Release</td>
-                            <td class="font-mono">@EventDetail.Release</td>
-                        </tr>
-                    }
-                    @if (!string.IsNullOrEmpty(EventDetail.Environment))
-                    {
-                        <tr>
-                            <td class="opacity-60">Environment</td>
-                            <td class="font-mono">@EventDetail.Environment</td>
-                        </tr>
-                    }
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    </div>
-
-    <!-- User -->
-    @if (EventDetail.User is not null)
+<div class="xl:columns-2 gap-4">
+    @if (EventDetail.Request is { } request)
     {
-        <div class="card bg-base-300 break-inside-avoid">
-            <div class="card-body p-4">
-                <h2 class="card-title text-base">User</h2>
-                
-                <div class="overflow-x-auto">
-                    <table class="table table-sm table-auto">
-                        <colgroup>
-                            <col class="w-[1px] pe-4" />
-                            <col/>
-                        </colgroup>
-                        <tbody>
-                        @if (!string.IsNullOrEmpty(EventDetail.User.Identifier))
-                        {
-                            <tr>
-                                <td class="opacity-60">Identifier</td>
-                                <td class="font-mono">@EventDetail.User.Identifier</td>
-                            </tr>
-                        }
-                        @if (!string.IsNullOrEmpty(EventDetail.User.Username))
-                        {
-                            <tr>
-                                <td class="opacity-60">Username</td>
-                                <td class="font-mono">@EventDetail.User.Username</td>
-                            </tr>
-                        }
-                        @if (!string.IsNullOrEmpty(EventDetail.User.Email))
-                        {
-                            <tr>
-                                <td class="opacity-60">Email</td>
-                                <td class="font-mono">@EventDetail.User.Email</td>
-                            </tr>
-                        }
-                        @if (!string.IsNullOrEmpty(EventDetail.User.IpAddress))
-                        {
-                            <tr>
-                                <td class="opacity-60">IpAddress</td>
-                                <td class="font-mono">@EventDetail.User.IpAddress</td>
-                            </tr>
-                        }
-        
-                        @if (EventDetail.User.Extra != null)
-                        {
-                            foreach (var (key, value) in EventDetail.User.Extra)
-                            {
-                                <tr>
-                                    <td class="opacity-60">@key</td>
-                                    <td>
-                                        <span class="font-mono">@value</span>
-                                    </td>
-                                </tr>
-                            }
-                        }
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
+        <section class="@CardClass">
+            <h2 class="font-semibold mb-2">Request</h2>
+            <p class="font-mono text-[0.8125rem] break-all"><span class="font-semibold">@request.Method</span> @request.Url</p>
+            @if (request.QueryString is { } query)
+            {
+                <h3 class="@SubheadingClass">Query string</h3>
+                <p class="font-mono text-[0.8125rem] break-all">@query</p>
+            }
+            @if (request.Body is { } body)
+            {
+                <h3 class="@SubheadingClass">Body</h3>
+                <pre class="max-h-72 overflow-auto rounded-field border border-line bg-base-300 px-3 py-2 font-mono text-xs whitespace-pre-wrap break-words" tabindex="0">@body</pre>
+            }
+            @if (request.Headers.Count > 0)
+            {
+                <details class="group mt-3">
+                    <summary class="flex items-center gap-1.5 cursor-pointer list-none text-muted hover:text-base-content">
+                        <Icon Name="chevron-right" Class="size-3.5 transition-transform group-open:rotate-90" />
+                        @request.Headers.Count @(request.Headers.Count == 1 ? "header" : "headers")
+                    </summary>
+                    <div class="mt-2">@Rows(request.Headers.Select(h => (h.Key, h.Value)))</div>
+                </details>
+            }
+        </section>
     }
 
-    <!-- Tags -->
-    @if (EventDetail.Tags.Count > 0)
+    @if (_tags.Count > 0)
     {
-        <div class="card bg-base-300 break-inside-avoid">
-            <div class="card-body p-4">
-                <h2 class="card-title text-base">Event Tags</h2>
-                <div class="overflow-x-auto">
-                    <table class="table table-sm table-auto">
-                        <colgroup>
-                            <col class="w-[1px] pe-4" />
-                            <col/>
-                        </colgroup>
-                        <tbody>
-                        @foreach (var tag in EventDetail.Tags.OrderBy(t => t.Key))
+        <section class="@CardClass">
+            <h2 class="font-semibold mb-2">Tags</h2>
+            <dl class="@ListClass">
+                @foreach (var tag in _tags)
+                {
+                    <dt class="@KeyClass">@tag.Key</dt>
+                    <dd class="@ValueClass">
+                        @if (ProjectId > 0)
                         {
-                            <tr>
-                                <td class="opacity-60">@tag.Key</td>
-                                <td>
-                                    @if (ProjectId > 0)
-                                    {
-                                        <TagLink ProjectId="ProjectId" Key="@tag.Key" Value="@tag.Value" />
-                                    }
-                                    else
-                                    {
-                                        <span class="font-mono">@TagValueFormatter.Format(tag.Key, tag.Value)</span>
-                                    }
-                                </td>
-                            </tr>
+                            <TagLink ProjectId="ProjectId" Key="@tag.Key" Value="@tag.Value" />
                         }
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
+                        else
+                        {
+                            @TagValueFormatter.Format(tag.Key, tag.Value)
+                        }
+                    </dd>
+                }
+            </dl>
+            @if (_sharedCount > 0)
+            {
+                <p class="mt-2 text-[0.8125rem] text-muted">@(_sharedCount == 1 ? "1 more tag is" : $"{_sharedCount} more tags are") the same in every event.</p>
+            }
+        </section>
     }
 
-    <!-- Extra -->
-    @if (EventDetail.Extra is { Count: > 0 })
+    @if (UserRows() is { Count: > 0 } userRows)
     {
-        <div class="card bg-base-300 break-inside-avoid">
-            <div class="card-body p-4">
-                <h2 class="card-title text-base">Extra</h2>
-                <div class="overflow-x-auto">
-                    <table class="table table-sm table-auto">
-                        <colgroup>
-                            <col class="w-[1px] pe-4" />
-                            <col/>
-                        </colgroup>
-                        <tbody>
-                        @foreach (var (key, value) in EventDetail.Extra)
-                        {
-                            <tr>
-                                <td class="opacity-60">@key</td>
-                                <td><span class="font-mono">@value</span></td>
-                            </tr>
-                        }
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
+        <section class="@CardClass">
+            <h2 class="font-semibold mb-2">User</h2>
+            @Rows(userRows)
+        </section>
+    }
+
+    @if (EventDetail.Extra is { Count: > 0 } extra)
+    {
+        <section class="@CardClass">
+            <h2 class="font-semibold mb-2">Extra</h2>
+            @Rows(extra.Where(e => !string.IsNullOrEmpty(e.Value)).OrderBy(e => e.Key).Select(e => (e.Key, e.Value)))
+        </section>
+    }
+
+    @if (EventDetail.Contexts is { Count: > 0 } contexts)
+    {
+        <section class="@CardClass">
+            <h2 class="font-semibold">Contexts</h2>
+            @foreach (var context in contexts)
+            {
+                <h3 class="@SubheadingClass">@ContextTitle(context.Name)</h3>
+                @Rows(context.Values.Select(v => (v.Key, v.Value)))
+            }
+        </section>
     }
 </div>
 
 @code {
+    private const string CardClass = "panel p-4 mb-4 min-w-0 break-inside-avoid";
+    private const string SubheadingClass = "mt-3 mb-1 text-xs font-medium text-muted";
+    private const string ListClass = "grid grid-cols-[minmax(5rem,auto)_minmax(0,1fr)]";
+    private const string KeyClass = "py-1.5 pr-6 border-t border-line text-muted break-words max-w-48";
+    private const string ValueClass = "py-1.5 border-t border-line font-mono text-[0.8125rem] break-words whitespace-pre-wrap min-w-0";
+
     [Parameter, EditorRequired] public EventDetailResponse EventDetail { get; set; } = default!;
     [Parameter] public int ProjectId { get; set; }
+
+    /// <summary>Keys of the tags that every event of the issue has with the same value, when the page lists them elsewhere.</summary>
+    [Parameter] public IReadOnlySet<string>? SharedTags { get; set; }
+
+    /// <summary>Tags with a place of their own above the stack trace.</summary>
+    private static readonly string[] HighlightedTags = ["environment", "release"];
+
+    private List<TagSummary> _tags = [];
+    private int _sharedCount;
+
+    protected override void OnParametersSet()
+    {
+        var tags = EventDetail.Tags.Where(t => !HighlightedTags.Contains(t.Key)).ToList();
+        _tags = [.. tags.Where(t => SharedTags?.Contains(t.Key) != true).OrderBy(t => t.Key)];
+        _sharedCount = tags.Count - _tags.Count;
+    }
+
+    private static RenderFragment Rows(IEnumerable<(string Key, string Value)> rows) =>
+        @<dl class="@ListClass">
+            @foreach (var (key, value) in rows)
+            {
+                <dt class="@KeyClass">@key</dt>
+                <dd class="@ValueClass">@value</dd>
+            }
+        </dl>;
+
+    private List<(string Key, string Value)> UserRows()
+    {
+        if (EventDetail.User is not { } user) return [];
+
+        List<(string Key, string? Value)> rows =
+        [
+            ("ID", user.Identifier),
+            ("Username", user.Username),
+            ("Email", user.Email),
+            ("IP address", user.IpAddress),
+            .. (user.Extra ?? []).Select(e => (e.Key, (string?)e.Value)),
+        ];
+        return [.. rows.Where(r => !string.IsNullOrEmpty(r.Value)).Select(r => (r.Key, r.Value!))];
+    }
+
+    private static string ContextTitle(string name) => name switch
+    {
+        "os" => "Operating system",
+        "client_os" => "Client operating system",
+        "gpu" => "GPU",
+        "app" => "Application",
+        "" => name,
+        _ => char.ToUpperInvariant(name[0]) + name[1..].Replace('_', ' '),
+    };
 }

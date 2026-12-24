@@ -1,88 +1,80 @@
 @page "/projects/{ProjectId:int}/settings/source-maps"
 @attribute [Authorize]
+@using Sigil.Application.Models.Releases
 @using Sigil.Application.Models.SourceMaps
+@using Sigil.Server.Client.Services
+@inject ActionRunner Actions
 @inject ISourceMapService SourceMapService
 @inject NavigationManager Nav
+@inject IReleaseHealthService ReleaseService
 @layout ProjectSettingsLayout
 
-<PageTitle>Source Maps — Sigil</PageTitle>
+<PageTitle>Source maps — Sigil</PageTitle>
 
-<div class="max-w-3xl space-y-6">
-    <div>
-        <h2 class="text-lg font-bold">Source Maps</h2>
-        <p class="text-sm opacity-60 mt-1">Upload source maps to resolve minified JavaScript stack traces to their original source.</p>
-    </div>
-
-    @if (_loading)
-    {
-        <div class="flex justify-center py-12"><span class="loading loading-spinner loading-lg"></span></div>
-    }
-    else if (_releaseMaps.Count == 0)
-    {
-        <div class="card bg-base-100">
-            <div class="card-body py-12 items-center text-center">
-                <p class="text-sm font-semibold">No source maps uploaded</p>
-                <p class="text-xs opacity-60">Upload source maps for a release using the curl example below.</p>
-            </div>
-        </div>
-    }
-    else
-    {
-        <div class="space-y-3">
-            @foreach (var group in _releaseMaps)
+<div class="space-y-8">
+    <section>
+        <SectionHeader Title="Source maps" Description="Map minified JavaScript stack traces back to your original source.">
+            @if (_releases.Count > 0)
             {
-                <div class="card bg-base-100">
-                    <div class="card-body p-4">
-                        <div class="flex items-center justify-between">
-                            <span class="font-semibold font-mono text-sm">@group.Key</span>
-                            <span class="badge badge-sm">@group.Value.Count map@(group.Value.Count == 1 ? "" : "s")</span>
-                        </div>
-                        <div class="mt-2 space-y-1">
-                            @foreach (var map in group.Value)
-                            {
-                                <div class="flex items-center justify-between text-xs">
-                                    <span class="font-mono opacity-70 truncate mr-2">@map.MinifiedFilePath</span>
-                                    <div class="flex items-center gap-2 shrink-0">
-                                        <span class="opacity-50">@FormatSize(map.OriginalSize)</span>
-                                        <button class="btn btn-ghost btn-xs text-error" @onclick="() => DeleteMap(map.Id)">Delete</button>
-                                    </div>
-                                </div>
-                            }
-                        </div>
-                    </div>
-                </div>
+                <select class="select select-sm w-60 max-w-full" aria-label="Release" value="@_releaseName" @onchange="OnReleaseChanged">
+                    @foreach (var release in _releases)
+                    {
+                        <option value="@release.RawName">@release.RawName</option>
+                    }
+                </select>
             }
-        </div>
-    }
+        </SectionHeader>
 
-    <!-- Upload instructions -->
-    <div class="card bg-base-100">
-        <div class="card-body p-4 space-y-3">
-            <h3 class="font-semibold text-sm">Upload via CLI</h3>
-            <p class="text-xs opacity-60">Use the following command to upload a source map from your CI/CD pipeline. The release name must match the release used in your SDK configuration. The <code class="font-mono">@@</code> in the release name must be URL-encoded as <code class="font-mono">%40</code>.</p>
-            <div class="bg-base-200 rounded p-3 text-xs overflow-x-auto">
-                <div class="flex justify-between items-center mb-1">
-                    <span class="opacity-50 font-mono"># Upload a single source map</span>
-                    <CopyButton Text="@_uploadExample" Class="btn-xs" Label="Copy" />
-                </div>
-                <pre class="font-mono whitespace-pre-wrap">@_uploadExample</pre>
+        @if (_loading)
+        {
+            <SkeletonRows Count="3" />
+        }
+        else if (_failed)
+        {
+            <LoadError Message="Could not load the source maps of this project." Retry="LoadAsync" />
+        }
+        else if (_maps.Count == 0)
+        {
+            <div class="panel">
+                <EmptyState Icon="map" Title="@(_releaseName is null ? "No releases yet" : "No source maps for this release")"
+                            Description="@(CanManage ? "Upload them from your build with one of the commands below, before the first event arrives." : "An admin of the team can upload them from the build.")" />
             </div>
-            <div class="bg-base-200 rounded p-3 text-xs overflow-x-auto mt-2">
-                <div class="flex justify-between items-center mb-1">
-                    <span class="opacity-50 font-mono"># Upload all .js.map files in a directory</span>
-                    <CopyButton Text="@_bulkUploadExample" Class="btn-xs" Label="Copy" />
-                </div>
-                <pre class="font-mono whitespace-pre-wrap">@_bulkUploadExample</pre>
-            </div>
-        </div>
-    </div>
+        }
+        else
+        {
+            <ul class="panel divide-y divide-line">
+                @foreach (var map in _maps)
+                {
+                    <SettingRow @key="map.Id" Title="@map.MinifiedFilePath" OnDelete="() => DeleteMap(map)">
+                        <div class="text-muted">@FormatSize(map.OriginalSize), uploaded <RelativeTime Value="map.UploadedAt" /></div>
+                    </SettingRow>
+                }
+            </ul>
+        }
+    </section>
+
+    <ManageOnly>
+    <section>
+        <SectionHeader Title="Upload from your build" />
+        <p class="text-muted max-w-[70ch] mb-4">
+            The release name has to match the one your SDK reports. Write <code class="font-mono">@@</code> as <code class="font-mono">%40</code> in the URL.
+        </p>
+        @Example("One file", _uploadExample)
+        @Example("Every .js.map file of a folder", _bulkUploadExample)
+    </section>
+    </ManageOnly>
 </div>
 
 @code {
     [Parameter] public int ProjectId { get; set; }
+    [CascadingParameter(Name = ManageOnly.Name)] private bool CanManage { get; set; }
 
+    private bool _failed;
+    private bool _releasesLoaded;
     private bool _loading = true;
-    private Dictionary<string, List<SourceMapInfo>> _releaseMaps = [];
+    private List<ReleaseHealthSummary> _releases = [];
+    private string? _releaseName;
+    private List<SourceMapInfo> _maps = [];
     private string _uploadExample = "";
     private string _bulkUploadExample = "";
 
@@ -108,21 +100,50 @@
     private async Task LoadAsync()
     {
         _loading = true;
+        _failed = false;
+        _maps = [];
         try
         {
-            _releaseMaps = [];
+            if (!_releasesLoaded)
+            {
+                _releases = (await ReleaseService.GetReleaseHealthAsync(ProjectId, 1, 100)).Items;
+                _releaseName = _releases.FirstOrDefault()?.RawName;
+                _releasesLoaded = true;
+            }
+
+            if (_releaseName is { } release)
+                _maps = await SourceMapService.ListByReleaseNameAsync(ProjectId, release);
         }
-        finally
+        catch (HttpRequestException)
         {
-            _loading = false;
+            _failed = true;
         }
+        _loading = false;
     }
 
-    private async Task DeleteMap(int mapId)
+    private Task OnReleaseChanged(ChangeEventArgs e)
     {
-        await SourceMapService.DeleteAsync(ProjectId, mapId);
-        await LoadAsync();
+        _releaseName = e.Value?.ToString();
+        return LoadAsync();
     }
+
+    private async Task DeleteMap(SourceMapInfo map)
+    {
+        var deleted = await Actions.ConfirmAndRunAsync(
+            new ConfirmRequest("Delete this source map?", $"Frames from {map.MinifiedFilePath} go back to their minified form.", "Delete source map"),
+            () => SourceMapService.DeleteAsync(ProjectId, map.Id), "The source map was not deleted.", "Source map deleted.");
+        if (deleted)
+            _maps.Remove(map);
+    }
+
+    private static RenderFragment Example(string title, string command) =>
+        @<div class="panel mb-4">
+            <div class="flex items-center justify-between pl-4 pr-2 py-1.5 border-b border-line">
+                <h3 class="font-medium">@title</h3>
+                <CopyButton Text="@command" />
+            </div>
+            <CodeSnippet Label="@title">@command</CodeSnippet>
+        </div>;
 
     private static string FormatSize(long bytes)
     {

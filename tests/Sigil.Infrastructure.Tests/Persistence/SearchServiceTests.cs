@@ -8,7 +8,7 @@ public class SearchServiceTests(TestDatabaseFixture fixture)
 {
     private SigilDbContext Ctx() => TestHelper.CreateContext(fixture.ConnectionString);
 
-    private static SearchService Create(SigilDbContext ctx) => new(ctx);
+    private static SearchService Create(SigilDbContext ctx) => new(ctx, new EveryProjectAccessService(ctx));
 
     // ── BuildPrefixQuery (static, no DB) ─────────────────────────────────────
 

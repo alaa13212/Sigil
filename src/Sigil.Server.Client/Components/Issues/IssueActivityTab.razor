@@ -1,69 +1,77 @@
+@using Sigil.Application.Authorization
 @using Sigil.Application.Models.Issues
+@using Sigil.Server.Client.Services
 @inject IIssueActivityService ActivityService
+@inject AccessDirectory Access
+@inject ActionRunner Actions
 
-<!-- Comment form -->
-<div class="card bg-base-200 mb-5">
-    <div class="card-body p-4 space-y-2">
-        <textarea class="textarea textarea-bordered w-full text-sm" rows="3"
-                  placeholder="Add a comment…"
-                  @bind="_commentText" disabled="@_commentLoading"></textarea>
-        <div class="flex items-center gap-2">
-            <button class="btn btn-primary btn-sm" @onclick="SubmitComment"
-                    disabled="@(_commentLoading || string.IsNullOrWhiteSpace(_commentText))">
-                @if (_commentLoading)
-                {
-                    <span class="loading loading-spinner loading-xs"></span>
-                }
-                Comment
-            </button>
-            @if (!string.IsNullOrEmpty(_commentError))
-            {
-                <span class="text-sm text-error">@_commentError</span>
-            }
-        </div>
-    </div>
-</div>
-
-@if (_activities is null || _activities.Items.Count == 0)
+@if (_canComment)
 {
-    <EmptyState Title="No activity yet" />
+<form class="panel p-3 mb-5 space-y-2" @onsubmit="SubmitComment" @onsubmit:preventDefault>
+    <textarea class="textarea w-full" rows="3" placeholder="Add a comment for your team" aria-label="Comment"
+              @bind="_commentText" @bind:event="oninput" disabled="@_commentLoading"></textarea>
+    <div class="flex items-center justify-end gap-3">
+        @if (!string.IsNullOrEmpty(_commentError))
+        {
+            <span class="text-error mr-auto">@_commentError</span>
+        }
+        <button type="submit" class="btn btn-primary btn-sm" disabled="@(_commentLoading || string.IsNullOrWhiteSpace(_commentText))">
+            @(_commentLoading ? "Saving…" : "Comment")
+        </button>
+    </div>
+</form>
+}
+else if (_accessKnown)
+{
+    <p class="text-muted mb-5">You can read the activity of this issue, but not comment on it.</p>
+}
+
+@if (_loadFailed)
+{
+    <LoadError Message="Could not load the activity of this issue." Retry="LoadActivity" />
+}
+else if (_activities is null)
+{
+    <SkeletonRows Count="3" />
+}
+else if (_activities.Items.Count == 0)
+{
+    <EmptyState Icon="history" Title="No activity yet" Description="Status changes, assignments and comments are recorded here." />
 }
 else
 {
-    <ul class="timeline timeline-vertical timeline-compact">
+    <ol>
         @foreach (var act in _activities.Items)
         {
-            <li>
-                <div class="timeline-start text-xs opacity-60">
-                    <RelativeTime Value="act.Timestamp" />
+            <li @key="act.Id" class="group flex gap-3">
+                <div class="flex flex-col items-center">
+                    <span class="grid place-items-center size-7 rounded-full border border-line bg-base-100 text-muted"><Icon Name="@ActionIcon(act.Action)" Class="size-3.5" /></span>
+                    <span class="w-px flex-1 bg-line group-last:hidden"></span>
                 </div>
-                <div class="timeline-middle">
-                    <div class="w-2 h-2 rounded-full bg-base-content opacity-40"></div>
-                </div>
-                <div class="timeline-end text-sm pb-4">
-                    <span class="font-medium">@FormatAction(act.Action)</span>
-                    @if (!string.IsNullOrEmpty(act.UserName))
-                    {
-                        <span class="opacity-70"> by @act.UserName</span>
-                    }
-                    else
-                    {
-                        <span class="opacity-70"> by Sigil</span>
-                    }
+                <div class="flex-1 min-w-0 pb-5 pt-0.5">
+                    <div>
+                        <span class="font-medium">@(string.IsNullOrEmpty(act.UserName) ? "Sigil" : act.UserName)</span>
+                        @FormatAction(act.Action)
+                        <span class="text-muted ml-1"><RelativeTime Value="act.Timestamp" /></span>
+                    </div>
                     @if (!string.IsNullOrEmpty(act.Message))
                     {
-                        <div class="text-xs opacity-60 mt-0.5 whitespace-pre-wrap">@act.Message</div>
+                        <div class="mt-1.5 whitespace-pre-wrap break-words max-w-[75ch] @(act.Action == IssueActivityAction.Commented ? "panel px-3 py-2 w-fit" : "text-muted")">@act.Message</div>
                     }
                 </div>
             </li>
         }
-    </ul>
+    </ol>
 }
 
 @code {
+    [Parameter, EditorRequired] public int ProjectId { get; set; }
     [Parameter, EditorRequired] public int IssueId { get; set; }
 
     private PagedResponse<ActivityResponse>? _activities;
+    private bool _loadFailed;
+    private bool _canComment;
+    private bool _accessKnown;
     private string _commentText = "";
     private bool _commentLoading;
     private string _commentError = "";
@@ -72,48 +80,58 @@ else
     {
         _commentText = "";
         _commentError = "";
+        _canComment = (await Access.GetAsync()).OnProject(ProjectId, SigilPermissions.CanEditIssue);
+        _accessKnown = true;
         await LoadActivity();
     }
 
     private async Task LoadActivity()
     {
+        _loadFailed = false;
         try { _activities = await ActivityService.GetActivitySummariesAsync(IssueId); }
-        catch { _activities = null; }
+        catch (HttpRequestException) { _loadFailed = true; }
     }
 
     private async Task SubmitComment()
     {
         if (string.IsNullOrWhiteSpace(_commentText)) return;
         _commentLoading = true;
-        _commentError = "";
-        try
+        _commentError = await Actions.TryAsync(() => ActivityService.AddCommentAsync(IssueId, _commentText.Trim()), "The comment was not saved. Try again.") ?? "";
+        if (_commentError.Length == 0)
         {
-            await ActivityService.AddCommentAsync(IssueId, _commentText.Trim());
             _commentText = "";
             await LoadActivity();
         }
-        catch (Exception ex)
-        {
-            _commentError = ex.Message;
-        }
-        finally
-        {
-            _commentLoading = false;
-        }
+        _commentLoading = false;
     }
 
+    /// <summary>What the actor did, continuing a sentence that starts with their name.</summary>
     private static string FormatAction(IssueActivityAction action) => action switch
     {
-        IssueActivityAction.Created    => "Issue created",
-        IssueActivityAction.Resolved   => "Resolved",
-        IssueActivityAction.Unresolved => "Reopened",
-        IssueActivityAction.Ignored    => "Ignored",
-        IssueActivityAction.Assigned   => "Assigned",
-        IssueActivityAction.Unassigned => "Unassigned",
-        IssueActivityAction.Commented  => "Commented",
-        IssueActivityAction.Merged     => "Merged into group",
-        IssueActivityAction.Unmerged   => "Removed from group",
-        IssueActivityAction.Bookmarked => "Bookmarked",
-        _                              => action.ToString()
+        IssueActivityAction.Created         => "created the issue",
+        IssueActivityAction.Resolved        => "resolved the issue",
+        IssueActivityAction.Unresolved      => "reopened the issue",
+        IssueActivityAction.Ignored         => "ignored the issue",
+        IssueActivityAction.Assigned        => "changed the owner",
+        IssueActivityAction.Unassigned      => "removed the owner",
+        IssueActivityAction.Commented       => "commented",
+        IssueActivityAction.Merged          => "merged the issue with others",
+        IssueActivityAction.Unmerged        => "removed the issue from its group",
+        IssueActivityAction.Bookmarked      => "bookmarked the issue",
+        IssueActivityAction.PriorityChanged => "changed the priority",
+        _                                   => action.ToString()
+    };
+
+    private static string ActionIcon(IssueActivityAction action) => action switch
+    {
+        IssueActivityAction.Resolved                              => "check",
+        IssueActivityAction.Unresolved                            => "rotate-ccw",
+        IssueActivityAction.Ignored                               => "eye-off",
+        IssueActivityAction.Assigned or IssueActivityAction.Unassigned => "user",
+        IssueActivityAction.Commented                             => "file-text",
+        IssueActivityAction.Merged or IssueActivityAction.Unmerged => "layers",
+        IssueActivityAction.Bookmarked                            => "star",
+        IssueActivityAction.PriorityChanged                       => "flame",
+        _                                                         => "circle-dot"
     };
 }

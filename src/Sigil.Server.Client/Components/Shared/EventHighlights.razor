@@ -1,0 +1,71 @@
+@* The facts that usually explain an event, above its stack trace. *@
+@using Sigil.Application.Models.Events
+@using Sigil.Application.Services
+@inject ITagValueFormatter TagValueFormatter
+
+<dl class="panel grid grid-cols-fit-[9rem] gap-x-6 gap-y-3 px-4 py-3">
+    @foreach (var fact in Facts())
+    {
+        <div class="min-w-0">
+            <dt class="text-xs text-muted">@fact.Label</dt>
+            <dd class="truncate font-medium" title="@fact.Value">
+                @if (ProjectId > 0 && fact.TagKey is { } key)
+                {
+                    <a class="hover:underline underline-offset-4" href="/projects/@ProjectId/issues?q=@Uri.EscapeDataString(IssueSearch(key, fact.Value))">@TagValueFormatter.Format(key, fact.Value)</a>
+                }
+                else
+                {
+                    @fact.Value
+                }
+            </dd>
+        </div>
+    }
+</dl>
+
+@code {
+    /// <param name="TagKey">Tag to list the other issues by, when the value is one.</param>
+    private sealed record Fact(string Label, string Value, string? TagKey = null);
+
+    [Parameter, EditorRequired] public EventDetailResponse EventDetail { get; set; } = default!;
+
+    /// <summary>Project the links lead to, or 0 for a reader without access to it.</summary>
+    [Parameter] public int ProjectId { get; set; }
+
+    private static string IssueSearch(string key, string value) =>
+        Sigil.Application.Models.Issues.IssueSearchParser.Serialize(null, [(key, value)]);
+
+    private IEnumerable<Fact> Facts()
+    {
+        if (EventDetail.Request?.Line() is { } request)
+            yield return new Fact("Request", request);
+        if (!string.IsNullOrEmpty(EventDetail.Environment))
+            yield return new Fact("Environment", EventDetail.Environment, "environment");
+        if (!string.IsNullOrEmpty(EventDetail.Release))
+            yield return new Fact("Release", EventDetail.Release, "release");
+        if (EventDetail.User is { } user && FirstFilled(user.Email, user.Username, user.Identifier, user.IpAddress) is { } name)
+            yield return new Fact("User", name);
+        if (Device() is { } device)
+            yield return new Fact("Device", device);
+        if (Context("browser") is { } browser)
+            yield return new Fact("Browser", browser);
+        if ((Context("os") ?? Context("client_os")) is { } os)
+            yield return new Fact("System", os);
+        yield return new Fact("Runtime", Context("runtime") ?? PlatformInfoProvider.DisplayName(EventDetail.Platform));
+    }
+
+    private string? Device()
+    {
+        var values = EventDetail.Contexts?.FirstOrDefault(c => c.Name == "device")?.Values;
+        return values is null ? null : DeviceName.From(key => values.FirstOrDefault(v => v.Key == key)?.Value);
+    }
+
+    private string? Context(string name)
+    {
+        var values = EventDetail.Contexts?.FirstOrDefault(c => c.Name == name)?.Values;
+        if (values?.FirstOrDefault(v => v.Key == "name")?.Value is not { } product) return null;
+
+        return $"{product} {values.FirstOrDefault(v => v.Key == "version")?.Value}".Trim();
+    }
+
+    private static string? FirstFilled(params string?[] values) => values.FirstOrDefault(v => !string.IsNullOrEmpty(v));
+}

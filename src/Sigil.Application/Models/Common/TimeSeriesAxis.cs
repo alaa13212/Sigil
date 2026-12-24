@@ -51,6 +51,7 @@ public static class TimeSeriesAxis
     /// <summary>Approximate width of one axis-label character, in pixels, at the chart font size.</summary>
     public const int CharWidthPixels = 7;
 
+    private const int LabelGapPixels = 8;
     private const string DayFormat = "MMM d";
     private const string DayTimeFormat = "MMM d, HH:mm";
     private static readonly TimeSpan OneDay = TimeSpan.FromDays(1);
@@ -81,15 +82,43 @@ public static class TimeSeriesAxis
     }
 
     /// <summary>
-    /// How many ticks fit an axis of <paramref name="axisWidth"/> pixels without the widest of
-    /// <paramref name="widestLabelLength"/> characters touching. Never returns fewer than two, so
-    /// the first and last bucket stay labelled.
+    /// The buckets to label on an axis of <paramref name="axisWidth"/> pixels: as many evenly spaced ones as leave
+    /// a gap between their labels. The first and the last bucket are always among them, unless even those two
+    /// would touch; then only the last one is.
     /// </summary>
-    public static int MaxTicksForWidth(int axisWidth, int widestLabelLength, int desiredTicks = DesiredTicks)
+    /// <param name="pointCount">Buckets on the axis.</param>
+    /// <param name="axisWidth">Width the buckets share, in pixels.</param>
+    /// <param name="widestLabelLength">Characters of the longest label.</param>
+    /// <param name="desiredTicks">Labels to use when there is room.</param>
+    public static IReadOnlyList<int> FittingTicks(int pointCount, double axisWidth, int widestLabelLength, int desiredTicks = DesiredTicks)
     {
         var labelWidth = Math.Max(1, widestLabelLength) * CharWidthPixels;
-        var fitting = axisWidth <= 0 ? desiredTicks : axisWidth / labelWidth;
-        return Math.Clamp(fitting, 2, Math.Max(2, desiredTicks));
+        for (var maxTicks = Math.Max(2, desiredTicks); maxTicks >= 2; maxTicks--)
+        {
+            var ticks = TickIndices(pointCount, maxTicks);
+            if (LabelsAreApart(ticks, pointCount, axisWidth / pointCount, labelWidth)) return ticks;
+        }
+
+        return [pointCount - 1];
+    }
+
+    private static bool LabelsAreApart(IReadOnlyList<int> ticks, int pointCount, double slot, double labelWidth)
+    {
+        var occupiedUntil = double.NegativeInfinity;
+        foreach (var index in ticks)
+        {
+            var centre = (index + 0.5) * slot;
+            var start = Anchor(index, pointCount) switch
+            {
+                "start" => centre,
+                "end" => centre - labelWidth,
+                _ => centre - labelWidth / 2,
+            };
+            if (start < occupiedUntil + LabelGapPixels) return false;
+            occupiedUntil = start + labelWidth;
+        }
+
+        return true;
     }
 
     /// <summary>

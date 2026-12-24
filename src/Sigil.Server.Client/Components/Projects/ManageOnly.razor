@@ -1,0 +1,13 @@
+@* Holds the settings controls that only an admin of the project's team can use. *@
+@if (CanManage)
+{
+    @ChildContent
+}
+
+@code {
+    /// <summary>Name of the value the settings layout cascades to its pages.</summary>
+    public const string Name = "CanManageProject";
+
+    [CascadingParameter(Name = Name)] private bool CanManage { get; set; }
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+}

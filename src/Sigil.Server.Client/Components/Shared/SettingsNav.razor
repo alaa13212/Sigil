@@ -1,0 +1,55 @@
+@inject NavigationManager Navigation
+@implements IDisposable
+
+<label class="md:hidden block mb-5">
+    <span class="sr-only">Settings section</span>
+    <select class="select w-full" value="@Current?.Href" @onchange="e => Navigation.NavigateTo((string)e.Value!)">
+        @foreach (var group in Groups)
+        {
+            <optgroup label="@group.Label">
+                @foreach (var link in group.Links)
+                {
+                    <option value="@link.Href">@link.Label</option>
+                }
+            </optgroup>
+        }
+    </select>
+</label>
+
+<nav class="max-md:hidden space-y-5" aria-label="Settings">
+    @foreach (var group in Groups)
+    {
+        <div>
+            <div class="px-2.5 mb-1 text-xs font-medium text-muted">@group.Label</div>
+            <ul class="space-y-0.5">
+                @foreach (var link in group.Links)
+                {
+                    <li><NavLink href="@link.Href" class="nav-link" ActiveClass="is-active" Match="NavLinkMatch.All">@link.Label</NavLink></li>
+                }
+            </ul>
+        </div>
+    }
+</nav>
+
+@code {
+    public sealed record SettingsLink(string Label, string Href);
+
+    public sealed record SettingsGroup(string Label, IReadOnlyList<SettingsLink> Links);
+
+    [Parameter, EditorRequired] public IReadOnlyList<SettingsGroup> Groups { get; set; } = [];
+
+    private SettingsLink? Current
+    {
+        get
+        {
+            var path = new Uri(Navigation.Uri).AbsolutePath;
+            return Groups.SelectMany(g => g.Links).FirstOrDefault(l => l.Href == path);
+        }
+    }
+
+    protected override void OnInitialized() => Navigation.LocationChanged += OnLocationChanged;
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => StateHasChanged();
+
+    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
+}

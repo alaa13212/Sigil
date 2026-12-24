@@ -8,149 +8,130 @@
 @inject IIssueService IssueService
 @inject ISourceCodeService SourceCodeSvc
 
-<PageTitle>Release — Sigil</PageTitle>
-
-<PageBreadcrumb Items="@([ new PageBreadcrumb.BreadcrumbItem("Projects", "/"), new PageBreadcrumb.BreadcrumbItem("Releases", $"/projects/{ProjectId}/releases"), new PageBreadcrumb.BreadcrumbItem(release?.RawName ?? "…") ])" />
+<PageTitle>@(release?.RawName ?? "Release") — Sigil</PageTitle>
 
 @if (loading)
 {
-    <div class="flex justify-center py-12"><span class="loading loading-spinner loading-lg"></span></div>
+    <div class="skeleton-line h-5! w-1/3 mb-8"></div>
+    <SkeletonRows Count="6" />
 }
 else if (loadError is not null)
 {
-    <div class="alert alert-error">
-        <span>@loadError</span>
-        <button class="btn btn-sm" @onclick="LoadReleaseAsync">Retry</button>
-    </div>
+    <LoadError Message="@loadError" Retry="LoadReleaseAsync" />
 }
 else if (release is null)
 {
-    <EmptyState Title="Release not found" Description="This release may have been removed or the link is invalid." />
+    <div class="panel">
+        <EmptyState Icon="package" Title="Release not found" Description="It may have been removed, or the link is wrong.">
+            <a href="/projects/@ProjectId/releases" class="btn btn-sm">Back to releases</a>
+        </EmptyState>
+    </div>
 }
 else
 {
-    <div class="space-y-6">
-        <div class="flex items-start justify-between">
-            <div>
-                <h1 class="text-2xl font-bold font-mono">@release.RawName</h1>
-                @if (!string.IsNullOrEmpty(release.SemanticVersion) && release.SemanticVersion != release.RawName)
-                {
-                    <div class="text-sm opacity-50 mt-0.5">@release.SemanticVersion</div>
-                }
-                @if (!string.IsNullOrEmpty(release.Package))
-                {
-                    <div class="text-sm opacity-50">@release.Package</div>
-                }
-            </div>
+    <PageHeader Title="@release.RawName" ProjectId="ProjectId" Parents="@([new PageBreadcrumb.BreadcrumbItem("Releases", $"/projects/{ProjectId}/releases")])">
+        <a href="@($"/projects/{ProjectId}/events?release={ReleaseId}")" class="btn btn-sm"><Icon Name="list" />View events</a>
+    </PageHeader>
 
-            @if (!string.IsNullOrEmpty(release.CommitSha))
-            {
-                @if (commitInfo != null)
-                {
-                    <div class="text-right space-y-1">
-                        @if (commitInfo.Url != null)
-                        {
-                            <a href="@commitInfo.Url" target="_blank" class="badge badge-outline font-mono text-xs hover:badge-primary">
-                                @release.CommitSha[..Math.Min(7, release.CommitSha.Length)] ↗
-                            </a>
-                        }
-                        else
-                        {
-                            <div class="badge badge-outline font-mono text-xs">@release.CommitSha[..Math.Min(7, release.CommitSha.Length)]</div>
-                        }
-                        @if (!string.IsNullOrEmpty(commitInfo.Message))
-                        {
-                            <div class="text-xs opacity-60 max-w-xs truncate" title="@commitInfo.Message">
-                                @commitInfo.Message.Split('\n')[0]
-                            </div>
-                        }
-                        @if (!string.IsNullOrEmpty(commitInfo.AuthorName))
-                        {
-                            <div class="text-xs opacity-50">by @commitInfo.AuthorName</div>
-                        }
-                    </div>
-                }
-                else
-                {
-                    <div class="badge badge-outline font-mono text-xs">@release.CommitSha[..Math.Min(7, release.CommitSha.Length)]</div>
-                }
-            }
-        </div>
-
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
-            <div class="stat bg-base-100 rounded-box p-4">
-                <div class="stat-title">Total Events</div>
-                <div class="stat-value text-2xl">@release.TotalEvents.ToString("N0")</div>
-            </div>
-            <div class="stat bg-base-100 rounded-box p-4">
-                <div class="stat-title">Affected Issues</div>
-                <div class="stat-value text-2xl">@release.AffectedIssues.ToString("N0")</div>
-            </div>
-            <div class="stat bg-base-100 rounded-box p-4">
-                <div class="stat-title">New Issues</div>
-                <div class="stat-value text-2xl @(release.NewIssues > 0 ? "text-error" : "")">@release.NewIssues.ToString("N0")</div>
-            </div>
-            <div class="stat bg-base-100 rounded-box p-4">
-                <div class="stat-title">First Seen</div>
-                <div class="stat-value text-base"><RelativeTime Value="release.FirstSeenAt" /></div>
-            </div>
-        </div>
-
-        @if (_releaseHistogram is not null)
+    <dl class="flex flex-wrap gap-x-10 gap-y-3 mb-6">
+        @Fact("New issues", @<span class="@(release.NewIssues > 0 ? "text-error" : "")">@release.NewIssues.ToString("N0")</span>)
+        @Fact("Affected issues", @<text>@release.AffectedIssues.ToString("N0")</text>)
+        @if (release.RegressionCount > 0)
         {
-            <div class="card bg-base-100">
-                <div class="card-body p-4">
-                    <h2 class="card-title text-base mb-2">Event Activity</h2>
-                    <TimeSeriesChart Data="_releaseHistogram" Width="560" Height="180"
-                                     RangeDays="ChartView.RangeDays" Granularity="ChartView.Granularity" Mode="ChartView.Mode"
-                                     ViewChanged="OnChartViewChanged" />
-                </div>
-            </div>
+            @Fact("Regressions", @<span class="text-error">@release.RegressionCount.ToString("N0")</span>)
         }
-
-        @if (release.TopIssues.Count > 0)
+        @Fact("Events", @<text>@release.TotalEvents.ToString("N0")</text>)
+        @Fact("First seen", @<RelativeTime Value="release.FirstSeenAt" />)
+        @if (!string.IsNullOrEmpty(release.SemanticVersion) && !release.RawName.Contains(release.SemanticVersion))
         {
-            <div class="card bg-base-100">
-                <div class="card-body p-4">
-                    <h2 class="card-title text-base mb-2">Top Issues</h2>
-                </div>
-                <div class="overflow-x-auto">
-                    <table class="table table-sm">
-                        <thead>
-                            <tr>
-                                <th>Issue</th>
-                                <th class="text-right">Events</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach (var issue in release.TopIssues.OrderByDescending(i => i.IsNew))
-                            {
-                                <tr class="relative hover cursor-pointer @(issue.IsNew ? "bg-error/5 border-l-2 border-error" : "")">
-                                    <td>
-                                        <a class="flex items-center gap-2 stretched-link" href="/projects/@ProjectId/issues/@issue.IssueId">
-                                            @if (issue.IsNew)
-                                            {
-                                                <span class="badge badge-sm badge-error">New</span>
-                                            }
-                                            <SeverityBadge Level="issue.Level" />
-                                            <div>
-                                                <div class="font-medium text-sm line-clamp-1">@issue.Title</div>
-                                                @if (!string.IsNullOrEmpty(issue.ExceptionType))
-                                                {
-                                                    <div class="text-xs opacity-50 font-mono">@issue.ExceptionType</div>
-                                                }
-                                            </div>
-                                        </a>
-                                    </td>
-                                    <td class="text-right font-mono text-sm">@issue.EventCount.ToString("N0")</td>
-                                </tr>
-                            }
-                        </tbody>
-                    </table>
-                </div>
-            </div>
+            @Fact("Version", @<text>@release.SemanticVersion</text>)
         }
-    </div>
+        @if (!string.IsNullOrEmpty(release.Package))
+        {
+            @Fact("Package", @<text>@release.Package</text>)
+        }
+        @if (!string.IsNullOrEmpty(release.CommitSha))
+        {
+            var shortSha = release.CommitSha[..Math.Min(7, release.CommitSha.Length)];
+            @Fact("Commit",
+                @<span class="inline-flex items-baseline gap-2 max-w-md">
+                    @if (commitInfo?.Url is { } url)
+                    {
+                        <a href="@url" target="_blank" rel="noopener" class="font-mono underline underline-offset-4">@shortSha</a>
+                    }
+                    else
+                    {
+                        <span class="font-mono">@shortSha</span>
+                    }
+                    @if (!string.IsNullOrEmpty(commitInfo?.Message))
+                    {
+                        <span class="font-normal truncate" title="@commitInfo.Message">@commitInfo.Message.Split('\n')[0]</span>
+                    }
+                    @if (!string.IsNullOrEmpty(commitInfo?.AuthorName))
+                    {
+                        <span class="font-normal text-muted whitespace-nowrap">by @commitInfo.AuthorName</span>
+                    }
+                </span>)
+        }
+    </dl>
+
+    @if (_histogramFailed)
+    {
+        <div class="mb-6"><LoadError Message="Could not load the chart of this release." Retry="ReloadHistogramAsync" /></div>
+    }
+    else if (_releaseHistogram is not null)
+    {
+        <section class="panel px-4 py-3 mb-6">
+            <h2 class="font-semibold mb-1">Events of the top issues</h2>
+            <TimeSeriesChart Data="_releaseHistogram" Height="150"
+                             RangeDays="ChartView.RangeDays" Granularity="ChartView.Granularity" Mode="ChartView.Mode"
+                             ViewChanged="OnChartViewChanged" />
+        </section>
+    }
+
+    @if (release.TopIssues.Count > 0)
+    {
+        <h2 class="text-base font-semibold mb-3">Top issues</h2>
+        <div class="panel overflow-hidden">
+            <table class="table table-fixed">
+                <colgroup><col /><col class="w-24" /></colgroup>
+                <thead>
+                    <tr>
+                        <th>Issue</th>
+                        <th class="text-right">Events</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var issue in release.TopIssues.OrderByDescending(i => i.IsNew))
+                    {
+                        <tr class="relative hover:bg-base-content/4" data-row>
+                            <td>
+                                <div class="flex flex-wrap sm:flex-nowrap items-center gap-x-2.5 gap-y-1 min-w-0">
+                                    <SeverityBadge Level="issue.Level" />
+                                    <a class="stretched-link truncate max-sm:flex-1 min-w-0" href="/projects/@ProjectId/issues/@issue.IssueId" data-row-link>
+                                        @if (!string.IsNullOrEmpty(issue.ExceptionType))
+                                        {
+                                            <span class="font-semibold mr-1">@issue.ExceptionType</span>
+                                        }
+                                        @(string.IsNullOrEmpty(issue.Title) ? "No message" : issue.Title)
+                                    </a>
+                                    @if (issue.IsNew)
+                                    {
+                                        <span class="max-sm:basis-full sm:ml-auto shrink-0"><span class="tint" style="--tint: var(--color-accent)">New in this release</span></span>
+                                    }
+                                </div>
+                            </td>
+                            <td class="text-right">@issue.EventCount.ToString("N0")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+    else
+    {
+        <div class="panel"><EmptyState Icon="circle-check" Title="No issues in this release" Description="Nothing it reported is stored any more, or it has not reported an error yet." /></div>
+    }
 }
 
 @code {
@@ -185,6 +166,7 @@ else
     private bool loading = true;
     private string? loadError;
     private TimeSeries? _releaseHistogram;
+    private bool _histogramFailed;
     private int _loadedReleaseId;
     private TimeSeriesChartView? _loadedView;
 
@@ -197,7 +179,7 @@ else
                 _loadedView = ChartView;
                 _releaseHistogram = null;
                 if (release.TopIssues.Count > 0)
-                    await LoadHistogramAsync(release.TopIssues.Select(i => i.IssueId).ToList());
+                    await ReloadHistogramAsync();
             }
 
             return;
@@ -231,8 +213,10 @@ else
            await LoadCommitInfoAsync(release.CommitSha);
 
         if (release?.TopIssues.Count > 0)
-            await LoadHistogramAsync(release.TopIssues.Select(i => i.IssueId).ToList());
+            await ReloadHistogramAsync();
     }
+
+    private Task ReloadHistogramAsync() => LoadHistogramAsync(release!.TopIssues.Select(i => i.IssueId).ToList());
 
     private async Task LoadCommitInfoAsync(string commitSha)
     {
@@ -249,6 +233,7 @@ else
 
     private async Task LoadHistogramAsync(List<int> issueIds)
     {
+        _histogramFailed = false;
         try
         {
             var bulk = await IssueService.GetBulkHistogramsAsync(issueIds, ChartView.RangeDays, ChartView.Granularity);
@@ -271,10 +256,16 @@ else
         }
         catch (Exception ex) when (ex is HttpRequestException or ArgumentException)
         {
-            // the chart is best-effort; the release itself is already loaded
+            _histogramFailed = true;
         }
     }
 
     private void OnChartViewChanged(TimeSeriesChartView view) =>
         Navigation.NavigateTo(ChartQueryState.Apply(new Uri(Navigation.Uri), view).PathAndQuery, replace: true);
+
+    private static RenderFragment Fact(string label, RenderFragment value) =>
+        @<div class="min-w-0">
+            <dt class="text-muted">@label</dt>
+            <dd class="text-base font-semibold">@value</dd>
+        </div>;
 }

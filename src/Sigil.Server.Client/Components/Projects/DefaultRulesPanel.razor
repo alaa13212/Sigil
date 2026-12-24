@@ -1,0 +1,85 @@
+@using Sigil.Application.Models.NormalizationRules
+@using Sigil.Server.Client.Services
+@inject ActionRunner Actions
+@inject NavigationManager Navigation
+@inject INormalizationRuleService NormalizationService
+@inject IReingestionService ReingestionService
+
+@* Projects keep their own copy of the default rules, so later additions and corrections have to be offered *@
+@if (_updates.Count > 0)
+{
+    <section class="panel p-5 space-y-4" aria-labelledby="default-rules-title">
+        <div>
+            <h2 id="default-rules-title" class="font-semibold">Default rules to add or update</h2>
+            <p class="text-muted max-w-[70ch]">This project has its own copy of the default rules, and these were added or corrected later. Without them, one error can show up as several issues. Clear the ones you do not want.</p>
+        </div>
+
+        <ul class="space-y-2">
+            @foreach (var update in _updates)
+            {
+                <li>
+                    <label class="flex items-start gap-3 cursor-pointer">
+                        <input type="checkbox" class="checkbox checkbox-sm mt-0.5" checked="@_selected.Contains(update.Name)"
+                               @onchange="e => Select(update.Name, e.Value is true)" />
+                        <span class="min-w-0">
+                            <span class="font-medium">@update.Name</span>
+                            <span class="text-muted">@(update.CurrentPattern is null ? "Missing" : "Older version")</span>
+                            <code class="block text-xs text-muted break-all">@update.Pattern → @update.Replacement</code>
+                        </span>
+                    </label>
+                </li>
+            }
+        </ul>
+
+        <button type="button" class="btn btn-primary btn-sm" disabled="@(_selected.Count == 0 || _busy)" @onclick="ApplyAsync">
+            Update rules and regroup issues
+        </button>
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public int ProjectId { get; set; }
+
+    private List<DefaultRuleUpdate> _updates = [];
+    private HashSet<string> _selected = [];
+    private bool _busy;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        try { _updates = await NormalizationService.GetDefaultRuleUpdatesAsync(ProjectId); }
+        catch (HttpRequestException) { _updates = []; } // the page reports that it could not load
+        _selected = _updates.Select(u => u.Name).ToHashSet();
+    }
+
+    private void Select(string name, bool selected)
+    {
+        if (selected) _selected.Add(name);
+        else _selected.Remove(name);
+    }
+
+    private async Task ApplyAsync()
+    {
+        _busy = true;
+        var applied = await Actions.ConfirmAndRunAsync(
+            new ConfirmRequest("Update rules and regroup issues?",
+                "Every event of this project is processed again with the new rules. Issues with the same error are combined into one, which keeps their comments, bookmarks and links. Events that match an inbound filter are deleted. This cannot be undone.",
+                "Update and regroup"),
+            async () =>
+            {
+                // Checked first: new rules without regrouping would split the errors that are already there
+                var jobs = await ReingestionService.GetJobsForProjectAsync(ProjectId);
+                if (jobs.Any(j => j.Status is ReingestionJobStatus.Pending or ReingestionJobStatus.Running)) return false;
+
+                await NormalizationService.ApplyDefaultRuleUpdatesAsync(ProjectId, new ApplyDefaultRulesRequest([.. _selected]));
+                return true;
+            }, "The rules were not updated. A re-ingestion job may be running.");
+
+        if (applied)
+        {
+            await Actions.RunAsync(async () => await ReingestionService.StartProjectReingestionAsync(ProjectId),
+                "The rules were updated, but regrouping did not start. Start it here.", "Regrouping started.");
+            Navigation.NavigateTo($"/projects/{ProjectId}/settings/reingestion");
+        }
+        _busy = false;
+    }
+}

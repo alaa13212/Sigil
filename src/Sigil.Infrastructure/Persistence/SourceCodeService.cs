@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.SourceCode;
 using Sigil.Domain.Entities;
@@ -13,7 +14,8 @@ internal class SourceCodeService(
     TokenEncryptionService tokenEncryption,
     IEnumerable<ISourceCodeClient> clients,
     IMemoryCache cache,
-    ISourceMapResolver sourceMapResolver) : ISourceCodeService
+    ISourceMapResolver sourceMapResolver,
+    ILogger<SourceCodeService> logger) : ISourceCodeService
 {
     public async Task<SourceCodeProviderResponse> AddProviderAsync(CreateProviderRequest request, Guid createdByUserId)
     {
@@ -163,7 +165,7 @@ internal class SourceCodeService(
         if (resolved == null) return null;
 
         var client = GetClient(resolved.ProviderType);
-        var context = await client.GetSourceContextAsync(resolved, filename, line, commitSha);
+        var context = await AskHostAsync(() => client.GetSourceContextAsync(resolved, filename, line, commitSha));
         if (context == null) return null;
 
         var @ref = commitSha ?? resolved.DefaultBranch ?? "master";
@@ -187,11 +189,25 @@ internal class SourceCodeService(
             return null;
 
         var client = GetClient(resolved.ProviderType);
-        var info = await client.GetCommitAsync(resolved, commitSha);
+        var info = await AskHostAsync(() => client.GetCommitAsync(resolved, commitSha));
         if (info != null)
             cache.Set(cacheKey, info, TimeSpan.FromDays(365)); // commits are immutable
 
         return info;
+    }
+
+    /// <summary>The source code only adds to an event, so a host that does not answer leaves it out.</summary>
+    private async Task<T?> AskHostAsync<T>(Func<Task<T?>> request) where T : class
+    {
+        try
+        {
+            return await request();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            logger.LogWarning(ex, "The source code host did not answer.");
+            return null;
+        }
     }
 
     private async Task<ResolvedRepository?> ResolveRepositoryAsync(int projectId)

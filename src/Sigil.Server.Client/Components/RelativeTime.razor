@@ -1,4 +1,4 @@
-<span title="@Value.ToString("yyyy-MM-dd HH:mm:ss UTC")">@FormatRelative(Value)</span>
+<time class="whitespace-nowrap" datetime="@Value.ToString("yyyy-MM-ddTHH:mm:ssZ")" title="@Value.ToString("yyyy-MM-dd HH:mm:ss UTC")">@FormatRelative(Value)</time>
 
 @code {
     [Parameter, EditorRequired]

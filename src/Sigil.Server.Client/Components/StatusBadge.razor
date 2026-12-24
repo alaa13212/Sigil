@@ -1,15 +1,18 @@
 @{
-    var (css, label) = Status switch
+    var (icon, color, label) = Status switch
     {
-        IssueStatus.Open => ("badge-info", "Open"),
-        IssueStatus.Resolved => ("badge-success", "Resolved"),
-        IssueStatus.ResolvedInFuture => ("badge-accent", "Resolved (Next Release)"),
-        IssueStatus.Ignored => ("badge-ghost", "Ignored"),
-        _ => ("badge-ghost", Status.ToString())
+        IssueStatus.Open => ("circle-dot", "", "Open"),
+        IssueStatus.Resolved => ("circle-check", "text-success", "Resolved"),
+        IssueStatus.ResolvedInFuture => ("calendar-clock", "text-success", "Resolved in next release"),
+        IssueStatus.Ignored => ("eye-off", "text-muted", "Ignored"),
+        _ => ("circle-dot", "", Status.ToString())
     };
 }
 
-<span class="badge @css badge-sm">@label</span>
+<span class="inline-flex items-center gap-1.5 whitespace-nowrap font-medium text-[0.8125rem] @color">
+    <Icon Name="@icon" Class="size-3.5" />
+    @label
+</span>
 
 @code {
     [Parameter, EditorRequired]

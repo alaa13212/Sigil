@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Sigil.Application.Interfaces;
+using Sigil.Application.Models.Issues;
 using Sigil.Application.Models.MergeSets;
 using Sigil.Domain.Entities;
 using Sigil.Domain.Enums;
@@ -139,6 +140,9 @@ internal class MergeSetService(
             .FirstOrDefaultAsync(m => m.Id == mergeSetId)
             ?? throw new InvalidOperationException("Merge set not found.");
 
+        if (!await dbContext.Issues.AnyAsync(i => i.Id == issueId && i.MergeSetId == mergeSetId))
+            throw new InvalidOperationException("Issue not found in merge set.");
+
         mergeSet.PrimaryIssueId = issueId;
         await dbContext.SaveChangesAsync();
     }
@@ -184,7 +188,7 @@ internal class MergeSetService(
     {
         var members = issues
             .Select(i => new MergeSetMember(
-                i.Id, i.Title, i.ExceptionType, i.Fingerprint,
+                i.Id, IssueTitle.Display(i.Title, i.SuggestedEventMessage), i.ExceptionType, i.Fingerprint,
                 i.OccurrenceCount, i.FirstSeen, i.LastSeen,
                 i.Id == mergeSet.PrimaryIssueId))
             .ToList();

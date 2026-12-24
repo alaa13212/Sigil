@@ -140,7 +140,7 @@ internal class DigestionWorker(
                         group.Key, successIds.Count);
 
                     dbContext.ChangeTracker.Clear();
-                    await rawEnvelopeService.BulkMarkFailedAsync(successIds.Select(id => (id, ex.Message)));
+                    await rawEnvelopeService.BulkMarkFailedAsync(successIds.Select(id => (id, ex.GetBaseException().Message)));
                     metrics.RecordEventsDropped(successIds.Count);
                 }
                 finally

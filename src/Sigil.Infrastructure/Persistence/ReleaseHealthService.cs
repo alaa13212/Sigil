@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models;
+using Sigil.Application.Models.Issues;
 using Sigil.Application.Models.Releases;
 
 namespace Sigil.Infrastructure.Persistence;
@@ -70,7 +71,7 @@ internal class ReleaseHealthService(SigilDbContext dbContext) : IReleaseHealthSe
             {
                 var issue = issueDict[x.IssueId];
                 return new ReleaseIssueSummary(
-                    issue.Id, issue.Title, issue.ExceptionType,
+                    issue.Id, IssueTitle.Display(issue.Title, issue.SuggestedEventMessage), issue.ExceptionType,
                     x.EventCount, issue.FirstSeen >= data.FirstSeenAt, issue.Level);
             })
             .ToList();

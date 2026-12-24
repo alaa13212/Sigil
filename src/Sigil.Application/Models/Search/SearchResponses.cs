@@ -26,3 +26,6 @@ public record TagSearchResult(
     int ProjectId,
     string ProjectName,
     int IssueCount);
+
+/// <summary>A tag key, or one value of a key, that issues of a project carry.</summary>
+public record TagSuggestion(string Text, int IssueCount);

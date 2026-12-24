@@ -52,11 +52,6 @@ export function register(dotNetRef) {
         } else {
             _lastShiftTime = 0;
         }
-
-        // Escape closes palette
-        if (e.key === 'Escape') {
-            _dotNetRef.invokeMethodAsync('ClosePalette');
-        }
     };
 
     _keyupHandler = (e) => {
@@ -82,13 +77,7 @@ export function unregister() {
 }
 
 export function focusInput(id) {
-    setTimeout(() => {
-        const el = document.getElementById(id);
-        if (el) {
-            el.focus();
-            el.select();
-        }
-    }, 50);
+    setTimeout(() => document.getElementById(id)?.focus(), 50);
 }
 
 export function scrollResultIntoView(id) {

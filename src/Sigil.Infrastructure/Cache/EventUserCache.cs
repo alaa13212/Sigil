@@ -7,9 +7,9 @@ internal class EventUserCache(ICacheManager cacheManager) : IEventUserCache
 {
     private string Category => this.Category();
 
-    public bool TryGet(string identifier, out EventUser? user) =>
-        cacheManager.TryGet(Category, identifier, out user);
+    public bool TryGet(int projectId, string identifier, out EventUser? user) =>
+        cacheManager.TryGet(Category, $"{projectId}:{identifier}", out user);
 
     public void Set(EventUser user) =>
-        cacheManager.Set(Category, user.UniqueIdentifier, user);
+        cacheManager.Set(Category, $"{user.ProjectId}:{user.UniqueIdentifier}", user);
 }

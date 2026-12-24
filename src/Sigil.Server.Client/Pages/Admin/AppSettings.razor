@@ -2,16 +2,16 @@
 @attribute [Authorize]
 @layout AdminSettingsLayout
 @using Sigil.Domain
+@using Sigil.Server.Client.Services
+@inject ActionRunner Actions
 @inject IAppConfigEditorService AppConfigService
 
-<PageTitle>App Settings — Sigil</PageTitle>
+<PageTitle>App settings — Sigil</PageTitle>
 
 <div class="max-w-2xl space-y-6">
     @if (loading)
     {
-        <div class="flex justify-center py-16">
-            <span class="loading loading-spinner loading-lg"></span>
-        </div>
+        <SkeletonRows Count="4" />
     }
     else
     {
@@ -27,8 +27,8 @@
         <!-- Rate Limiting -->
         <div class="card bg-base-100">
             <div class="card-body p-5 space-y-3">
-                <h2 class="font-semibold">Rate Limiting</h2>
-                <p class="text-sm opacity-60">Controls how many events are accepted per time window. Per-project overrides can be set in each project's settings.</p>
+                <h2 class="font-semibold">Rate limiting</h2>
+                <p class="text-muted">Controls how many events are accepted per time window. Per-project overrides can be set in each project's settings.</p>
                 <ConfigField Label="Global limit (events per window)" Description="Maximum events accepted across all projects combined"
                              Value="@Get(AppConfigKeys.RateLimitGlobalLimit)" OnSave='v => Save(AppConfigKeys.RateLimitGlobalLimit, v)'
                              Saving="@IsSaving(AppConfigKeys.RateLimitGlobalLimit)" Placeholder="50000" InputType="number" />
@@ -44,8 +44,8 @@
         <!-- Retention -->
         <div class="card bg-base-100">
             <div class="card-body p-5 space-y-3">
-                <h2 class="font-semibold">Event Retention</h2>
-                <p class="text-sm opacity-60">Global defaults for how long events are kept. Per-project overrides can be set in each project's settings.</p>
+                <h2 class="font-semibold">Event retention</h2>
+                <p class="text-muted">Global defaults for how long events are kept. Per-project overrides can be set in each project's settings.</p>
                 <ConfigField Label="Max event age (days)" Description="Events older than this are deleted during the next retention pass"
                              Value="@Get(AppConfigKeys.RetentionDefaultMaxAgeDays)" OnSave='v => Save(AppConfigKeys.RetentionDefaultMaxAgeDays, v)'
                              Saving="@IsSaving(AppConfigKeys.RetentionDefaultMaxAgeDays)" Placeholder="90" InputType="number" />
@@ -80,14 +80,11 @@
     private async Task Save(string key, string? value)
     {
         _savingKeys.Add(key);
-        try
+        await Actions.RunAsync(async () =>
         {
             await AppConfigService.SetAsync(key, value);
             _config[key] = value;
-        }
-        finally
-        {
-            _savingKeys.Remove(key);
-        }
+        }, "The setting was not saved.", "Setting saved.");
+        _savingKeys.Remove(key);
     }
 }

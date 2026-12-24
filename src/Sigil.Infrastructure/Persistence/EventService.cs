@@ -2,10 +2,12 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Sigil.Application.Interfaces;
+using Sigil.Application.Services;
 using Sigil.Application.Models;
 using Sigil.Application.Models.Common;
 using Sigil.Application.Models.Events;
 using Sigil.Application.Models.Issues;
+using Sigil.Application.Models.Shared;
 using Sigil.Domain.Entities;
 using Sigil.Domain.Enums;
 using Sigil.Domain.Extensions;
@@ -119,6 +121,57 @@ internal class EventService(SigilDbContext dbContext, ICompressionService compre
         return TimeSeriesAggregator.Build(points, from, to, granularity);
     }
 
+    public Task<TimeSeries> GetProjectEventSeriesAsync(int projectId, DateRange range, TimeSeriesGranularity granularity = TimeSeriesGranularity.Auto) =>
+        ReadSeriesAsync(dbContext.EventBuckets.Where(b => b.Issue!.ProjectId == projectId), range, granularity);
+
+    public async Task<TimeSeries> GetIssueEventSeriesAsync(int issueId, DateRange range, TimeSeriesGranularity granularity = TimeSeriesGranularity.Auto)
+    {
+        var visible = await projectAccess.GetVisibleProjectIdsAsync();
+        return await ReadSeriesAsync(
+            dbContext.EventBuckets.Where(b => b.IssueId == issueId && visible.Contains(b.Issue!.ProjectId)), range, granularity);
+    }
+
+    /// <summary>Bars a chart can hold. A narrower bucket width than that allows is replaced by the automatic one.</summary>
+    private const int MaxSeriesPoints = 24 * 90;
+
+    private async Task<TimeSeries> ReadSeriesAsync(IQueryable<EventBucket> buckets, DateRange range, TimeSeriesGranularity granularity)
+    {
+        ValidateDateRange(range.Since, range.Until);
+
+        var now = new DateTimeOffset(DateTime.SpecifyKind(dateTime.UtcNow, DateTimeKind.Utc), TimeSpan.Zero);
+        var to = range.Until is { } until && until < now ? until : now;
+        var from = range.Since ?? await FirstBucketAsync(buckets, to);
+        if (from > to) return TimeSeries.Empty;
+
+        var resolved = TimeSeriesAggregator.ResolveGranularity(granularity, to - from);
+
+        // Buckets are stored per hour, so the one the range starts in is counted whole
+        from = TimeSeriesAggregator.AlignTo(from, TimeSeriesGranularity.Hour);
+
+        if ((to - from) / TimeSeriesAggregator.IntervalFor(resolved) > MaxSeriesPoints)
+            resolved = TimeSeriesAggregator.ResolveGranularity(TimeSeriesGranularity.Auto, to - from);
+
+        var fromUtc = from.UtcDateTime;
+        var toUtc = to.UtcDateTime;
+        var points = await EventBucketQuery.ReadAsync(
+            buckets.Where(b => b.BucketStart >= fromUtc && b.BucketStart <= toUtc), TimeSeriesAggregator.IntervalFor(resolved));
+
+        return TimeSeriesAggregator.Build(points, from, to, resolved);
+    }
+
+    /// <summary>Start of an open range: the first event, but between a day and a year before <paramref name="to"/>.</summary>
+    private static async Task<DateTimeOffset> FirstBucketAsync(IQueryable<EventBucket> buckets, DateTimeOffset to)
+    {
+        var toUtc = to.UtcDateTime;
+        var first = await buckets.Where(b => b.BucketStart <= toUtc).MinAsync(b => (DateTime?)b.BucketStart);
+        var latest = to.AddDays(-1);
+        var earliest = to.AddDays(-MaxDateRangeDays);
+        if (first is null) return latest;
+
+        var start = new DateTimeOffset(DateTime.SpecifyKind(first.Value, DateTimeKind.Utc), TimeSpan.Zero);
+        return start > latest ? latest : start < earliest ? earliest : start;
+    }
+
     public async Task<TimeSeries> GetDashboardEventSeriesAsync(int days = 7, TimeSeriesGranularity granularity = TimeSeriesGranularity.Auto)
     {
         var visible = await projectAccess.GetVisibleProjectIdsAsync();
@@ -175,28 +228,57 @@ internal class EventService(SigilDbContext dbContext, ICompressionService compre
     }
 
     private async Task<PagedResponse<EventSummary>> QueryEventSummariesAsync(
-        IQueryable<CapturedEvent> source, EventQueryParams query)
+        IQueryable<CapturedEvent> source, EventQueryParams query, bool withTraits = false)
     {
         var filtered = ApplyFilters(source, query);
         int totalCount = await filtered.CountAsync();
 
-        var items = await ApplyOrder(filtered, query)
+        IQueryable<CapturedEvent> ordered = ApplyOrder(filtered, query).Include(e => e.Release);
+        if (withTraits)
+            ordered = ordered.Include(e => e.User).Include(e => e.Tags.Where(t => t.TagKey!.Key == EnvironmentTag));
+
+        var items = await ordered
             .Skip((query.Page - 1) * query.PageSize)
             .Take(query.PageSize)
             .ToListAsync();
 
         var summaries = items.Select(e => new EventSummary(
             e.Id, e.EventId, e.Message, e.Level, e.Timestamp, e.Release?.RawName,
-            e.ExceptionType, e.Culprit, e.Logger, e.Platform, e.IssueId)).ToList();
+            e.ExceptionType, LoggingFrames.DisplayCulprit(e.Culprit), e.Logger, e.Platform, e.IssueId,
+            withTraits ? ReadTraits(e) : null)).ToList();
 
         return new PagedResponse<EventSummary>(summaries, totalCount, query.Page, query.PageSize);
+    }
+
+    private const string EnvironmentTag = "environment";
+
+    private EventTraits ReadTraits(CapturedEvent e)
+    {
+        var user = new[] { e.User?.Email, e.User?.Username, e.User?.Identifier, e.User?.IpAddress }.FirstOrDefault(v => !string.IsNullOrEmpty(v));
+        return ReadPayloadTraits(e.RawCompressedJson) with { User = user, Environment = e.Tags.FirstOrDefault()?.Value };
+    }
+
+    private EventTraits ReadPayloadTraits(byte[]? compressed)
+    {
+        var none = new EventTraits(null, null, null, null);
+        if (compressed is not { Length: > 0 }) return none;
+
+        try
+        {
+            using var doc = JsonDocument.Parse(compressionService.DecompressToString(compressed));
+            return EventPayloadReader.ReadTraits(doc.RootElement);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidDataException)
+        {
+            return none; // the row is still worth listing
+        }
     }
 
     private const int MaxDateRangeDays = 365;
 
     private static IQueryable<CapturedEvent> ApplyFilters(IQueryable<CapturedEvent> source, EventQueryParams query)
     {
-        ValidateDateRange(query);
+        ValidateDateRange(query.Since, query.Until);
 
         var q = source;
 
@@ -242,9 +324,9 @@ internal class EventService(SigilDbContext dbContext, ICompressionService compre
             {
                 var pattern = $"%{Escape(term)}%";
                 q = q.Where(e =>
-                    (e.Message != null && EF.Functions.ILike(e.Message, pattern)) ||
-                    (e.ExceptionType != null && EF.Functions.ILike(e.ExceptionType, pattern)) ||
-                    (e.Culprit != null && EF.Functions.ILike(e.Culprit, pattern)));
+                    (e.Message != null && EF.Functions.ILike(e.Message, pattern, SearchService.LikeEscape)) ||
+                    (e.ExceptionType != null && EF.Functions.ILike(e.ExceptionType, pattern, SearchService.LikeEscape)) ||
+                    (e.Culprit != null && EF.Functions.ILike(e.Culprit, pattern, SearchService.LikeEscape)));
             }
         }
 
@@ -274,16 +356,16 @@ internal class EventService(SigilDbContext dbContext, ICompressionService compre
     private static string Escape(string value) =>
         value.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
 
-    private static void ValidateDateRange(EventQueryParams query)
+    private static void ValidateDateRange(DateTimeOffset? rangeStart, DateTimeOffset? rangeEnd)
     {
-        if (query.Since is not { } since || query.Until is not { } until)
+        if (rangeStart is not { } since || rangeEnd is not { } until)
             return;
 
         if (since > until)
-            throw new ArgumentException("Since must be the same instant as or earlier than Until.", nameof(query));
+            throw new ArgumentException("Since must be the same instant as or earlier than Until.");
 
         if (until - since > TimeSpan.FromDays(MaxDateRangeDays))
-            throw new ArgumentException($"The date range cannot span more than {MaxDateRangeDays} days.", nameof(query));
+            throw new ArgumentException($"The date range cannot span more than {MaxDateRangeDays} days.");
     }
 
     public async Task<byte[]?> GetRawEventJsonAsync(long eventId)
@@ -320,6 +402,8 @@ internal class EventService(SigilDbContext dbContext, ICompressionService compre
             sb.AppendLine($"**Environment:** {evt.Environment}  ");
         if (!string.IsNullOrEmpty(evt.EventId))
             sb.AppendLine($"**Event ID:** `{evt.EventId}`  ");
+        if (evt.Request is { Url: not null } request)
+            sb.AppendLine($"**Request:** `{$"{request.Method} {request.Url}".Trim()}`  ");
 
         sb.AppendLine();
         sb.AppendLine("## Exception");
@@ -470,7 +554,7 @@ internal class EventService(SigilDbContext dbContext, ICompressionService compre
 
     public async Task<PagedResponse<EventSummary>> GetEventSummariesAsync(int issueId, EventQueryParams query)
     {
-        return await QueryEventSummariesAsync(dbContext.Events.Where(e => e.IssueId == issueId), query);
+        return await QueryEventSummariesAsync(dbContext.Events.Where(e => e.IssueId == issueId), query, withTraits: true);
     }
 
     public async Task<EventDetailResponse?> GetEventDetailAsync(long eventId)
@@ -494,15 +578,15 @@ internal class EventService(SigilDbContext dbContext, ICompressionService compre
 
         var environment = tags.FirstOrDefault(t => t.Key == "environment")?.Value;
 
-        var exceptions = await ExtractExceptionsAsync(eventId);
+        var (exceptions, request, contexts) = ReadPayload(await GetRawEventJsonAsync(eventId));
         var hasSourceMaps = e.ReleaseId.HasValue && await sourceMapService.HasSourceMapsAsync(e.ReleaseId.Value);
 
         return new EventDetailResponse(
-            e.Id, e.EventId, e.IssueId, e.Message, e.ExceptionType, e.Culprit, e.Level,
+            e.Id, e.EventId, e.IssueId, e.Message, e.ExceptionType, LoggingFrames.DisplayCulprit(e.Culprit), e.Level,
             e.Timestamp, e.Platform, e.Release?.RawName,
             environment, user, stackFrames, tags, e.Extra,
             exceptions is { Count: > 1 } ? exceptions : null,
-            hasSourceMaps);
+            hasSourceMaps, request, contexts);
     }
 
     public async Task<IssueEventDetailResponse?> GetIssueEventDetailAsync(int issueId, long eventId)
@@ -562,16 +646,26 @@ internal class EventService(SigilDbContext dbContext, ICompressionService compre
         return new EventNavigationResponse(previousId, nextId);
     }
 
-    private async Task<List<ExceptionResponse>?> ExtractExceptionsAsync(long eventId)
+    private static (List<ExceptionResponse>? Exceptions, EventRequestResponse? Request, List<EventContextResponse> Contexts) ReadPayload(byte[]? rawJson)
     {
-        var rawBytes = await GetRawEventJsonAsync(eventId);
-        if (rawBytes is null) return null;
+        if (rawJson is null) return (null, null, []);
 
         try
         {
-            using var doc = JsonDocument.Parse(rawBytes);
+            using var doc = JsonDocument.Parse(rawJson);
             var root = doc.RootElement;
+            return (ExtractExceptions(root), EventPayloadReader.ReadRequest(root), EventPayloadReader.ReadContexts(root));
+        }
+        catch (JsonException)
+        {
+            return (null, null, []);
+        }
+    }
 
+    private static List<ExceptionResponse>? ExtractExceptions(JsonElement root)
+    {
+        try
+        {
             if (!root.TryGetProperty("exception", out var exceptionEl))
                 return null;
 
@@ -634,14 +728,9 @@ internal class EventService(SigilDbContext dbContext, ICompressionService compre
             var breadcrumbs = new List<BreadcrumbResponse>();
             foreach (var item in valuesArray.EnumerateArray())
             {
-                DateTime? timestamp = null;
-                if (item.TryGetProperty("timestamp", out var ts))
-                {
-                    if (ts.ValueKind == JsonValueKind.Number)
-                        timestamp = DateTimeOffset.FromUnixTimeSeconds((long)ts.GetDouble()).UtcDateTime;
-                    else if (ts.ValueKind == JsonValueKind.String && DateTime.TryParse(ts.GetString(), out var parsed))
-                        timestamp = parsed.ToUniversalTime();
-                }
+                if (item.ValueKind != JsonValueKind.Object) continue;
+
+                DateTime? timestamp = item.TryGetProperty("timestamp", out var ts) ? SentryTimestampConverter.Parse(ts) : null;
 
                 Dictionary<string, object>? data = null;
                 if (item.TryGetProperty("data", out var dataEl) && dataEl.ValueKind == JsonValueKind.Object)

@@ -2,15 +2,21 @@
 
 @if (TotalPages > 1)
 {
-    <div class="join mt-4">
-        <a class="join-item btn btn-sm" disabled="@(!HasPrevious)" href="@NavigationManager.GetUriWithQueryParameter("page", Page - 1)">«</a>
-        @for (int i = StartPage; i <= EndPage; i++)
-        {
-            var pageNum = i;
-            <a class="join-item btn btn-sm @(pageNum == Page ? "btn-primary" : "")" href="@NavigationManager.GetUriWithQueryParameter("page", pageNum)">@pageNum</a>
-        }
-        <a class="join-item btn btn-sm" disabled="@(!HasNext)" href="@NavigationManager.GetUriWithQueryParameter("page", Page + 1)">»</a>
-    </div>
+    <nav class="flex flex-wrap items-center justify-between gap-3 mt-4" aria-label="Pages">
+        <span class="text-muted tabular-nums">
+            @(((Page - 1) * PageSize + 1).ToString("N0"))–@Math.Min(Page * PageSize, TotalCount).ToString("N0") of @TotalCount.ToString("N0")
+        </span>
+        <div class="flex items-center gap-1">
+            @PageLink(Page - 1, HasPrevious, "chevron-left", "Previous page")
+            @for (int i = StartPage; i <= EndPage; i++)
+            {
+                var pageNum = i;
+                <a class="btn btn-sm btn-square w-auto min-w-8 px-1.5 tabular-nums @(pageNum == Page ? "btn-active" : "btn-ghost")" aria-current="@(pageNum == Page ? "page" : null)"
+                   href="@NavigationManager.GetUriWithQueryParameter("page", pageNum)">@pageNum</a>
+            }
+            @PageLink(Page + 1, HasNext, "chevron-right", "Next page")
+        </div>
+    </nav>
 }
 
 @code {
@@ -24,4 +30,18 @@
 
     private int StartPage => Math.Max(1, Page - 3);
     private int EndPage => Math.Min(TotalPages, Page + 3);
+
+    private RenderFragment PageLink(int page, bool enabled, string icon, string label) =>
+        @<text>
+            @if (enabled)
+            {
+                <a class="btn btn-sm btn-ghost btn-square" aria-label="@label" title="@label"
+                   href="@NavigationManager.GetUriWithQueryParameter("page", page)"><Icon Name="@icon" /></a>
+            }
+            else
+            {
+                @* Keeps the page numbers in place; there is nothing to announce *@
+                <span class="btn btn-sm btn-ghost btn-square btn-disabled" aria-hidden="true"><Icon Name="@icon" /></span>
+            }
+        </text>;
 }

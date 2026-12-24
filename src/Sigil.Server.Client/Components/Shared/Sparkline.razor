@@ -1,42 +1,46 @@
-@if (Data is not null && Data.Points.Count > 0)
+@if (_bars.Count > 0)
 {
-    <svg viewBox="0 0 @Width @Height" class="@Class" preserveAspectRatio="none">
-        <polyline points="@_points" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" />
+    <svg viewBox="0 0 @Width @Height" class="@Class" preserveAspectRatio="none" role="img" aria-label="@_summary">
+        <title>@_summary</title>
+        @foreach (var bar in _bars)
+        {
+            <rect x="@bar.X.ToString("F1")" y="@bar.Y.ToString("F1")" width="@_barWidth.ToString("F1")" height="@bar.Height.ToString("F1")"
+                  fill="currentColor" fill-opacity="@(bar.IsEmpty ? "0.25" : "1")" />
+        }
     </svg>
 }
 
 @code {
+    /// <summary>Height an empty bucket keeps, so a quiet day reads as zero and not as missing.</summary>
+    private const double EmptyBarHeight = 1;
+
     [Parameter, EditorRequired] public TimeSeries? Data { get; set; }
     [Parameter] public int Width { get; set; } = 100;
     [Parameter] public int Height { get; set; } = 24;
     [Parameter] public string? Class { get; set; }
 
-    private string _points = string.Empty;
+    private sealed record Bar(double X, double Y, double Height, bool IsEmpty);
+
+    private readonly List<Bar> _bars = [];
+    private double _barWidth;
+    private string _summary = "";
 
     protected override void OnParametersSet()
     {
-        var values = Data?.Points.Select(p => p.Count).ToList();
+        _bars.Clear();
+        if (Data is not { Points.Count: > 0 }) return;
 
-        if (values is null || values.Count == 0)
+        var points = Data.Points;
+        var max = Math.Max(1, points.Max(p => p.Count));
+        var slot = (double)Width / points.Count;
+        _barWidth = Math.Max(1, slot * 0.72);
+        _summary = $"{points.Sum(p => p.Count):N0} events, peak {points.Max(p => p.Count):N0}";
+
+        for (var i = 0; i < points.Count; i++)
         {
-            _points = string.Empty;
-            return;
+            var isEmpty = points[i].Count == 0;
+            var height = isEmpty ? EmptyBarHeight : Math.Max(2, (double)points[i].Count / max * Height);
+            _bars.Add(new Bar(i * slot, Height - height, height, isEmpty));
         }
-
-        var max = values.Max();
-        if (max == 0) max = 1;
-
-        var step = (double)Width / (values.Count - 1 > 0 ? values.Count - 1 : 1);
-        var padding = 2;
-        var drawHeight = Height - padding * 2;
-
-        var points = values.Select((v, i) =>
-        {
-            var x = i * step;
-            var y = padding + drawHeight - (double)v / max * drawHeight;
-            return $"{x:F1},{y:F1}";
-        });
-
-        _points = string.Join(" ", points);
     }
 }

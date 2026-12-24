@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Sigil.Domain.Ingestion;
 using Sigil.Infrastructure.Parsing;
+using Sigil.Infrastructure.Parsing.Models;
 
 namespace Sigil.Infrastructure.Tests.Parsing;
 
@@ -141,5 +142,112 @@ public class SentryEventParserPayloadTests
         parsed.User!.Id.Should().Be("u1");
         parsed.User.Data.Should().NotBeNull();
         parsed.User.Data!["segment"].Should().Be("7");
+    }
+
+    // --- Timestamps ---
+
+    [Theory]
+    [InlineData("1782907200.123")]
+    [InlineData("\"1782907200.123\"")]
+    [InlineData("\"2026-07-01T12:00:00.123Z\"")]
+    [InlineData("\"2026-07-01T14:00:00.123+02:00\"")]
+    [InlineData("\"2026-07-01T12:00:00.123\"")]
+    public async Task Parse_Timestamp_AcceptsTextAndUnixTime(string timestamp)
+    {
+        // The last of two properties with the same name counts
+        var parsed = await ParseAsync($",\"timestamp\":{timestamp}");
+
+        parsed.Timestamp.Should().Be(new DateTime(2026, 7, 1, 12, 0, 0, 123, DateTimeKind.Utc));
+        parsed.Timestamp.Kind.Should().Be(DateTimeKind.Utc);
+    }
+
+    [Theory]
+    [InlineData("1782907200.123")]
+    [InlineData("\"2026-07-01T12:00:00Z\"")]
+    [InlineData("\"yesterday\"")]
+    [InlineData("1e300")]
+    [InlineData("null")]
+    [InlineData("{}")]
+    public async Task Parse_BreadcrumbTimestamp_NeverDiscardsTheEvent(string timestamp)
+    {
+        var parsed = await ParseAsync($",\"message\":\"kept\",\"breadcrumbs\":{{\"values\":[{{\"timestamp\":{timestamp},\"message\":\"x\"}}]}}");
+
+        parsed.Message.Should().Be("kept");
+    }
+
+    [Theory]
+    [InlineData("[{\"message\":\"good\"},{\"level\":5},\"text\",null,{\"message\":\"also good\"}]")]
+    [InlineData("{\"values\":[{\"message\":\"good\"},{\"data\":\"text\"},{\"message\":\"also good\"}]}")]
+    public void Breadcrumbs_LeaveOutTheOnesThatCannotBeRead(string json)
+    {
+        JsonSerializer.Deserialize<SentryBreadcrumbs>(json, SnakeCaseOptions)!.Values!
+            .Select(b => b.Message).Should().Equal("good", "also good");
+    }
+
+    [Theory]
+    [InlineData("{\"headers\":[[\"Host\",\"example.com\"]],\"query_string\":[[\"a\",\"1\"]]}")]
+    [InlineData("{\"headers\":{\"Accept\":[\"a\",\"b\"]},\"cookies\":{\"a\":\"1\"}}")]
+    public async Task Parse_RequestInAnyShape_KeepsTheEvent(string request)
+    {
+        (await ParseAsync($",\"message\":\"kept\",\"request\":{request}")).Message.Should().Be("kept");
+    }
+
+    // --- Messages ---
+
+    [Theory]
+    [InlineData("\"message\":\"Cache warmed\"")]
+    [InlineData("\"message\":{\"formatted\":\"Cache warmed\"}")]
+    [InlineData("\"message\":{\"message\":\"Cache warmed\",\"params\":[1,null,\"x\"]}")]
+    [InlineData("\"logentry\":\"Cache warmed\"")]
+    [InlineData("\"logentry\":{\"message\":\"Cache %s\",\"formatted\":\"Cache warmed\"}")]
+    [InlineData("\"message\":\"Cache warmed\",\"threads\":{\"values\":[]}")]
+    [InlineData("\"message\":\"Cache warmed\",\"threads\":{\"values\":[{\"id\":1}]}")]
+    public async Task Parse_MessageOnlyEvent_KeepsItsMessage(string fragment)
+    {
+        (await ParseAsync("," + fragment)).Message.Should().Be("Cache warmed");
+    }
+
+    [Fact]
+    public async Task Parse_MessageNextToAnException_StillShowsTheException()
+    {
+        // The message is part of the fingerprint, so this may not change
+        var parsed = await ParseAsync(",\"message\":\"while saving\",\"exception\":[{\"type\":\"IOException\",\"value\":\"disk full\"}]");
+
+        parsed.Message.Should().Be("disk full");
+        parsed.Stacktrace.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Parse_WithoutAnyMessage_HasNone()
+    {
+        (await ParseAsync("")).Message.Should().BeNull();
+    }
+
+    // --- Culprit ---
+
+    private static string LoggedWith(params string[] frames) =>
+        $",\"message\":\"m\",\"exception\":[{{\"type\":\"T\",\"value\":\"v\",\"stacktrace\":{{\"frames\":[{string.Join(",", frames)}]}}}}]";
+
+    private const string Handler = "{\"module\":\"Shop.Orders, Version=1.0.0.0\",\"function\":\"Handle\",\"filename\":\"Orders.cs\"}";
+    private const string Logger = "{\"module\":\"Microsoft.Extensions.Logging.Logger, Microsoft.Extensions.Logging\",\"function\":\"Log\",\"filename\":\"Logger.cs\"}";
+
+    [Fact]
+    public async Task Parse_LoggedEventWithoutAppFrames_TakesTheCallerOfTheLogger()
+    {
+        (await ParseAsync(LoggedWith(Handler, Logger, Logger))).Culprit.Should().Be("Shop.Orders, Version=1.0.0.0 in Handle");
+    }
+
+    [Fact]
+    public async Task Parse_AppFrame_StaysTheCulprit()
+    {
+        var app = "{\"module\":\"Shop.App\",\"function\":\"Run\",\"in_app\":true}";
+
+        (await ParseAsync(LoggedWith(app, Handler, Logger))).Culprit.Should().Be("Shop.App in Run");
+    }
+
+    [Fact]
+    public async Task Parse_LoggedEvent_KeepsEveryFrameForTheFingerprint()
+    {
+        (await ParseAsync(LoggedWith(Handler, Logger))).Stacktrace.Select(f => f.Function).Should().Equal("Log", "Handle");
     }
 }

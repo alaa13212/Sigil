@@ -1,86 +1,56 @@
 @page "/projects/{ProjectId:int}/settings/alerts"
 @attribute [Authorize]
 @using Sigil.Application.Models.Alerts
+@using Sigil.Server.Client.Services
+@inject ActionRunner Actions
 @inject IAlertService AlertService
 @inject IAlertChannelService ChannelService
+@inject AccessDirectory Access
 
 @layout ProjectSettingsLayout
 
 <PageTitle>Alerts — Sigil</PageTitle>
 
 <div class="max-w-3xl space-y-6">
-    <div class="flex items-center justify-between">
-        <h2 class="text-lg font-bold">Alert Rules</h2>
-        <button class="btn btn-primary btn-sm" @onclick="OpenCreate">+ New Rule</button>
-    </div>
+    <SectionHeader Title="Alert rules" Description="Get a message when an issue in this project meets a condition.">
+        <ManageOnly><button type="button" class="btn btn-primary btn-sm" @onclick="OpenCreate"><Icon Name="plus" />New rule</button></ManageOnly>
+    </SectionHeader>
 
     @if (loading)
     {
-        <div class="flex justify-center py-12"><span class="loading loading-spinner loading-lg"></span></div>
+        <SkeletonRows Count="4" />
+    }
+    else if (_failed)
+    {
+        <LoadError Message="Could not load the alert rules of this project." Retry="LoadAsync" />
     }
     else if (rules.Count == 0)
     {
-        <EmptyState Title="No alert rules" Description="Create a rule to get notified when issues meet certain conditions." />
+        <div class="panel"><EmptyState Icon="bell" Title="No alert rules" Description="A rule sends a message to Slack or a webhook, for example when a new issue appears or an old one comes back." /></div>
     }
     else
     {
-        <div class="space-y-3">
+        <ul class="panel divide-y divide-line">
             @foreach (var rule in rules)
             {
-                <div class="card bg-base-100">
-                    <div class="card-body p-4">
-                        <div class="flex items-start justify-between gap-4">
-                            <div class="flex-1 min-w-0">
-                                <div class="flex items-center gap-2 flex-wrap">
-                                    <input type="checkbox" class="toggle toggle-sm toggle-success"
-                                           checked="@rule.Enabled"
-                                           @onchange="e => ToggleRule(rule, (bool)e.Value!)" />
-                                    <span class="font-semibold">@rule.Name</span>
-                                    <span class="badge badge-sm badge-neutral">@FormatTrigger(rule.Trigger)</span>
-                                    <span class="badge badge-sm badge-info">@rule.AlertChannelName</span>
-                                </div>
-                                <div class="text-xs opacity-60 mt-1 space-x-3">
-                                    @if (rule.ThresholdCount.HasValue && rule.ThresholdWindow.HasValue)
-                                    {
-                                        <span>Threshold: @rule.ThresholdCount events in @FormatWindow(rule.ThresholdWindow.Value)</span>
-                                    }
-                                    @if (rule.MinSeverity.HasValue)
-                                    {
-                                        <span>Min severity: @rule.MinSeverity</span>
-                                    }
-                                    <span>Cooldown: @FormatWindow(rule.CooldownPeriod)</span>
-                                </div>
-                            </div>
-                            <div class="flex gap-1 shrink-0">
-                                <button class="btn btn-ghost btn-xs" @onclick="() => TestRule(rule)" disabled="@(testingId == rule.Id)">
-                                    @if (testingId == rule.Id)
-                                    {
-                                        <span class="loading loading-spinner loading-xs"></span>
-                                    }
-                                    else
-                                    {
-                                        <span>Test</span>
-                                    }
-                                </button>
-                                <button class="btn btn-ghost btn-xs" @onclick="() => OpenEdit(rule)">Edit</button>
-                                <button class="btn btn-ghost btn-xs text-error" @onclick="() => DeleteRule(rule.Id)">Delete</button>
-                            </div>
-                        </div>
-                        @if (!string.IsNullOrEmpty(testFeedback) && testingId == 0 && lastTestedId == rule.Id)
-                        {
-                            <div class="text-xs mt-1 @(testSuccess ? "text-success" : "text-error")">@testFeedback</div>
-                        }
-                    </div>
-                </div>
+                <SettingRow @key="rule.Id" Title="@rule.Name" Enabled="rule.Enabled" Toggled="enabled => ToggleRule(rule, enabled)"
+                            OnEdit="() => OpenEdit(rule)" OnDelete="() => DeleteRule(rule)">
+                    <Actions>
+                        <button type="button" class="btn btn-ghost btn-xs" @onclick="() => TestRule(rule)" disabled="@(testingId == rule.Id)">@(testingId == rule.Id ? "Sending…" : "Send test")</button>
+                    </Actions>
+                    <ChildContent>
+                        <div class="text-muted">@Summary(rule)</div>
+                    </ChildContent>
+                </SettingRow>
             }
-        </div>
+        </ul>
     }
 </div>
 
 <AlertRuleModal IsOpen="showModal"
                 ProjectId="ProjectId"
                 EditingRule="editingRule"
-                Channels="channels"
+                Channels="channels" CanCreateChannel="_isAdmin"
                 OnSaved="OnRuleSaved"
                 OnClosed="CloseModal" />
 
@@ -88,22 +58,40 @@
     [Parameter] public int ProjectId { get; set; }
 
     private List<AlertRuleResponse> rules = [];
-    private List<AlertChannelResponse> channels = [];
+    private List<AlertRuleModal.Channel> channels = [];
+    private bool _isAdmin;
+    private bool _failed;
     private bool loading = true;
     private bool showModal;
     private AlertRuleResponse? editingRule;
     private int testingId;
-    private int lastTestedId;
-    private string testFeedback = "";
-    private bool testSuccess;
 
-    protected override async Task OnParametersSetAsync()
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private async Task LoadAsync()
     {
         loading = true;
-        rules = await AlertService.GetRulesForProjectAsync(ProjectId);
-        channels = await ChannelService.GetAllChannelsAsync();
+        _failed = false;
+        try
+        {
+            _isAdmin = (await Access.GetAsync()).IsAdmin;
+            rules = await AlertService.GetRulesForProjectAsync(ProjectId);
+            await LoadChannelsAsync();
+        }
+        catch (HttpRequestException)
+        {
+            _failed = true;
+        }
         loading = false;
     }
+
+    /// <summary>
+    /// Channels belong to the instance and only an administrator can list them. An admin of the team can reuse the
+    /// ones this project already sends to.
+    /// </summary>
+    private async Task LoadChannelsAsync() => channels = _isAdmin
+        ? (await ChannelService.GetAllChannelsAsync()).Select(c => new AlertRuleModal.Channel(c.Id, $"{c.Name} ({c.Type})")).ToList()
+        : rules.Select(r => new AlertRuleModal.Channel(r.AlertChannelId, r.AlertChannelName)).Distinct().ToList();
 
     private void OpenCreate()
     {
@@ -119,7 +107,7 @@
 
     private void CloseModal() => showModal = false;
 
-    private async void OnRuleSaved(AlertRuleResponse saved)
+    private async Task OnRuleSaved(AlertRuleResponse saved)
     {
         if (editingRule is null)
         {
@@ -133,55 +121,57 @@
         showModal = false;
 
         // Refresh channels in case a new one was created inline
-        channels = await ChannelService.GetAllChannelsAsync();
-        StateHasChanged();
+        try { await LoadChannelsAsync(); }
+        catch (HttpRequestException) { /* the rule is saved; the list is read again with the page */ }
     }
 
-    private async Task ToggleRule(AlertRuleResponse rule, bool enabled)
-    {
-        await AlertService.ToggleRuleAsync(ProjectId, rule.Id, enabled);
-        var idx = rules.FindIndex(r => r.Id == rule.Id);
-        if (idx >= 0)
+    private Task ToggleRule(AlertRuleResponse rule, bool enabled) =>
+        Actions.RunAsync(async () =>
         {
-            var r = rules[idx];
-            rules[idx] = r with { Enabled = enabled };
-        }
-    }
+            if (!await AlertService.ToggleRuleAsync(ProjectId, rule.Id, enabled)) return false;
+            rules[rules.IndexOf(rule)] = rule with { Enabled = enabled };
+            return true;
+        }, "The rule was not changed.");
 
-    private async Task DeleteRule(int ruleId)
+    private async Task DeleteRule(AlertRuleResponse rule)
     {
-        await AlertService.DeleteRuleAsync(ProjectId, ruleId);
-        rules.RemoveAll(r => r.Id == ruleId);
+        var deleted = await Actions.ConfirmAndRunAsync(
+            new ConfirmRequest("Delete this alert rule?", $"“{rule.Name}” sends no more alerts.", "Delete rule"),
+            () => AlertService.DeleteRuleAsync(ProjectId, rule.Id), "The rule was not deleted.", "Rule deleted.");
+        if (deleted)
+            rules.Remove(rule);
     }
 
     private async Task TestRule(AlertRuleResponse rule)
     {
         testingId = rule.Id;
-        testFeedback = "";
-        try
-        {
-            await AlertService.SendTestAlertAsync(ProjectId, rule.Id);
-            testSuccess = true;
-            testFeedback = "Test alert sent successfully.";
-        }
-        catch
-        {
-            testSuccess = false;
-            testFeedback = "Test alert failed.";
-        }
-        finally
-        {
-            lastTestedId = rule.Id;
-            testingId = 0;
-        }
+        await Actions.RunAsync(() => AlertService.SendTestAlertAsync(ProjectId, rule.Id),
+            $"The test alert could not be sent. Check the settings of the {rule.AlertChannelName} channel.", $"Test alert sent to {rule.AlertChannelName}.");
+        testingId = 0;
+    }
+
+    /// <summary>What the rule waits for and where it sends the alert, in one line.</summary>
+    private static string Summary(AlertRuleResponse rule)
+    {
+        List<string> parts =
+        [
+            rule is { ThresholdCount: { } count, ThresholdWindow: { } window }
+                ? $"{FormatTrigger(rule.Trigger)}: {count:N0} events in {FormatWindow(window)}"
+                : FormatTrigger(rule.Trigger),
+        ];
+        if (rule.MinSeverity is { } severity)
+            parts.Add($"{severity} or worse");
+        parts.Add($"to {rule.AlertChannelName}");
+        parts.Add($"at most every {FormatWindow(rule.CooldownPeriod)}");
+        return string.Join(", ", parts);
     }
 
     private static string FormatTrigger(AlertTrigger t) => t switch
     {
-        AlertTrigger.NewIssue          => "New Issue",
-        AlertTrigger.IssueRegression   => "Issue Regression",
-        AlertTrigger.ThresholdExceeded => "Threshold Exceeded",
-        AlertTrigger.NewHighSeverity   => "New High-Severity Issue",
+        AlertTrigger.NewIssue          => "New issue",
+        AlertTrigger.IssueRegression   => "Issue regression",
+        AlertTrigger.ThresholdExceeded => "Threshold exceeded",
+        AlertTrigger.NewHighSeverity   => "New high-severity issue",
         _                              => t.ToString()
     };
 

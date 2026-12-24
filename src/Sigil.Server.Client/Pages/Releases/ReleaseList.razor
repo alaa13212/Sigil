@@ -5,86 +5,91 @@
 
 <PageTitle>Releases — Sigil</PageTitle>
 
-<PageBreadcrumb Items="@([ new PageBreadcrumb.BreadcrumbItem("Projects", "/"), new PageBreadcrumb.BreadcrumbItem("Releases") ])" />
+<PageHeader Title="Releases" Count="response?.TotalCount" ProjectId="ProjectId" />
 
-<div class="bg-base-100 p-4 space-y-4">
-    <div class="flex items-center justify-between">
-        <h1 class="text-2xl font-bold">Releases</h1>
-        @if (response is not null)
-        {
-            <span class="text-sm opacity-60">@response.TotalCount total</span>
-        }
+@if (failed)
+{
+    <div class="alert alert-error">
+        <Icon Name="circle-alert" />
+        <span>Could not load the releases.</span>
+        <button type="button" class="btn btn-sm" @onclick="Load">Retry</button>
+    </div>
+}
+else if (response is null)
+{
+    <SkeletonRows Count="6" />
+}
+else if (response.Items.Count == 0)
+{
+    <div class="panel">
+        <EmptyState Icon="package" Title="No releases yet" Description="A release appears with its first event. Set the release option in your SDK to see which version introduced an issue.">
+            <a href="/projects/@ProjectId/settings" class="btn btn-sm">SDK setup</a>
+        </EmptyState>
+    </div>
+}
+else
+{
+    <div class="panel overflow-x-auto transition-opacity @(loading ? "opacity-60" : "")">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Release</th>
+                    <th class="text-right">New issues</th>
+                    <th class="text-right max-sm:hidden">Affected issues</th>
+                    <th class="text-right max-md:hidden">Events</th>
+                    <th class="max-sm:hidden">First seen</th>
+                    <th class="max-md:hidden">Last event</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var r in response.Items)
+                {
+                    <tr class="relative hover:bg-base-content/4" data-row>
+                        <td class="w-full">
+                            <a class="stretched-link font-mono font-semibold break-all" href="/projects/@ProjectId/releases/@r.Id" data-row-link>@r.RawName</a>
+                            @if (!string.IsNullOrEmpty(r.SemanticVersion) && !r.RawName.Contains(r.SemanticVersion))
+                            {
+                                <div class="text-muted">Version @r.SemanticVersion</div>
+                            }
+                            @* The columns that a narrow screen has no room for *@
+                            <div class="md:hidden mt-0.5 text-[0.8125rem] text-muted">
+                                @Count(r.TotalEvents, "event")<span class="sm:hidden"> in @Count(r.AffectedIssues, "issue")</span>@if (r.LastEventAt is { } seen)
+                                {
+                                    <text>, last <RelativeTime Value="seen" /></text>
+                                }
+                            </div>
+                        </td>
+                        <td class="text-right">
+                            @if (r.NewIssues > 0)
+                            {
+                                <span class="text-error font-semibold">@r.NewIssues.ToString("N0")</span>
+                            }
+                            else
+                            {
+                                <span class="text-muted">0</span>
+                            }
+                        </td>
+                        <td class="text-right max-sm:hidden">@r.AffectedIssues.ToString("N0")</td>
+                        <td class="text-right max-md:hidden">@r.TotalEvents.ToString("N0")</td>
+                        <td class="text-muted whitespace-nowrap max-sm:hidden"><RelativeTime Value="r.FirstSeenAt" /></td>
+                        <td class="text-muted whitespace-nowrap max-md:hidden">
+                            @if (r.LastEventAt is { } lastEventAt)
+                            {
+                                <RelativeTime Value="lastEventAt" />
+                            }
+                            else
+                            {
+                                <span>—</span>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
     </div>
 
-    @if (loading)
-    {
-        <div class="flex justify-center py-12"><span class="loading loading-spinner loading-lg"></span></div>
-    }
-    else if (response is null || response.Items.Count == 0)
-    {
-        <EmptyState Title="No releases yet" Description="Releases appear here once events start arriving from your SDKs." />
-    }
-    else
-    {
-        <div class="card bg-base-300">
-            <div class="overflow-x-auto">
-                <table class="table table-sm">
-                    <thead>
-                        <tr>
-                            <th>Release</th>
-                            <th>First Seen</th>
-                            <th>Last Event</th>
-                            <th class="text-right">Events</th>
-                            <th class="text-right">New Issues</th>
-                            <th class="text-right">Affected Issues</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var r in response.Items)
-                        {
-                            <tr class="relative hover:bg-base-200 cursor-pointer">
-                                <td>
-                                    @if (!string.IsNullOrEmpty(r.SemanticVersion) && r.SemanticVersion != r.RawName)
-                                    {
-                                        <div class="font-mono font-medium text-sm">@r.SemanticVersion</div>
-                                    }
-                                    <a class="text-xs opacity-50 stretched-link" href="/projects/@ProjectId/releases/@r.Id">
-                                        @r.RawName
-                                    </a>
-                                </td>
-                                <td class="text-sm"><RelativeTime Value="r.FirstSeenAt" /></td>
-                                <td class="text-sm">
-                                    @if (r.LastEventAt.HasValue)
-                                    {
-                                        <RelativeTime Value="r.LastEventAt.Value" />
-                                    }
-                                    else
-                                    {
-                                        <span class="opacity-40">—</span>
-                                    }
-                                </td>
-                                <td class="text-right font-mono text-sm">@r.TotalEvents.ToString("N0")</td>
-                                <td class="text-right">
-                                    @if (r.NewIssues > 0)
-                                    {
-                                        <span class="badge badge-sm badge-error">@r.NewIssues new</span>
-                                    }
-                                    else
-                                    {
-                                        <span class="text-sm opacity-40">0</span>
-                                    }
-                                </td>
-                                <td class="text-right text-sm">@r.AffectedIssues</td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
-        </div>
-
-        <Pagination Page="Page" TotalCount="response.TotalCount" PageSize="PageSize" />
-    }
-</div>
+    <Pagination Page="Page" TotalCount="response.TotalCount" PageSize="PageSize" />
+}
 
 @code {
     [Parameter] public int ProjectId { get; set; }
@@ -94,6 +99,7 @@
 
     private PagedResponse<ReleaseHealthSummary>? response;
     private bool loading = true;
+    private bool failed;
     private const int PageSize = 20;
 
     protected override async Task OnParametersSetAsync()
@@ -102,11 +108,14 @@
         await Load();
     }
 
+    private static string Count(int count, string noun) => $"{count:N0} {noun}{(count == 1 ? "" : "s")}";
+
     private async Task Load()
     {
         loading = true;
+        failed = false;
         try { response = await ReleaseHealthService.GetReleaseHealthAsync(ProjectId, Page, PageSize); }
-        catch { response = null; }
+        catch (HttpRequestException) { response = null; failed = true; }
         loading = false;
     }
 }

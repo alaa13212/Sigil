@@ -21,21 +21,15 @@ internal class EfDatabaseMigrator(
 
     public async Task<DbConnectionStatus> CheckConnectionAsync()
     {
-        if (await dbContext.Database.CanConnectAsync())
-            return DbConnectionStatus.Connected;
-
-        // Database didn't connect — check if the server itself is reachable
-        // by connecting to the default "postgres" database
-        var connectionString = dbContext.Database.GetConnectionString();
-        if (string.IsNullOrEmpty(connectionString))
-            return DbConnectionStatus.ConnectionFailed;
-
-        var builder = new NpgsqlConnectionStringBuilder(connectionString) { Database = "postgres" };
-
         try
         {
-            await using var conn = new NpgsqlConnection(builder.ConnectionString);
-            await conn.OpenAsync();
+            await dbContext.Database.OpenConnectionAsync();
+            await dbContext.Database.CloseConnectionAsync();
+            return DbConnectionStatus.Connected;
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.InvalidCatalogName)
+        {
+            // The server answered and accepted the credentials; only the database is missing.
             return DbConnectionStatus.DatabaseNotFound;
         }
         catch

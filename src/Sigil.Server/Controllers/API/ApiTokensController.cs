@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.ApiTokens;
+using Sigil.Server.Authorization;
 using Sigil.Server.Framework;
 
 namespace Sigil.Server.Controllers.API;
@@ -10,6 +11,7 @@ namespace Sigil.Server.Controllers.API;
 [ApiController]
 [Route("api/api-tokens")]
 [Authorize]
+[AnySignedInUser("Manages the caller's own tokens.")]
 public class ApiTokensController(IApiTokenService tokenService) : SigilController
 {
     /// <summary>Creates a token and returns its plaintext secret once.</summary>

@@ -4,6 +4,7 @@ using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.Projects;
 using Sigil.Server.Auth;
+using Sigil.Server.Authorization;
 using Sigil.Server.Framework;
 
 namespace Sigil.Server.Controllers.API;
@@ -11,20 +12,26 @@ namespace Sigil.Server.Controllers.API;
 [ApiController]
 [Route("api/projects")]
 [Authorize]
-public class ProjectsController(IProjectService projectService, IProjectEntityAccess projectEntityAccess, IProjectConfigEditorService projectConfigEditorService) : SigilController
+public class ProjectsController(IProjectService projectService, IProjectEntityAccess projectEntityAccess, IProjectConfigEditorService projectConfigEditorService, IUserAccessService userAccess) : SigilController
 {
+    /// <summary>The projects the caller can see. The API key is only included for those they manage.</summary>
+    [AnySignedInUser("Lists the projects the caller can see.")]
     [HttpGet]
     public async Task<IActionResult> List()
     {
+        var access = await userAccess.GetAccessAsync();
         var projects = await projectService.GetProjectListAsync();
 
         // The ingestion key is a secret, so a script token receives the list without it.
-        if (User.Identity?.AuthenticationType == ApiTokenAuthenticationHandler.SchemeName)
-            projects = projects.Select(project => project with { ApiKey = "" }).ToList();
+        var isToken = User.Identity?.AuthenticationType == ApiTokenAuthenticationHandler.SchemeName;
 
-        return Ok(projects);
+        return Ok(projects
+            .Where(p => access.OnProject(p.Id, SigilPermissions.CanViewProject))
+            .Select(p => !isToken && access.OnProject(p.Id, SigilPermissions.CanManageProject) ? p : p with { ApiKey = "" })
+            .ToList());
     }
 
+    [AnySignedInUser("Lists the projects the caller can see.")]
     [HttpGet("overviews")]
     public async Task<IActionResult> Overviews([FromQuery] int days = 7)
     {
@@ -40,9 +47,22 @@ public class ProjectsController(IProjectService projectService, IProjectEntityAc
         return detail is not null ? Ok(detail) : NotFound();
     }
 
+    [Authorize(Policy = SigilPermissions.CanViewProject)]
+    [HttpGet("{projectId:int}/members")]
+    public async Task<IActionResult> Members(int projectId)
+    {
+        return Ok(await projectService.GetProjectMembersAsync(projectId));
+    }
+
+    [AnySignedInUser("Refuses a team the caller does not manage, and no team unless they are an administrator.")]
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateProjectRequest request)
     {
+        var access = await userAccess.GetAccessAsync();
+        var allowed = request.TeamId is { } teamId ? access.OnTeam(teamId, SigilPermissions.CanManageTeam) : access.IsAdmin;
+        if (!allowed)
+            return Forbid();
+
         var project = await projectService.CreateProjectAsync(request.Name, request.Platform, request.TeamId);
         return CreatedAtAction(nameof(Get), new { projectId = project.Id },
             new ProjectResponse(project.Id, project.Name, project.Platform, project.ApiKey));

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Interfaces;
+using Sigil.Server.Authorization;
 using Sigil.Server.Framework;
 
 namespace Sigil.Server.Controllers.API;
@@ -10,6 +11,7 @@ namespace Sigil.Server.Controllers.API;
 [Route("api/badges")]
 public class BadgesController(IBadgeService badgeService) : SigilController
 {
+    [AnySignedInUser("Counts the projects the caller can see.")]
     [HttpGet]
     public async Task<IActionResult> GetBadges()
     {

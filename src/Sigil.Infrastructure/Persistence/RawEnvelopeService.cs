@@ -51,6 +51,13 @@ internal class RawEnvelopeService(SigilDbContext context, IDateTime dateTime, IS
             .SetProperty(e => e.ProcessedAt, (DateTime?)null));
     }
 
+    public Task<int> RetryFailureGroupAsync(int projectId, string error) =>
+        context.RawEnvelopes
+            .Where(e => e.ProjectId == projectId && e.Error == error)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(e => e.Error, (string?)null)
+                .SetProperty(e => e.ProcessedAt, (DateTime?)null));
+
     public async Task BulkMarkFailedAsync(IEnumerable<(long Id, string Error)> failures)
     {
         var failureList = failures.ToList();

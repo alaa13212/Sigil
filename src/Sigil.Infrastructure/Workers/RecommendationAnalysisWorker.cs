@@ -51,7 +51,7 @@ internal class RecommendationAnalysisWorker(
             {
                 using var scope = services.CreateScope();
                 var recommendationService = scope.ServiceProvider.GetRequiredService<IRecommendationService>();
-                await recommendationService.RunAnalyzersAsync(project);
+                await recommendationService.RunAnalyzersAsync(project.Id);
             }
             catch (Exception ex)
             {

@@ -1,0 +1,21 @@
+<div class="font-mono text-[0.8125rem]">
+    @if (string.IsNullOrWhiteSpace(ExceptionType) && string.IsNullOrWhiteSpace(Message))
+    {
+        <span class="italic text-muted">No message</span>
+    }
+    else
+    {
+        <ClampedText Text="@($"{ExceptionType} {Message}")">
+            @if (!string.IsNullOrEmpty(ExceptionType))
+            {
+                <span class="font-semibold">@ExceptionType@(string.IsNullOrEmpty(Message) ? "" : ": ")</span>
+            }
+            @Message
+        </ClampedText>
+    }
+</div>
+
+@code {
+    [Parameter] public string? ExceptionType { get; set; }
+    [Parameter] public string? Message { get; set; }
+}

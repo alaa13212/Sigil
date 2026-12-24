@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
+using Sigil.Server.Authorization;
 using Sigil.Server.Framework;
 
 namespace Sigil.Server.Controllers.API;
@@ -9,6 +11,8 @@ namespace Sigil.Server.Controllers.API;
 [Authorize]
 public class BookmarksController(IBookmarkService bookmarkService) : SigilController
 {
+    [Authorize(Policy = SigilPermissions.CanViewProject)]
+    [OwnedByProject(ProjectResource.Issue, "id")]
     [HttpPost("api/issues/{id:int}/bookmark")]
     public async Task<IActionResult> Toggle(int id)
     {
@@ -19,6 +23,8 @@ public class BookmarksController(IBookmarkService bookmarkService) : SigilContro
         return Ok(new { isBookmarked });
     }
 
+    [Authorize(Policy = SigilPermissions.CanViewProject)]
+    [OwnedByProject(ProjectResource.Issue, "id")]
     [HttpGet("api/issues/{id:int}/bookmark")]
     public async Task<IActionResult> Status(int id)
     {
@@ -29,6 +35,7 @@ public class BookmarksController(IBookmarkService bookmarkService) : SigilContro
         return Ok(new { isBookmarked });
     }
 
+    [AnySignedInUser("Lists the caller's own bookmarks in projects they can see.")]
     [HttpGet("api/bookmarks")]
     public async Task<IActionResult> List()
     {

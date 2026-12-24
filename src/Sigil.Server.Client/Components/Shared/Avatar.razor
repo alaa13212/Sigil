@@ -1,0 +1,20 @@
+<span class="inline-grid place-items-center shrink-0 rounded-full bg-secondary text-secondary-content font-semibold select-none @Class" aria-hidden="true">@Initials</span>
+
+@code {
+    [Parameter, EditorRequired] public string? Name { get; set; }
+    [Parameter] public string Class { get; set; } = "size-6 text-[0.625rem]";
+
+    private string Initials
+    {
+        get
+        {
+            var words = (Name ?? "").Split('@')[0].Split([' ', '.', '_', '-'], StringSplitOptions.RemoveEmptyEntries);
+            return words.Length switch
+            {
+                0 => "?",
+                1 => words[0][..1].ToUpperInvariant(),
+                _ => $"{words[0][0]}{words[^1][0]}".ToUpperInvariant(),
+            };
+        }
+    }
+}

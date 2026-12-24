@@ -1,38 +1,62 @@
 @inherits LayoutComponentBase
+@implements IDisposable
+@inject NavigationManager Navigation
 
 <SearchPalette />
-<ShortcutLayer />
+<ShortcutsHost />
+<ConfirmHost />
+
+<a href="@($"{CurrentPath}#content")" class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 btn btn-primary btn-sm">Skip to content</a>
 
 <div class="drawer lg:drawer-open">
-    <input id="sidebar-toggle" type="checkbox" class="drawer-toggle" />
-    <div class="drawer-content flex flex-col">
-        <!-- Top bar (mobile only) -->
-        <div class="navbar bg-base-100 border-b border-base-300 lg:hidden">
-            <label for="sidebar-toggle" class="btn btn-ghost drawer-button">
-                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
-                </svg>
+    <input id="sidebar-toggle" type="checkbox" class="drawer-toggle" aria-label="Navigation" @bind="_sidebarOpen" />
+    <div class="drawer-content flex flex-col min-w-0">
+        <header class="lg:hidden sticky top-0 z-30 flex items-center gap-1 h-13 px-2 bg-base-200 border-b border-line">
+            <label for="sidebar-toggle" class="btn btn-ghost btn-square" title="Open navigation">
+                <Icon Name="menu" Class="size-5" />
             </label>
-            <span class="text-lg font-bold">سجل</span>
-        </div>
+            <a href="/" class="text-xl font-semibold px-1" ><span lang="ar">سجل</span><span class="sr-only"> Sigil home</span></a>
+            <button type="button" class="btn btn-ghost btn-square ml-auto" aria-label="Search" onclick="@OpenSearchScript">
+                <Icon Name="search" Class="size-5" />
+            </button>
+        </header>
 
-        <!-- Page content -->
-        <main class="flex-1 p-6 bg-base-300">
-            @Body
+        <main id="content" tabindex="-1" class="flex-1 min-w-0 px-4 py-5 md:px-8 md:py-6 outline-none">
+            <AccessGate>@Body</AccessGate>
         </main>
     </div>
 
-    <!-- Sidebar -->
     <div class="drawer-side z-40">
-        <label for="sidebar-toggle" class="drawer-overlay"></label>
-        <aside class="bg-base-100 w-4/5 md:w-64 min-h-screen border-r border-base-300 flex flex-col">
+        <label for="sidebar-toggle" class="drawer-overlay"><span class="sr-only">Close navigation</span></label>
+        <aside class="bg-base-200 w-72 lg:w-60 h-dvh border-r border-line flex flex-col">
             <NavMenu />
         </aside>
     </div>
 </div>
 
-<div id="blazor-error-ui" data-nosnippet class="fixed bottom-0 left-0 right-0 bg-warning text-warning-content p-3 text-sm z-50 hidden">
-    An unhandled error has occurred.
-    <a href="." class="link">Reload</a>
-    <span class="dismiss cursor-pointer absolute right-3 top-2">✕</span>
+<ToastHost />
+
+<div id="blazor-error-ui" data-nosnippet class="fixed bottom-4 inset-x-4 mx-auto max-w-lg panel shadow-lg px-4 py-3 z-[70] hidden">
+    <strong class="font-semibold">Something went wrong on this page.</strong>
+    <a href="." class="reload underline underline-offset-4 ml-2">Reload</a>
 </div>
+
+@code {
+    /// <summary>Asks the search palette to open the same way its keyboard shortcut does.</summary>
+    public const string OpenSearchScript =
+        "document.dispatchEvent(new KeyboardEvent('keydown', {key:'k', ctrlKey:true, bubbles:true}))";
+
+    private bool _sidebarOpen;
+
+    private string CurrentPath => new Uri(Navigation.Uri).PathAndQuery;
+
+    protected override void OnInitialized() => Navigation.LocationChanged += OnLocationChanged;
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        _sidebarOpen = false;
+        StateHasChanged();
+    }
+
+    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
+}

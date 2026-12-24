@@ -1,98 +1,90 @@
 @page "/projects/{ProjectId:int}/settings/source-code"
 @attribute [Authorize]
 @using Sigil.Application.Models.SourceCode
+@using Sigil.Server.Client.Services
+@inject ActionRunner Actions
 @inject ISourceCodeService SourceCodeService
+@inject AccessDirectory Access
 @layout ProjectSettingsLayout
 
-<PageTitle>Source Code — Sigil</PageTitle>
+<PageTitle>Source code — Sigil</PageTitle>
 
 <div class="max-w-2xl space-y-6">
-    <div class="flex items-center justify-between">
-        <h2 class="text-lg font-bold">Linked Repositories</h2>
-        <button class="btn btn-primary btn-sm" @onclick="OpenLink">+ Link Repository</button>
-    </div>
-
-    <div class="alert alert-info text-sm">
-        <div>
-            <p>Link a repository to enable source context in stack traces and commit information on releases. A source code provider must be configured in <a href="/admin/settings/source-code" class="link">Admin → Settings → Source Code</a> first.</p>
-        </div>
-    </div>
+    <SectionHeader Title="Repositories" Description="Show source code next to stack frames, and commits on releases.">
+        <ManageOnly><button type="button" class="btn btn-primary btn-sm" @onclick="OpenLink"><Icon Name="plus" />Link repository</button></ManageOnly>
+    </SectionHeader>
 
     @if (loading)
     {
-        <div class="flex justify-center py-12"><span class="loading loading-spinner loading-lg"></span></div>
+        <SkeletonRows Count="4" />
+    }
+    else if (_failed)
+    {
+        <LoadError Message="Could not load the repositories of this project." Retry="LoadAsync" />
     }
     else if (repos.Count == 0)
     {
-        <EmptyState Title="No repositories linked" Description="Link a repository to show source code context alongside stack frames." />
+        <div class="panel"><EmptyState Icon="code" Title="No repositories linked" Description="Link the repository of this application to read the code around a frame without leaving the issue." /></div>
     }
     else
     {
-        <div class="space-y-3">
+        <ul class="panel divide-y divide-line">
             @foreach (var repo in repos)
             {
-                <div class="card bg-base-100">
-                    <div class="card-body p-4">
-                        <div class="flex items-center justify-between gap-4">
-                            <div class="flex-1 min-w-0">
-                                <div class="flex items-center gap-2 flex-wrap">
-                                    <span class="font-semibold font-mono">@repo.RepositoryOwner/@repo.RepositoryName</span>
-                                    <span class="badge badge-sm badge-info">@repo.ProviderType</span>
-                                    <span class="text-xs opacity-60">via @repo.ProviderName</span>
-                                </div>
-                                @if (!string.IsNullOrEmpty(repo.DefaultBranch))
-                                {
-                                    <div class="text-xs opacity-50 mt-1">Default branch: @repo.DefaultBranch</div>
-                                }
-                            </div>
-                            <button class="btn btn-ghost btn-xs text-error shrink-0"
-                                    @onclick="() => UnlinkRepo(repo.Id)">
-                                Unlink
-                            </button>
-                        </div>
+                <SettingRow @key="repo.Id" Title="@($"{repo.RepositoryOwner}/{repo.RepositoryName}")" OnDelete="() => UnlinkRepo(repo)" DeleteText="Unlink">
+                    <div class="text-muted">
+                        @repo.ProviderType through @repo.ProviderName@(string.IsNullOrEmpty(repo.DefaultBranch) ? "" : $", branch {repo.DefaultBranch}")
                     </div>
-                </div>
+                </SettingRow>
             }
-        </div>
+        </ul>
     }
 </div>
 
 @if (showModal)
 {
-    <ModalBase IsOpen="true" OnClose="CloseModal" Title="Link Repository" Size="ModalSize.Small">
+    <ModalBase IsOpen="true" OnClose="CloseModal" Title="Link repository" Size="ModalSize.Small">
         <form class="space-y-4" @onsubmit="SaveLink" @onsubmit:preventDefault>
             @if (providers.Count == 0)
             {
-                <div class="alert alert-warning text-sm">
-                    No source code providers configured. <a href="/admin/source-code-providers" class="link">Add one in Admin settings.</a>
+                <div class="alert alert-warning">
+                    <Icon Name="triangle-alert" />
+                    @if (_isAdmin)
+                    {
+                        <span>Connect a source code provider first. <a href="/admin/settings/source-code" class="underline underline-offset-4">Open admin settings</a></span>
+                    }
+                    else
+                    {
+                        <span>This project uses no source code provider yet. Ask an administrator to link the first repository.</span>
+                    }
                 </div>
             }
             else
             {
-                <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Provider</legend>
+                <label class="fieldset">
+                    <span class="fieldset-legend">Provider</span>
                     <select class="select select-sm w-full" @bind="formProviderId">
                         @foreach (var p in providers)
                         {
-                            <option value="@p.Id">@p.Name (@p.Type)</option>
+                            <option value="@p.Id">@p.Label</option>
                         }
                     </select>
-                </fieldset>
+                </label>
 
-                <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Repository Owner</legend>
+                <label class="fieldset">
+                    <span class="fieldset-legend">Repository owner</span>
                     <input class="input input-sm w-full font-mono" @bind="formOwner" placeholder="e.g. myorg" />
-                </fieldset>
+                </label>
 
-                <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Repository Name</legend>
+                <label class="fieldset">
+                    <span class="fieldset-legend">Repository name</span>
                     <input class="input input-sm w-full font-mono" @bind="formName" placeholder="e.g. myrepo" />
-                </fieldset>
+                </label>
 
-                <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Default Branch (optional)</legend>
+                <label class="fieldset">
+                    <span class="fieldset-legend">Default branch (optional)</span>
                     <input class="input input-sm w-full font-mono" @bind="formBranch" placeholder="master" />
-                </fieldset>
+                </label>
             }
 
             @if (!string.IsNullOrEmpty(formError))
@@ -104,7 +96,7 @@
                 <button type="button" class="btn btn-ghost btn-sm" @onclick="CloseModal">Cancel</button>
                 <button type="submit" class="btn btn-primary btn-sm"
                         disabled="@(formSaving || providers.Count == 0)">
-                    @(formSaving ? "Linking…" : "Link Repository")
+                    @(formSaving ? "Linking…" : "Link repository")
                 </button>
             </div>
         </form>
@@ -112,10 +104,15 @@
 }
 
 @code {
+    /// <summary>A provider a repository can be linked through.</summary>
+    private sealed record Provider(int Id, string Label);
+
     [Parameter] public int ProjectId { get; set; }
 
     private List<ProjectRepositoryResponse> repos = [];
-    private List<SourceCodeProviderResponse> providers = [];
+    private List<Provider> providers = [];
+    private bool _isAdmin;
+    private bool _failed;
     private bool loading = true;
 
     private bool showModal;
@@ -126,11 +123,26 @@
     private string formError = "";
     private bool formSaving;
 
-    protected override async Task OnParametersSetAsync()
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private async Task LoadAsync()
     {
         loading = true;
-        repos = await SourceCodeService.GetRepositoriesAsync(ProjectId);
-        providers = await SourceCodeService.GetProvidersAsync();
+        _failed = false;
+        try
+        {
+            _isAdmin = (await Access.GetAsync()).IsAdmin;
+            repos = await SourceCodeService.GetRepositoriesAsync(ProjectId);
+
+            // Only an administrator can list the providers of the instance; an admin of the team reuses those in use here
+            providers = _isAdmin
+                ? (await SourceCodeService.GetProvidersAsync()).Select(p => new Provider(p.Id, $"{p.Name} ({p.Type})")).ToList()
+                : repos.Select(r => new Provider(r.ProviderId, $"{r.ProviderName} ({r.ProviderType})")).Distinct().ToList();
+        }
+        catch (HttpRequestException)
+        {
+            _failed = true;
+        }
         loading = false;
     }
 
@@ -155,28 +167,22 @@
         }
 
         formSaving = true;
-        formError = "";
-        try
+        formError = await Actions.TryAsync(async () =>
         {
-            var repo = await SourceCodeService.LinkRepositoryAsync(ProjectId,
-                new LinkRepositoryRequest(formProviderId, formOwner, formName,
-                    string.IsNullOrWhiteSpace(formBranch) ? null : formBranch));
-            repos.Add(repo);
+            repos.Add(await SourceCodeService.LinkRepositoryAsync(ProjectId,
+                new LinkRepositoryRequest(formProviderId, formOwner.Trim(), formName.Trim(),
+                    string.IsNullOrWhiteSpace(formBranch) ? null : formBranch.Trim())));
             showModal = false;
-        }
-        catch (Exception ex)
-        {
-            formError = ex.Message;
-        }
-        finally
-        {
-            formSaving = false;
-        }
+        }, "The repository was not linked. Check that the provider can read it.") ?? "";
+        formSaving = false;
     }
 
-    private async Task UnlinkRepo(int repositoryId)
+    private async Task UnlinkRepo(ProjectRepositoryResponse repo)
     {
-        await SourceCodeService.UnlinkRepositoryAsync(ProjectId, repositoryId);
-        repos.RemoveAll(r => r.Id == repositoryId);
+        var unlinked = await Actions.ConfirmAndRunAsync(
+            new ConfirmRequest("Unlink this repository?", $"Stack traces of this project no longer show source code from {repo.RepositoryOwner}/{repo.RepositoryName}.", "Unlink repository"),
+            () => SourceCodeService.UnlinkRepositoryAsync(ProjectId, repo.Id), "The repository was not unlinked.", "Repository unlinked.");
+        if (unlinked)
+            repos.Remove(repo);
     }
 }

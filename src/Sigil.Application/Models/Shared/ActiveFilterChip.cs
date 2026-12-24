@@ -11,6 +11,8 @@ public enum ActiveFilterKind
     Bookmarked,
     DateRange,
     SearchToken,
+    Release,
+    EventId,
 }
 
 /// <summary>One active filter: the label to render and the filter it clears when dismissed.</summary>

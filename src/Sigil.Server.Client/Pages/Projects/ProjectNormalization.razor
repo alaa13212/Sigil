@@ -3,98 +3,76 @@
 @using Sigil.Application.Models.NormalizationRules
 @using Sigil.Domain.Entities
 @using Sigil.Domain.Interfaces
+@using Sigil.Server.Client.Services
+@inject ActionRunner Actions
 @inject INormalizationRuleService NormalizationService
 @inject IMessageNormalizer MessageNormalizer
 
 @layout ProjectSettingsLayout
 
-<PageTitle>Message Normalization — Sigil</PageTitle>
+<PageTitle>Message normalization — Sigil</PageTitle>
 
 <div class="space-y-6">
-    <div class="flex items-center justify-between">
-        <div>
-            <h2 class="text-lg font-bold">Message Normalization Rules</h2>
-            <p class="text-sm opacity-60 mt-1">Custom rules are applied after the built-in defaults (UUIDs, numbers, emails, etc.). Higher priority number = applied first.</p>
-        </div>
-        <button class="btn btn-primary btn-sm" @onclick="() => { _editingRule = null; _modalOpen = true; }">
-            Add Rule
-        </button>
-    </div>
+    <SectionHeader Title="Normalization" Description="Replace the parts of a message that change between events, so they group into one issue. Rules run from the highest priority to the lowest.">
+        <ManageOnly><button type="button" class="btn btn-primary btn-sm" @onclick="() => { _editingRule = null; _modalOpen = true; }"><Icon Name="plus" />Add rule</button></ManageOnly>
+    </SectionHeader>
 
-    <!-- Preview -->
-    <div class="card bg-base-100">
-        <div class="card-body p-5 space-y-3">
-            <h2 class="font-semibold">Test Normalization</h2>
-            <p class="text-sm opacity-60">Enter a message to see how it looks after all normalization rules are applied.</p>
+    <ManageOnly><DefaultRulesPanel ProjectId="ProjectId" /></ManageOnly>
+
+    <section class="panel p-4">
+        <form class="fieldset" @onsubmit="RunPreview" @onsubmit:preventDefault>
+            <label class="fieldset-legend" for="normalize-input">Try a message</label>
             <div class="flex gap-2">
-                <input type="text" class="input input-sm flex-1 font-mono"
-                       placeholder="e.g. Failed to process order-12345 for user abc@example.com"
-                       @bind="previewInput" />
-                <button class="btn btn-ghost btn-sm" @onclick="RunPreview">Preview</button>
+                <input id="normalize-input" type="text" class="input flex-1 min-w-0 font-mono text-[0.8125rem]"
+                       placeholder="Failed to process order-12345 for user abc@example.com"
+                       @bind="previewInput" @bind:event="oninput" />
+                <button type="submit" class="btn" disabled="@(loading || _failed || string.IsNullOrWhiteSpace(previewInput))">Preview</button>
             </div>
+        </form>
+        <div role="status">
             @if (previewResult is not null)
             {
-                <div class="bg-base-300 rounded p-3 font-mono text-sm break-all">
-                    @previewResult
-                </div>
+                <p class="text-muted mt-3">Events with this message are grouped as</p>
+                <code class="block mt-1 text-[0.8125rem] break-words">@previewResult</code>
             }
         </div>
-    </div>
+    </section>
 
     @if (loading)
     {
-        <div class="flex justify-center py-8">
-            <span class="loading loading-spinner"></span>
-        </div>
+        <SkeletonRows Count="4" />
+    }
+    else if (_failed)
+    {
+        <LoadError Message="Could not load the normalization rules of this project." Retry="LoadAsync" />
     }
     else if (rules.Count == 0)
     {
-        <EmptyState Title="No custom rules" Description="Add a rule to normalize project-specific patterns like order IDs, user tokens, or internal codes." />
+        <div class="panel"><EmptyState Icon="wand-sparkles" Title="No normalization rules" Description="A rule replaces values such as order numbers or tokens, so that messages which differ only there share an issue." /></div>
     }
     else
     {
-        <div class="card bg-base-100">
-            <div class="overflow-x-auto">
-                <table class="table table-sm">
-                    <thead>
-                        <tr>
-                            <th>Description</th>
-                            <th>Pattern</th>
-                            <th>Replacement</th>
-                            <th>Priority</th>
-                            <th>Enabled</th>
-                            <th></th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach (var rule in rules)
-                        {
-                            <tr>
-                                <td class="opacity-70">@(rule.Description ?? "—")</td>
-                                <td class="font-mono text-xs" title="@rule.Pattern">@TruncateValue(rule.Pattern)</td>
-                                <td class="font-mono text-xs">@rule.Replacement</td>
-                                <td class="text-sm">@rule.Priority</td>
-                                <td>
-                                    <input type="checkbox" class="toggle toggle-sm"
-                                           checked="@rule.Enabled"
-                                           @onchange="() => ToggleEnabled(rule)" />
-                                </td>
-                                <td class="flex gap-1">
-                                    <button class="btn btn-ghost btn-xs"
-                                            @onclick="() => { _editingRule = rule; _modalOpen = true; }">
-                                        Edit
-                                    </button>
-                                    <button class="btn btn-ghost btn-xs text-error"
-                                            @onclick="() => DeleteRule(rule.Id)">
-                                        Delete
-                                    </button>
-                                </td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
-        </div>
+        <ul class="panel divide-y divide-line">
+            @foreach (var rule in rules)
+            {
+                <SettingRow @key="rule.Id" Title="@(Title(rule))" Enabled="rule.Enabled" Toggled="() => ToggleEnabled(rule)"
+                            OnEdit="() => { _editingRule = rule; _modalOpen = true; }" OnDelete="() => DeleteRule(rule)">
+                    @* A pattern can be hundreds of characters long, so the list shows its start and opens the rest *@
+                    <details class="group text-[0.8125rem] text-muted">
+                        <summary class="flex items-center gap-1.5 cursor-pointer list-none min-h-6" title="Show the whole rule">
+                            <Icon Name="chevron-right" Class="size-3.5 shrink-0 transition-transform group-open:rotate-90" />
+                            <code class="shrink-0 max-w-[40%] truncate text-base-content">@rule.Replacement</code>
+                            <code class="truncate group-open:invisible">@rule.Pattern</code>
+                        </summary>
+                        <dl class="mt-1 mb-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
+                            <dt>Replaces</dt><dd><code class="text-base-content break-all">@rule.Pattern</code></dd>
+                            <dt>With</dt><dd><code class="text-base-content break-all">@rule.Replacement</code></dd>
+                            <dt>Priority</dt><dd class="text-base-content tabular-nums">@rule.Priority</dd>
+                        </dl>
+                    </details>
+                </SettingRow>
+            }
+        </ul>
     }
 </div>
 
@@ -109,14 +87,18 @@
     private bool loading = true;
     private string previewInput = "";
     private string? previewResult;
+    private bool _failed;
     private bool _modalOpen;
     private TextNormalizationRule? _editingRule;
 
-    protected override async Task OnParametersSetAsync()
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private async Task LoadAsync()
     {
         loading = true;
+        _failed = false;
         try { rules = await NormalizationService.GetRulesAsync(ProjectId); }
-        catch { rules = []; }
+        catch (HttpRequestException) { _failed = true; }
         loading = false;
     }
 
@@ -134,31 +116,25 @@
         previewResult = MessageNormalizer.NormalizeMessage(rules, previewInput);
     }
 
-    private async Task ToggleEnabled(TextNormalizationRule rule)
-    {
-        try
-        {
-            var req = new UpdateNormalizationRuleRequest(rule.Pattern, rule.Replacement, rule.Priority, !rule.Enabled, rule.Description);
-            var updated = await NormalizationService.UpdateRuleAsync(ProjectId, rule.Id, req);
-            if (updated is not null)
-            {
-                var idx = rules.IndexOf(rule);
-                if (idx >= 0) rules[idx] = updated;
-            }
-        }
-        catch { /* keep current state */ }
-    }
+    private static string Title(TextNormalizationRule rule) =>
+        string.IsNullOrWhiteSpace(rule.Description) ? $"Replace with {rule.Replacement}" : rule.Description;
 
-    private async Task DeleteRule(int ruleId)
-    {
-        try
+    private Task ToggleEnabled(TextNormalizationRule rule) =>
+        Actions.RunAsync(async () =>
         {
-            if (await NormalizationService.DeleteRuleAsync(ProjectId, ruleId))
-                rules.RemoveAll(r => r.Id == ruleId);
-        }
-        catch { /* ignore */ }
-    }
+            var updated = await NormalizationService.UpdateRuleAsync(ProjectId, rule.Id, new UpdateNormalizationRuleRequest(
+                rule.Pattern, rule.Replacement, rule.Priority, !rule.Enabled, rule.Description));
+            if (updated is null) return false;
+            rules[rules.IndexOf(rule)] = updated;
+            return true;
+        }, "The rule was not changed.");
 
-    private static string TruncateValue(string value) =>
-        value.Length > 40 ? value[..37] + "…" : value;
+    private async Task DeleteRule(TextNormalizationRule rule)
+    {
+        var deleted = await Actions.ConfirmAndRunAsync(
+            new ConfirmRequest("Delete this rule?", "New events may group into different issues. Existing issues stay as they are until you re-ingest.", "Delete rule"),
+            () => NormalizationService.DeleteRuleAsync(ProjectId, rule.Id), "The rule was not deleted.", "Rule deleted.");
+        if (deleted)
+            rules.Remove(rule);
+    }
 }

@@ -1,6 +1,7 @@
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models;
 using Sigil.Application.Models.Common;
+using Sigil.Application.Models.Issues;
 using Sigil.Domain.Entities;
 using Sigil.Domain.Enums;
 using Sigil.Domain.Ingestion;
@@ -264,6 +265,7 @@ public class IssueServiceTests(TestDatabaseFixture fixture)
         var project = await TestHelper.CreateProjectAsync(ctx);
         var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
         var user = await TestHelper.CreateUserAsync(ctx);
+        await TestHelper.AddToNewTeamAsync(ctx, project, user);
         var service = Create(ctx);
 
         await service.AssignIssueAsync(issue.Id, user.Id);
@@ -271,6 +273,17 @@ public class IssueServiceTests(TestDatabaseFixture fixture)
         await using var verifyCtx = Ctx();
         var updated = await verifyCtx.Issues.FindAsync(issue.Id);
         updated!.AssignedToId.Should().Be(user.Id);
+    }
+
+    [Fact]
+    public async Task Assign_SomebodyWhoCannotSeeTheProject_IsRefused()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        var outsider = await TestHelper.CreateUserAsync(ctx);
+
+        await Create(ctx).Invoking(s => s.AssignIssueAsync(issue.Id, outsider.Id)).Should().ThrowAsync<InvalidOperationException>();
     }
 
     [Fact]
@@ -811,6 +824,26 @@ public class IssueServiceTests(TestDatabaseFixture fixture)
         result.Points
             .Single(p => p.Start == new DateTimeOffset(2025, 5, 31, 22, 0, 0, TimeSpan.Zero))
             .Count.Should().Be(4);
+    }
+
+    [Fact]
+    public async Task GetHistogram_SingleDay_CoversTheLast24Hours()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        var service = Create(ctx);
+        var currentHour = (await service.GetHistogramAsync(issue.Id, days: 1)).Points[^1].Start;
+        ctx.EventBuckets.AddRange(
+            new EventBucket { IssueId = issue.Id, BucketStart = currentHour.AddHours(-23).UtcDateTime, Count = 4 },
+            new EventBucket { IssueId = issue.Id, BucketStart = currentHour.AddHours(-24).UtcDateTime, Count = 9 });
+        await ctx.SaveChangesAsync();
+
+        var result = await service.GetHistogramAsync(issue.Id, days: 1);
+
+        result.Points.Should().HaveCount(24);
+        result.Points[0].Count.Should().Be(4);
+        result.Points.Sum(p => p.Count).Should().Be(4);
     }
 
     [Fact]

@@ -1,8 +1,18 @@
-<div class="flex flex-col items-center justify-center py-16 opacity-60">
-    <h3 class="text-lg font-semibold">@Title</h3>
+<div class="flex flex-col items-center justify-center text-center px-6 py-14">
+    @if (!string.IsNullOrEmpty(Icon))
+    {
+        <span class="grid place-items-center size-11 mb-4 rounded-box border border-line text-muted">
+            <Icon Name="@Icon" Class="size-5" />
+        </span>
+    }
+    <h3 class="text-base font-semibold">@Title</h3>
     @if (!string.IsNullOrEmpty(Description))
     {
-        <p class="text-sm mt-1">@Description</p>
+        <p class="text-muted mt-1 max-w-[52ch]">@Description</p>
+    }
+    @if (ChildContent is not null)
+    {
+        <div class="mt-5 flex flex-wrap justify-center gap-2">@ChildContent</div>
     }
 </div>
 
@@ -12,4 +22,11 @@
 
     [Parameter]
     public string? Description { get; set; }
+
+    [Parameter]
+    public string? Icon { get; set; }
+
+    /// <summary>What the reader can do about it.</summary>
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
 }

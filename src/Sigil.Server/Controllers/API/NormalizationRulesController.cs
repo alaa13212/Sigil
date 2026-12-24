@@ -41,4 +41,17 @@ public class NormalizationRulesController(INormalizationRuleService service) : S
         return deleted ? NoContent() : NotFound();
     }
 
+    [Authorize(Policy = SigilPermissions.CanViewProject)]
+    [HttpGet("api/projects/{projectId:int}/normalization-rules/default-updates")]
+    public async Task<IActionResult> ListDefaultUpdates(int projectId)
+    {
+        return Ok(await service.GetDefaultRuleUpdatesAsync(projectId));
+    }
+
+    [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [HttpPost("api/projects/{projectId:int}/normalization-rules/default-updates")]
+    public async Task<IActionResult> ApplyDefaultUpdates(int projectId, [FromBody] ApplyDefaultRulesRequest request)
+    {
+        return Ok(await service.ApplyDefaultRuleUpdatesAsync(projectId, request));
+    }
 }

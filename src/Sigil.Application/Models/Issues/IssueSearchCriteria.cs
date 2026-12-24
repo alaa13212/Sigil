@@ -6,6 +6,9 @@ public enum IssueAssignmentFilter
     Any,
     Assigned,
     Unassigned,
+
+    /// <summary>Assigned to the user who runs the search.</summary>
+    Mine,
 }
 
 /// <summary>The parts of an issue search query, with the reserved tokens resolved into their own fields.</summary>

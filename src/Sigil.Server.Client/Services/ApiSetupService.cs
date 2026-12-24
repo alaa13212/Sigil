@@ -85,7 +85,8 @@ public class ApiSetupService(HttpClient http) : ISetupService
 
     public async Task ApplyPendingMigrationsAsync()
     {
-        await http.PostAsync("api/setup/maintenance/migrate", null);
+        var response = await http.PostAsync("api/setup/maintenance/migrate", null);
+        response.EnsureSuccessStatusCode();
     }
 
     private record HasPendingBody(bool HasPending);

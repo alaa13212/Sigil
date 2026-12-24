@@ -1,49 +1,44 @@
 @using Sigil.Application.Models.Alerts
+@using Sigil.Server.Client.Services
 @inject IAlertService AlertService
 @inject IAlertChannelService ChannelService
+@inject ActionRunner Actions
 
 <ModalBase IsOpen="IsOpen" OnClose="Close"
-           Title="@(EditingRule is null ? "New Alert Rule" : "Edit Alert Rule")"
+           Title="@(EditingRule is null ? "New alert rule" : "Edit alert rule")"
            Size="@(showTemplateStep ? ModalSize.Medium : ModalSize.Small)">
     <div class="space-y-4">
-        @if (showTemplateStep)
+        @if (Channels.Count == 0 && !CanCreateChannel)
         {
-                <p class="text-sm opacity-60">Choose a starting point — you'll only need to fill in the notification channel.</p>
+            <p>A rule needs a channel to send its alerts to, and this project does not use one yet. Ask an administrator to create the first rule, or to add a channel for you.</p>
+            <div class="modal-action">
+                <button type="button" class="btn" @onclick="Close">Close</button>
+            </div>
+        }
+        else if (showTemplateStep)
+        {
+                <p class="text-muted">Pick a starting point, then choose where the alert goes.</p>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     @foreach (var tpl in Templates)
                     {
-                        <button class="card bg-base-200 hover:bg-base-300 text-left transition-colors w-full"
+                        <button type="button" class="card hover:bg-base-content/6 text-left transition-colors w-full cursor-pointer"
                                 @onclick="() => ApplyTemplate(tpl)">
                             <div class="card-body p-4 gap-1">
                                 <div class="flex items-center gap-2 flex-wrap">
                                     <span class="font-semibold text-sm">@tpl.Name</span>
                                     @if (tpl.IsRecommended)
                                     {
-                                        <span class="badge badge-xs badge-primary">Recommended</span>
+                                        <span class="tint" style="--tint: var(--color-accent)">Recommended</span>
                                     }
                                 </div>
-                                <p class="text-xs opacity-60">@tpl.Description</p>
-                                <div class="flex flex-wrap gap-1 mt-1">
-                                    <span class="badge badge-xs badge-neutral">@FormatTrigger(tpl.Trigger)</span>
-                                    @if (!string.IsNullOrEmpty(tpl.MinSeverityStr))
-                                    {
-                                        <span class="badge badge-xs badge-neutral">≥ @tpl.MinSeverityStr</span>
-                                    }
-                                    @if (tpl.ThresholdCount.HasValue)
-                                    {
-                                        <span class="badge badge-xs badge-neutral">@tpl.ThresholdCount events / @tpl.ThresholdWindowMinutes m</span>
-                                    }
-                                    <span class="badge badge-xs badge-ghost">cooldown @tpl.CooldownMinutes m</span>
-                                </div>
+                                <p class="text-xs text-muted">@tpl.Description</p>
                             </div>
                         </button>
                     }
                 </div>
 
-                <div class="divider text-xs opacity-40">or</div>
-
-                <button class="btn btn-ghost btn-sm w-full" @onclick="() => ApplyTemplate(null)">
+                <button class="btn btn-sm w-full" @onclick="() => ApplyTemplate(null)">
                     Start from scratch
                 </button>
 
@@ -54,54 +49,57 @@
             else
             {
                 <form @onsubmit="Save" @onsubmit:preventDefault>
-                <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Rule Name</legend>
-                    <input class="input input-bordered w-full" @bind="form.Name" placeholder="e.g. Notify on new errors" />
-                </fieldset>
+                <label class="fieldset">
+                    <span class="fieldset-legend">Rule name</span>
+                    <input class="input w-full" @bind="form.Name" placeholder="e.g. Notify on new errors" />
+                </label>
 
-                <div class="grid grid-cols-2 gap-3">
-                    <fieldset class="fieldset">
-                        <legend class="fieldset-legend">Trigger</legend>
-                        <EnumSelect TEnum="AlertTrigger" @bind-Value="form.Trigger" Class="select select-bordered w-full" LabelSelector="FormatTrigger" />
-                    </fieldset>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label class="fieldset">
+                        <span class="fieldset-legend">Trigger</span>
+                        <EnumSelect TEnum="AlertTrigger" @bind-Value="form.Trigger" Class="select w-full" LabelSelector="FormatTrigger" />
+                    </label>
 
-                    <fieldset class="fieldset">
-                        <legend class="fieldset-legend">Channel</legend>
-                        <select class="select select-bordered w-full" @bind="form.SelectedChannelId">
+                    <label class="fieldset">
+                        <span class="fieldset-legend">Channel</span>
+                        <select class="select w-full" @bind="form.SelectedChannelId">
                             @foreach (var ch in Channels)
                             {
-                                <option value="@ch.Id">@ch.Name (@ch.Type)</option>
+                                <option value="@ch.Id">@ch.Label</option>
                             }
-                            <option value="-1">+ Create new channel...</option>
+                            @if (CanCreateChannel)
+                            {
+                                <option value="-1">Create a new channel…</option>
+                            }
                         </select>
-                    </fieldset>
+                    </label>
                 </div>
 
                 @if (form.SelectedChannelId == -1)
                 {
-                    <div class="border border-base-300 rounded-lg p-3 space-y-3 bg-base-200/50">
-                        <p class="text-xs font-semibold opacity-60 uppercase tracking-wide">New Channel</p>
-                        <fieldset class="fieldset">
-                            <legend class="fieldset-legend">Channel Name</legend>
-                            <input class="input input-bordered w-full" @bind="form.NewChannelName" placeholder="e.g. #alerts-prod" />
-                        </fieldset>
+                    <div class="border border-line rounded-field p-3 space-y-3 bg-base-200">
+                        <p class="font-semibold">New channel</p>
+                        <label class="fieldset">
+                            <span class="fieldset-legend">Channel name</span>
+                            <input class="input w-full" @bind="form.NewChannelName" placeholder="e.g. #alerts-prod" />
+                        </label>
 
-                        <fieldset class="fieldset">
-                            <legend class="fieldset-legend">Type</legend>
-                            <EnumSelect TEnum="AlertChannelType" @bind-Value="form.NewAlertChannelType" Class="select select-bordered w-full" />
-                        </fieldset>
+                        <label class="fieldset">
+                            <span class="fieldset-legend">Type</span>
+                            <EnumSelect TEnum="AlertChannelType" @bind-Value="form.NewAlertChannelType" Class="select w-full" />
+                        </label>
 
                         @if (form.NewAlertChannelType == AlertChannelType.Slack)
                         {
-                            <fieldset class="fieldset">
-                                <legend class="fieldset-legend">Slack Webhook URL</legend>
-                                <input class="input input-bordered w-full font-mono text-sm" @bind="form.SlackWebhookUrl"
+                            <label class="fieldset">
+                                <span class="fieldset-legend">Slack webhook URL</span>
+                                <input class="input w-full font-mono text-sm" @bind="form.SlackWebhookUrl"
                                        placeholder="https://hooks.slack.com/services/..." />
-                            </fieldset>
+                            </label>
 
-                            <details class="collapse collapse-arrow bg-base-200 rounded-box">
+                            <details class="collapse collapse-arrow bg-base-300 rounded-box">
                                 <summary class="collapse-title text-sm font-medium">How to get a Slack Webhook URL</summary>
-                                <div class="collapse-content text-sm space-y-2 opacity-80">
+                                <div class="collapse-content text-sm space-y-2 text-muted">
                                     <ol class="list-decimal list-inside space-y-1">
                                         <li>Go to <strong><a href="https://api.slack.com/apps" target="_blank">api.slack.com/apps</a></strong> and click <em>Create New App → From scratch</em>.</li>
                                         <li>Give it a name (e.g. "Sigil Alerts") and select your workspace.</li>
@@ -114,22 +112,22 @@
                         }
                         else if (form.NewAlertChannelType == AlertChannelType.Webhook)
                         {
-                            <fieldset class="fieldset">
-                                <legend class="fieldset-legend">Webhook URL</legend>
-                                <input class="input input-bordered w-full font-mono text-sm" @bind="form.WebhookUrl"
+                            <label class="fieldset">
+                                <span class="fieldset-legend">Webhook URL</span>
+                                <input class="input w-full font-mono text-sm" @bind="form.WebhookUrl"
                                        placeholder="https://example.com/webhook" />
-                            </fieldset>
-                            <fieldset class="fieldset">
-                                <legend class="fieldset-legend">HMAC Secret (optional)</legend>
-                                <input class="input input-bordered w-full font-mono text-sm" @bind="form.WebhookSecret"
+                            </label>
+                            <label class="fieldset">
+                                <span class="fieldset-legend">HMAC secret (optional)</span>
+                                <input class="input w-full font-mono text-sm" @bind="form.WebhookSecret"
                                        placeholder="Optional signing secret" />
-                            </fieldset>
+                            </label>
 
-                            <details class="collapse collapse-arrow bg-base-200 rounded-box">
+                            <details class="collapse collapse-arrow bg-base-300 rounded-box">
                                 <summary class="collapse-title text-sm font-medium">Webhook payload format</summary>
-                                <div class="collapse-content text-sm opacity-80 space-y-1">
+                                <div class="collapse-content text-muted space-y-1">
                                     <p>Sigil sends a <code>POST</code> request with a JSON body:</p>
-                                    <pre class="bg-base-300 rounded p-2 text-xs overflow-x-auto">{
+                                    <CodeSnippet Label="Example payload" Class="bg-base-300 rounded-field p-2 text-xs">{
   "trigger": "NewIssue",
   "rule": { "id": 1, "name": "..." },
   "issue": {
@@ -138,7 +136,7 @@
     "occurrence_count": 5, "url": "..."
   },
   "timestamp": "2025-01-01T00:00:00Z"
-}</pre>
+}</CodeSnippet>
                                     <p>If you set an HMAC secret, each request will include an <code>X-Sigil-Signature: sha256=…</code> header you can verify.</p>
                                 </div>
                             </details>
@@ -148,33 +146,33 @@
 
                 @if (form.Trigger == AlertTrigger.ThresholdExceeded)
                 {
-                    <div class="grid grid-cols-2 gap-3">
-                        <fieldset class="fieldset">
-                            <legend class="fieldset-legend">Event Count</legend>
-                            <input type="number" class="input input-bordered w-full" @bind="form.ThresholdCount" min="1" placeholder="e.g. 100" />
-                        </fieldset>
-                        <fieldset class="fieldset">
-                            <legend class="fieldset-legend">Time Window (minutes)</legend>
-                            <input type="number" class="input input-bordered w-full" @bind="form.ThresholdWindowMinutes" min="1" placeholder="e.g. 60" />
-                        </fieldset>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <label class="fieldset">
+                            <span class="fieldset-legend">Event count</span>
+                            <input type="number" class="input w-full" @bind="form.ThresholdCount" min="1" placeholder="e.g. 100" />
+                        </label>
+                        <label class="fieldset">
+                            <span class="fieldset-legend">Time window (minutes)</span>
+                            <input type="number" class="input w-full" @bind="form.ThresholdWindowMinutes" min="1" placeholder="e.g. 60" />
+                        </label>
                     </div>
                 }
 
-                <div class="grid grid-cols-2 gap-3">
-                    <fieldset class="fieldset">
-                        <legend class="fieldset-legend">Min Severity (optional)</legend>
-                        <select class="select select-bordered w-full" @bind="form.MinSeverityStr">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label class="fieldset">
+                        <span class="fieldset-legend">Min severity (optional)</span>
+                        <select class="select w-full" @bind="form.MinSeverityStr">
                             <option value="">Any</option>
                             @foreach (Severity s in Enum.GetValues<Severity>())
                             {
                                 <option value="@s">@s</option>
                             }
                         </select>
-                    </fieldset>
-                    <fieldset class="fieldset">
-                        <legend class="fieldset-legend">Cooldown (minutes)</legend>
-                        <input type="number" class="input input-bordered w-full" @bind="form.CooldownMinutes" min="0" />
-                    </fieldset>
+                    </label>
+                    <label class="fieldset">
+                        <span class="fieldset-legend">Cooldown (minutes)</span>
+                        <input type="number" class="input w-full" @bind="form.CooldownMinutes" min="0" />
+                    </label>
                 </div>
 
                 <label class="flex items-center gap-2 cursor-pointer">
@@ -190,7 +188,7 @@
                 <div class="modal-action">
                     <button type="button" class="btn btn-ghost" @onclick="Close">Cancel</button>
                     <button type="submit" class="btn btn-primary" disabled="@saving">
-                        @(saving ? "Saving…" : (EditingRule is null ? "Create" : "Save"))
+                        @(saving ? "Saving…" : (EditingRule is null ? "Create rule" : "Save"))
                     </button>
                 </div>
                 </form>
@@ -202,9 +200,16 @@
     [Parameter] public bool IsOpen { get; set; }
     [Parameter] public int ProjectId { get; set; }
     [Parameter] public AlertRuleResponse? EditingRule { get; set; }
-    [Parameter] public List<AlertChannelResponse> Channels { get; set; } = [];
+    [Parameter] public List<Channel> Channels { get; set; } = [];
+
+    /// <summary>Offers to add a channel, which only an administrator can.</summary>
+    [Parameter] public bool CanCreateChannel { get; set; }
+
     [Parameter] public EventCallback<AlertRuleResponse> OnSaved { get; set; }
     [Parameter] public EventCallback OnClosed { get; set; }
+
+    /// <summary>A channel a rule can send to.</summary>
+    public sealed record Channel(int Id, string Label);
 
     private FormModel form = new();
     private bool showTemplateStep;
@@ -261,8 +266,7 @@
         }
 
         saving = true;
-        error = "";
-        try
+        error = await Actions.TryAsync(async () =>
         {
             var channelId = form.SelectedChannelId;
 
@@ -272,16 +276,12 @@
                 var channelConfig = BuildNewChannelConfig();
                 if (channelConfig is null)
                 {
-                    error = "Please provide the required channel configuration.";
-                    saving = false;
-                    return;
+                    throw new ArgumentException(form.NewAlertChannelType == AlertChannelType.Slack ? "Enter the Slack webhook URL." : "Enter the webhook URL.");
                 }
 
                 if (string.IsNullOrWhiteSpace(form.NewChannelName))
                 {
-                    error = "Channel name is required.";
-                    saving = false;
-                    return;
+                    throw new ArgumentException("Enter a name for the channel.");
                 }
 
                 var newChannel = await ChannelService.CreateChannelAsync(
@@ -317,15 +317,8 @@
             }
 
             await OnSaved.InvokeAsync(result);
-        }
-        catch (Exception ex)
-        {
-            error = ex.Message;
-        }
-        finally
-        {
-            saving = false;
-        }
+        }, "The rule was not saved. Check the values and try again.") ?? "";
+        saving = false;
     }
 
     private Task Close() => OnClosed.InvokeAsync();
@@ -341,10 +334,10 @@
 
     private static string FormatTrigger(AlertTrigger t) => t switch
     {
-        AlertTrigger.NewIssue          => "New Issue",
-        AlertTrigger.IssueRegression   => "Issue Regression",
-        AlertTrigger.ThresholdExceeded => "Threshold Exceeded",
-        AlertTrigger.NewHighSeverity   => "New High-Severity Issue",
+        AlertTrigger.NewIssue          => "New issue",
+        AlertTrigger.IssueRegression   => "Issue regression",
+        AlertTrigger.ThresholdExceeded => "Threshold exceeded",
+        AlertTrigger.NewHighSeverity   => "New high-severity issue",
         _                              => t.ToString()
     };
 
@@ -360,38 +353,38 @@
 
     private static readonly List<AlertTemplate> Templates =
     [
-        new("New Issue",
+        new("New issue",
             "Alert every time a brand-new issue appears in your project.",
             AlertTrigger.NewIssue,
             IsRecommended: true,
             CooldownMinutes: 30),
 
-        new("New Error (or worse)",
+        new("New error or worse",
             "Alert only for new issues with Error or Fatal severity.",
             AlertTrigger.NewIssue,
             MinSeverityStr: "Error",
             CooldownMinutes: 15,
             IsRecommended: true),
 
-        new("New Fatal Issue",
+        new("New fatal issue",
             "Immediate alert for any new Fatal-severity issue.",
             AlertTrigger.NewHighSeverity,
             MinSeverityStr: "Fatal",
             CooldownMinutes: 5),
 
-        new("Issue Regression",
+        new("Issue regression",
             "Alert when a previously resolved issue starts occurring again.",
             AlertTrigger.IssueRegression,
             CooldownMinutes: 30),
 
-        new("Error Spike",
+        new("Error spike",
             "Alert when an issue sees 50 or more events within an hour.",
             AlertTrigger.ThresholdExceeded,
             ThresholdCount: 50,
             ThresholdWindowMinutes: 60,
             CooldownMinutes: 60),
 
-        new("High-Frequency Spike",
+        new("Fast error spike",
             "Alert when an issue sees 200 or more events within 10 minutes.",
             AlertTrigger.ThresholdExceeded,
             ThresholdCount: 200,

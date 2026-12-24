@@ -2,98 +2,58 @@
 @implements IAsyncDisposable
 @attribute [Authorize]
 @using Sigil.Application.Models.Auth
+@using Sigil.Server.Client.Services
+@inject ActionRunner Actions
+@inject ToastService Toasts
 @inject IPasskeyService PasskeyService
 @inject IJSRuntime JS
 
 <PageTitle>Passkeys — Sigil</PageTitle>
 
-<div class="max-w-2xl mx-auto p-6">
-    <h1 class="text-2xl font-bold mb-6">Passkey Management</h1>
-    <p class="text-sm opacity-70 mb-6">
-        Passkeys let you sign in with your fingerprint, face, or device PIN instead of a password.
-        They work with Windows Hello, iCloud Keychain, Android, and password managers like Bitwarden.
-    </p>
+<PageHeader Title="Passkeys" Description="Sign in with your fingerprint, face or device PIN instead of a password." />
 
-    @if (!string.IsNullOrEmpty(_message))
+<div class="max-w-3xl space-y-8">
+    <form class="panel p-4 flex flex-wrap gap-3 items-end" @onsubmit="RegisterPasskey" @onsubmit:preventDefault>
+        <div class="flex-1 basis-60">
+            <label class="fieldset-legend" for="passkey-name">Name</label>
+            <input id="passkey-name" type="text" class="input w-full" placeholder="Laptop, phone or password manager" @bind="_newPasskeyName" @bind:event="oninput" />
+        </div>
+        <button type="submit" class="btn btn-primary" disabled="@(_registering || string.IsNullOrWhiteSpace(_newPasskeyName))">@(_registering ? "Waiting for your device…" : "Add passkey")</button>
+    </form>
+
+    @if (_passkeys is null)
     {
-        <div class="alert @(_isError ? "alert-error" : "alert-success") mb-4">@_message</div>
+        <SkeletonRows Count="2" />
     }
-
-    <div class="card bg-base-100 mb-6">
-        <div class="card-body">
-            <h2 class="card-title text-lg">Register a new passkey</h2>
-            <form class="flex gap-2 items-end" @onsubmit="RegisterPasskey" @onsubmit:preventDefault>
-                <fieldset class="fieldset flex-1">
-                    <legend class="fieldset-legend">Passkey name</legend>
-                    <input type="text" class="input w-full" placeholder="e.g. Laptop, Phone, Bitwarden"
-                           @bind="_newPasskeyName" @bind:event="oninput"/>
-                </fieldset>
-                <button type="submit" class="btn btn-primary mb-1" disabled="@(_registering || string.IsNullOrWhiteSpace(_newPasskeyName))">
-                    @if (_registering)
-                    {
-                        <span class="loading loading-spinner loading-sm"></span>
-                    }
-                    Register
-                </button>
-            </form>
-        </div>
-    </div>
-
-    <h2 class="text-lg font-semibold mb-3">Your passkeys</h2>
-
-    @if (_loading)
+    else if (_passkeys.Count == 0)
     {
-        <div class="flex justify-center p-8">
-            <span class="loading loading-spinner loading-lg"></span>
-        </div>
-    }
-    else if (_passkeys is null || _passkeys.Count == 0)
-    {
-        <div class="text-center py-8 opacity-60">
-            No passkeys registered yet. Add one above to enable passwordless sign-in.
-        </div>
+        <div class="panel"><EmptyState Icon="fingerprint" Title="No passkeys yet" Description="They work with Windows Hello, iCloud Keychain, Android and password managers such as Bitwarden." /></div>
     }
     else
     {
-        <div class="overflow-x-auto">
-            <table class="table">
-                <thead>
-                    <tr>
-                        <th>Name</th>
-                        <th>Created</th>
-                        <th>Last Used</th>
-                        <th></th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var pk in _passkeys)
-                    {
-                        <tr>
-                            <td class="font-medium">@pk.DisplayName</td>
-                            <td class="text-sm opacity-70">@pk.CreatedAt.ToLocalTime().ToString("MMM d, yyyy")</td>
-                            <td class="text-sm opacity-70">@(pk.LastUsedAt?.ToLocalTime().ToString("MMM d, yyyy h:mm tt") ?? "Never")</td>
-                            <td>
-                                <button class="btn btn-ghost btn-sm text-error" @onclick="() => DeletePasskey(pk.Id)"
-                                        disabled="@_deleting">
-                                    Delete
-                                </button>
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
+        <ul class="panel divide-y divide-line">
+            @foreach (var passkey in _passkeys)
+            {
+                <li class="flex items-center gap-3 px-4 py-3">
+                    <Icon Name="fingerprint" Class="size-5 text-muted" />
+                    <div class="flex-1 min-w-0">
+                        <div class="font-medium truncate">@passkey.DisplayName</div>
+                        <div class="text-muted">
+                            Added @passkey.CreatedAt.ToLocalTime().ToString("MMM d, yyyy"),
+                            @(passkey.LastUsedAt is { } usedAt ? $"last used {usedAt.ToLocalTime():MMM d, yyyy}" : "never used")
+                        </div>
+                    </div>
+                    <button type="button" class="btn btn-ghost btn-xs text-error" @onclick="() => DeletePasskey(passkey)">Delete</button>
+                </li>
+            }
+        </ul>
     }
 </div>
 
 @code {
     private List<PasskeyInfo>? _passkeys;
     private string _newPasskeyName = "";
-    private string? _message;
-    private bool _isError;
-    private bool _loading = true;
     private bool _registering;
-    private bool _deleting;
     private IJSObjectReference? _module;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -107,22 +67,9 @@
 
     private async Task LoadPasskeys()
     {
-        _loading = true;
+        await Actions.RunAsync(async () => { _passkeys = await PasskeyService.GetPasskeysAsync(Guid.Empty); }, "Could not load your passkeys.");
+        _passkeys ??= [];
         StateHasChanged();
-        try
-        {
-            _passkeys = await PasskeyService.GetPasskeysAsync(Guid.Empty);
-        }
-        catch
-        {
-            _passkeys = [];
-            ShowMessage("Failed to load passkeys.", true);
-        }
-        finally
-        {
-            _loading = false;
-            StateHasChanged();
-        }
     }
 
     private async Task RegisterPasskey()
@@ -130,7 +77,6 @@
         if (string.IsNullOrWhiteSpace(_newPasskeyName) || _module is null) return;
 
         _registering = true;
-        _message = null;
         StateHasChanged();
 
         try
@@ -138,7 +84,7 @@
             var supported = await _module.InvokeAsync<bool>("isWebAuthnSupported");
             if (!supported)
             {
-                ShowMessage("Passkeys are not supported by your browser.", true);
+                Toasts.Error("This browser does not support passkeys.");
                 return;
             }
 
@@ -151,7 +97,7 @@
             }
             catch (JSException)
             {
-                ShowMessage("Passkey registration was cancelled.", true);
+                Toasts.Error("Passkey registration was cancelled.");
                 return;
             }
 
@@ -164,17 +110,17 @@
             if (result.Succeeded)
             {
                 _newPasskeyName = "";
-                ShowMessage("Passkey registered successfully!", false);
+                Toasts.Success("Passkey registered.");
                 await LoadPasskeys();
             }
             else
             {
-                ShowMessage(result.Errors.FirstOrDefault() ?? "Registration failed.", true);
+                Toasts.Error(result.Errors.FirstOrDefault() ?? "Registration failed.");
             }
         }
-        catch (Exception ex)
+        catch (HttpRequestException)
         {
-            ShowMessage($"Error: {ex.Message}", true);
+            Toasts.Error("The passkey was not registered. Try again.");
         }
         finally
         {
@@ -183,41 +129,16 @@
         }
     }
 
-    private async Task DeletePasskey(int id)
+    private async Task DeletePasskey(PasskeyInfo passkey)
     {
-        _deleting = true;
-        _message = null;
-        StateHasChanged();
-
-        try
-        {
-            var deleted = await PasskeyService.DeletePasskeyAsync(Guid.Empty, id);
-            if (deleted)
-            {
-                ShowMessage("Passkey deleted.", false);
-                await LoadPasskeys();
-            }
-            else
-            {
-                ShowMessage("Failed to delete passkey.", true);
-            }
-        }
-        catch (Exception ex)
-        {
-            ShowMessage($"Error: {ex.Message}", true);
-        }
-        finally
-        {
-            _deleting = false;
-            StateHasChanged();
-        }
+        var deleted = await Actions.ConfirmAndRunAsync(
+            new ConfirmRequest($"Delete {passkey.DisplayName}?", "You can no longer sign in with it. Your password keeps working.", "Delete passkey"),
+            () => PasskeyService.DeletePasskeyAsync(Guid.Empty, passkey.Id), "The passkey was not deleted.", "Passkey deleted.");
+        if (deleted)
+            await LoadPasskeys();
     }
 
-    private void ShowMessage(string message, bool isError)
-    {
-        _message = message;
-        _isError = isError;
-    }
+
 
     async ValueTask IAsyncDisposable.DisposeAsync()
     {

@@ -1,12 +1,13 @@
 using Microsoft.EntityFrameworkCore;
 using Sigil.Application.Interfaces;
+using Sigil.Application.Services;
 using Sigil.Application.Models.Issues;
 using Sigil.Domain.Entities;
 using Sigil.Domain.Enums;
 
 namespace Sigil.Infrastructure.Persistence;
 
-internal class BookmarkService(SigilDbContext dbContext, IDateTime dateTime, IIssueActivityLogger activityService) : IBookmarkService
+internal class BookmarkService(SigilDbContext dbContext, IDateTime dateTime, IIssueActivityLogger activityService, IProjectAccessService projectAccess) : IBookmarkService
 {
     public async Task<bool> ToggleBookmarkAsync(int issueId, Guid userId)
     {
@@ -46,8 +47,10 @@ internal class BookmarkService(SigilDbContext dbContext, IDateTime dateTime, IIs
 
     public async Task<List<IssueSummary>> GetBookmarkedIssuesAsync(Guid userId)
     {
+        // A bookmark outlives the membership that allowed it
+        var visible = await projectAccess.GetVisibleProjectIdsAsync();
         var bookmarkedIssues = await dbContext.UserIssueStates
-            .Where(s => s.UserId == userId && s.IsBookmarked)
+            .Where(s => s.UserId == userId && s.IsBookmarked && visible.Contains(s.Issue!.ProjectId))
             .Include(s => s.Issue!.AssignedTo)
             .Include(s => s.Issue!.MergeSet)
             .OrderByDescending(s => s.Issue!.LastSeen)
@@ -55,7 +58,7 @@ internal class BookmarkService(SigilDbContext dbContext, IDateTime dateTime, IIs
             .ToListAsync();
 
         return bookmarkedIssues.Select(i => new IssueSummary(
-            i.Id, i.Title, i.ExceptionType, i.Culprit,
+            i.Id, IssueTitle.Display(i.Title, i.SuggestedEventMessage), i.ExceptionType, LoggingFrames.DisplayCulprit(i.Culprit),
             i.Status, i.Priority,
             i.MergeSet?.Level ?? i.Level,
             i.MergeSet?.FirstSeen ?? i.FirstSeen,
@@ -67,23 +70,13 @@ internal class BookmarkService(SigilDbContext dbContext, IDateTime dateTime, IIs
 
     public async Task RecordIssueViewAsync(int issueId, Guid userId)
     {
-        var state = await dbContext.UserIssueStates.AsTracking()
-            .FirstOrDefaultAsync(s => s.UserId == userId && s.IssueId == issueId);
-
-        if (state is not null)
-        {
-            state.LastViewedAt = dateTime.UtcNow;
-        }
-        else
-        {
-            dbContext.UserIssueStates.Add(new UserIssueState
-            {
-                UserId = userId,
-                IssueId = issueId,
-                LastViewedAt = dateTime.UtcNow
-            });
-        }
-
-        await dbContext.SaveChangesAsync();
+        // An upsert, because the same issue can be opened in several tabs at once
+        var now = dateTime.UtcNow;
+        await dbContext.Database.ExecuteSqlAsync(
+            $"""
+             INSERT INTO "UserIssueStates" ("UserId", "IssueId", "IsBookmarked", "LastViewedAt")
+             VALUES ({userId}, {issueId}, FALSE, {now})
+             ON CONFLICT ("UserId", "IssueId") DO UPDATE SET "LastViewedAt" = EXCLUDED."LastViewedAt"
+             """);
     }
 }

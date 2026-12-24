@@ -23,8 +23,14 @@ public class IssueTrackerConfigsController(IIssueTrackerService issueTrackerServ
     [HttpPost]
     public async Task<IActionResult> Create(int projectId, [FromBody] CreateTrackerConfigRequest request)
     {
-        var created = await issueTrackerService.AddConfigAsync(projectId, request);
-        return StatusCode(201, created);
+        try
+        {
+            return StatusCode(201, await issueTrackerService.AddConfigAsync(projectId, request));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new { error = ex.Message });
+        }
     }
 
     [Authorize(Policy = SigilPermissions.CanManageProject)]

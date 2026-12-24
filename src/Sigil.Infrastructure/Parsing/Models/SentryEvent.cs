@@ -8,6 +8,7 @@ internal class SentryEvent
 {
     public string? EventId { get; set; }
 
+    [JsonConverter(typeof(SentryTimestampConverter))]
     public DateTime? Timestamp { get; set; }
 
     public string? Platform { get; set; }
@@ -48,6 +49,5 @@ internal class SentryEvent
 
     public SentrySdkInfo? Sdk { get; set; }
 
-    public SentryRequest? Request { get; set; }
-    
+    // The request is left out on purpose: SDKs send it in several shapes, and EventPayloadReader reads it for display
 }

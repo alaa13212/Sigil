@@ -1,126 +1,93 @@
 @page "/settings/api-tokens"
 @attribute [Authorize]
 @using Sigil.Application.Models.ApiTokens
+@using Sigil.Server.Client.Services
+@inject ActionRunner Actions
 @inject IApiTokenService TokenService
 
-<PageTitle>API Tokens — Sigil</PageTitle>
+<PageTitle>API tokens — Sigil</PageTitle>
 
-<div class="max-w-3xl mx-auto p-6">
-    <h1 class="text-2xl font-bold mb-2">API Tokens</h1>
-    <p class="text-sm opacity-70 mb-6">
-        API tokens let scripts read data from Sigil. Send one as an
-        <code>Authorization: Bearer &lt;token&gt;</code> header. Tokens are read-only:
-        they never authorize a request that changes data.
-    </p>
+<PageHeader Title="API tokens" Description="Let a script read data from Sigil. A token can read what you can, and never changes anything." />
 
-    @if (!string.IsNullOrEmpty(_message))
-    {
-        <div class="alert @(_isError ? "alert-error" : "alert-success") mb-4">@_message</div>
-    }
-
+<div class="max-w-4xl space-y-8">
     @if (_createdToken is not null)
     {
-        <div class="card bg-base-100 border border-warning mb-6">
-            <div class="card-body">
-                <h2 class="card-title text-lg">Copy your token now</h2>
-                <p class="text-sm opacity-70">This is the only time the token is shown. It cannot be recovered later.</p>
-                <div class="flex items-center gap-2">
-                    <code class="flex-1 break-all bg-base-200 rounded p-2 text-sm">@_createdToken</code>
-                    <CopyButton Text="@_createdToken" Label="Copy" Class="btn btn-primary btn-sm" />
-                </div>
-                <div>
-                    <button class="btn btn-ghost btn-sm" @onclick="DismissCreatedToken">Done</button>
-                </div>
+        <section class="panel p-4 space-y-3 max-w-2xl" role="status">
+            <div>
+                <h2 class="font-semibold flex items-center gap-2"><Icon Name="circle-check" Class="size-4 text-success" />Copy your new token now</h2>
+                <p class="text-muted">It is shown only once.</p>
             </div>
-        </div>
+            <div class="join w-full">
+                <input readonly value="@_createdToken" aria-label="New token" class="input join-item flex-1 min-w-0 font-mono text-xs" />
+                <CopyButton Text="@_createdToken" Class="btn btn-primary join-item" />
+            </div>
+            <p class="text-muted">Send it as the header <code class="font-mono">Authorization: Bearer &lt;token&gt;</code>.</p>
+            <button type="button" class="btn btn-sm" @onclick="DismissCreatedToken">Done</button>
+        </section>
     }
 
-    <div class="card bg-base-100 mb-6">
-        <div class="card-body">
-            <h2 class="card-title text-lg">Create a token</h2>
-            <form class="flex gap-2 items-end" @onsubmit="CreateToken" @onsubmit:preventDefault>
-                <fieldset class="fieldset flex-1">
-                    <legend class="fieldset-legend">Token name</legend>
-                    <input type="text" class="input w-full" placeholder="e.g. Grafana dashboard"
-                           @bind="_newTokenName" @bind:event="oninput"/>
-                </fieldset>
-                <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Expires</legend>
-                    <select class="select" @bind="_expiryChoice">
-                        <option value="never">Never</option>
-                        <option value="30">30 days</option>
-                        <option value="90">90 days</option>
-                        <option value="365">1 year</option>
-                    </select>
-                </fieldset>
-                <button type="submit" class="btn btn-primary mb-1" disabled="@(_creating || string.IsNullOrWhiteSpace(_newTokenName))">
-                    @if (_creating)
-                    {
-                        <span class="loading loading-spinner loading-sm"></span>
-                    }
-                    Create
-                </button>
-            </form>
+    <form class="panel p-4 flex flex-wrap gap-3 items-end" @onsubmit="CreateToken" @onsubmit:preventDefault>
+        <div class="flex-1 basis-60">
+            <label class="fieldset-legend" for="token-name">Name</label>
+            <input id="token-name" type="text" class="input w-full" placeholder="Grafana dashboard" @bind="_newTokenName" @bind:event="oninput" />
         </div>
-    </div>
+        <div>
+            <label class="fieldset-legend" for="token-expiry">Expires</label>
+            <select id="token-expiry" class="select w-36" @bind="_expiryChoice">
+                <option value="never">Never</option>
+                <option value="30">In 30 days</option>
+                <option value="90">In 90 days</option>
+                <option value="365">In a year</option>
+            </select>
+        </div>
+        <button type="submit" class="btn btn-primary" disabled="@(_creating || string.IsNullOrWhiteSpace(_newTokenName))">@(_creating ? "Creating…" : "Create token")</button>
+    </form>
 
-    <h2 class="text-lg font-semibold mb-3">Your tokens</h2>
-
-    @if (_loading)
+    @if (_tokens is null)
     {
-        <div class="flex justify-center p-8">
-            <span class="loading loading-spinner loading-lg"></span>
-        </div>
+        <SkeletonRows Count="3" />
     }
-    else if (_tokens is null || _tokens.Count == 0)
+    else if (_tokens.Count == 0)
     {
-        <div class="text-center py-8 opacity-60">
-            No API tokens yet. Create one above to let a script read your data.
-        </div>
+        <div class="panel"><EmptyState Icon="key-round" Title="No tokens yet" Description="Name one after the script that will use it, so you know what breaks when you revoke it." /></div>
     }
     else
     {
-        <div class="overflow-x-auto">
+        <div class="panel overflow-x-auto">
             <table class="table">
                 <thead>
                     <tr>
                         <th>Name</th>
-                        <th>Created</th>
-                        <th>Last Used</th>
-                        <th>Expires</th>
                         <th>Status</th>
+                        <th class="max-sm:hidden">Last used</th>
+                        <th class="max-md:hidden">Created</th>
+                        <th class="max-md:hidden">Expires</th>
                         <th></th>
                     </tr>
                 </thead>
                 <tbody>
                     @foreach (var token in _tokens)
                     {
+                        var (label, color) = State(token);
                         <tr>
-                            <td class="font-medium">@token.Name</td>
-                            <td class="text-sm opacity-70">@token.CreatedAt.ToLocalTime().ToString("MMM d, yyyy")</td>
-                            <td class="text-sm opacity-70">@(token.LastUsedAt?.ToLocalTime().ToString("MMM d, yyyy h:mm tt") ?? "Never")</td>
-                            <td class="text-sm opacity-70">@(token.ExpiresAt?.ToLocalTime().ToString("MMM d, yyyy") ?? "Never")</td>
-                            <td class="text-sm">
-                                @if (token.RevokedAt is not null)
+                            <td class="w-full font-medium">@token.Name</td>
+                            <td><span class="tint" style="--tint: @color">@label</span></td>
+                            <td class="text-muted whitespace-nowrap max-sm:hidden">
+                                @if (token.LastUsedAt is { } lastUsedAt)
                                 {
-                                    <span class="badge badge-ghost">Revoked</span>
-                                }
-                                else if (token.ExpiresAt is not null && token.ExpiresAt <= DateTime.UtcNow)
-                                {
-                                    <span class="badge badge-ghost">Expired</span>
+                                    <RelativeTime Value="lastUsedAt" />
                                 }
                                 else
                                 {
-                                    <span class="badge badge-success badge-outline">Active</span>
+                                    <span>Never</span>
                                 }
                             </td>
-                            <td>
+                            <td class="text-muted whitespace-nowrap max-md:hidden">@token.CreatedAt.ToLocalTime().ToString("MMM d, yyyy")</td>
+                            <td class="text-muted whitespace-nowrap max-md:hidden">@(token.ExpiresAt?.ToLocalTime().ToString("MMM d, yyyy") ?? "Never")</td>
+                            <td class="text-right">
                                 @if (token.RevokedAt is null)
                                 {
-                                    <button class="btn btn-ghost btn-sm text-error" @onclick="() => RevokeToken(token.Id)"
-                                            disabled="@_revoking">
-                                        Revoke
-                                    </button>
+                                    <button type="button" class="btn btn-ghost btn-xs text-error" @onclick="() => RevokeToken(token)">Revoke</button>
                                 }
                             </td>
                         </tr>
@@ -136,11 +103,7 @@
     private string _newTokenName = "";
     private string _expiryChoice = "never";
     private string? _createdToken;
-    private string? _message;
-    private bool _isError;
-    private bool _loading = true;
     private bool _creating;
-    private bool _revoking;
 
     protected override async Task OnInitializedAsync()
     {
@@ -149,78 +112,34 @@
 
     private async Task LoadTokens()
     {
-        _loading = true;
-        StateHasChanged();
-        try
-        {
-            _tokens = await TokenService.ListAsync(Guid.Empty);
-        }
-        catch (Exception ex)
-        {
-            _tokens = [];
-            ShowMessage($"Error: {ex.Message}", true);
-        }
-        finally
-        {
-            _loading = false;
-            StateHasChanged();
-        }
+        await Actions.RunAsync(async () => { _tokens = await TokenService.ListAsync(Guid.Empty); }, "Could not load your tokens.");
+        _tokens ??= [];
     }
 
     private async Task CreateToken()
     {
-        if (string.IsNullOrWhiteSpace(_newTokenName)) return;
-
         _creating = true;
-        _message = null;
-        StateHasChanged();
-
-        try
+        if (await Actions.RunAsync(async () => { _createdToken = (await TokenService.CreateAsync(Guid.Empty, _newTokenName.Trim(), ResolveExpiry())).Token; }, "The token was not created. Try again."))
         {
-            var created = await TokenService.CreateAsync(Guid.Empty, _newTokenName.Trim(), ResolveExpiry());
-            _createdToken = created.Token;
             _newTokenName = "";
             await LoadTokens();
         }
-        catch (Exception ex)
-        {
-            ShowMessage($"Error: {ex.Message}", true);
-        }
-        finally
-        {
-            _creating = false;
-            StateHasChanged();
-        }
+        _creating = false;
     }
 
-    private async Task RevokeToken(int id)
+    private async Task RevokeToken(ApiTokenSummary token)
     {
-        _revoking = true;
-        _message = null;
-        StateHasChanged();
-
-        try
-        {
-            if (await TokenService.RevokeAsync(Guid.Empty, id))
-            {
-                ShowMessage("Token revoked.", false);
-                await LoadTokens();
-            }
-            else
-            {
-                ShowMessage("Failed to revoke the token.", true);
-            }
-        }
-        catch (Exception ex)
-        {
-            ShowMessage($"Error: {ex.Message}", true);
-        }
-        finally
-        {
-            _revoking = false;
-            StateHasChanged();
-        }
+        var revoked = await Actions.ConfirmAndRunAsync(
+            new ConfirmRequest($"Revoke {token.Name}?", "Scripts that use this token stop working at once. This cannot be undone.", "Revoke token"),
+            () => TokenService.RevokeAsync(Guid.Empty, token.Id), "The token was not revoked.", "Token revoked.");
+        if (revoked)
+            await LoadTokens();
     }
+
+    private static (string Label, string Color) State(ApiTokenSummary token) =>
+        token.RevokedAt is not null ? ("Revoked", "var(--muted)")
+        : token.ExpiresAt <= DateTime.UtcNow ? ("Expired", "var(--muted)")
+        : ("Active", "var(--color-success)");
 
     private void DismissCreatedToken()
     {
@@ -233,11 +152,5 @@
             return null;
 
         return DateTime.UtcNow.AddDays(days);
-    }
-
-    private void ShowMessage(string message, bool isError)
-    {
-        _message = message;
-        _isError = isError;
     }
 }

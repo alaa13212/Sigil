@@ -1,30 +1,24 @@
 @using Sigil.Application.Models.Shared
 
-<fieldset class="fieldset">
-    <legend class="fieldset-legend">Date range (UTC)</legend>
-    <div class="flex flex-wrap items-center gap-2">
-        <div class="join">
-            @foreach (var preset in Presets)
-            {
-                <button type="button" class="join-item btn btn-sm @(activePreset == preset.Key ? "btn-primary" : "")"
-                        @onclick="() => SelectPresetAsync(preset.Key)">@preset.Label</button>
-            }
-        </div>
-        @if (activePreset == PresetKey.Custom)
+<div class="flex flex-wrap items-center gap-2">
+    <div class="join" role="group" aria-label="Date range (UTC)">
+        @foreach (var preset in Presets)
         {
-            <div class="join">
-                <input type="date" class="input input-sm join-item w-40" aria-label="From date (UTC)"
-                       value="@sinceDate" @onchange="OnSinceDateChanged" />
-                <input type="date" class="input input-sm join-item w-40" aria-label="To date (UTC)"
-                       value="@untilDate" @onchange="OnUntilDateChanged" />
-            </div>
-        }
-        @if (IsSet)
-        {
-            <button type="button" class="btn btn-ghost btn-xs" @onclick="ClearAsync" title="Clear date range">Clear</button>
+            <button type="button" class="join-item btn btn-sm font-normal @(activePreset == preset.Key ? "btn-primary" : "bg-base-100 border-line")"
+                    aria-pressed="@(activePreset == preset.Key ? "true" : "false")"
+                    @onclick="() => TogglePresetAsync(preset.Key)">@preset.Label</button>
         }
     </div>
-</fieldset>
+    @if (activePreset == PresetKey.Custom)
+    {
+        <div class="join">
+            <input type="date" class="input input-sm join-item w-36" aria-label="From date (UTC)"
+                   value="@sinceDate" @onchange="OnSinceDateChanged" />
+            <input type="date" class="input input-sm join-item w-36" aria-label="To date (UTC)"
+                   value="@untilDate" @onchange="OnUntilDateChanged" />
+        </div>
+    }
+</div>
 
 @code {
     [Parameter] public DateTimeOffset? Since { get; set; }
@@ -48,8 +42,6 @@
     private PresetKey activePreset = PresetKey.None;
     private string sinceDate = "";
     private string untilDate = "";
-
-    private bool IsSet => Since.HasValue || Until.HasValue;
 
     protected override void OnParametersSet()
     {
@@ -77,6 +69,9 @@
 
         return PresetKey.Custom;
     }
+
+    /// <summary>Selects a range, or clears it when it is already the selected one.</summary>
+    private Task TogglePresetAsync(PresetKey key) => key == activePreset ? ClearAsync() : SelectPresetAsync(key);
 
     private async Task SelectPresetAsync(PresetKey key)
     {

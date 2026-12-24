@@ -1,0 +1,15 @@
+@* A titled group of settings on one surface. *@
+<section class="panel p-4 sm:p-5">
+    <h2 class="font-semibold">@Title</h2>
+    @if (!string.IsNullOrEmpty(Description))
+    {
+        <p class="text-muted max-w-[70ch] mt-0.5">@Description</p>
+    }
+    <div class="mt-4 space-y-4">@ChildContent</div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public string? Description { get; set; }
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+}

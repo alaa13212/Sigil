@@ -1,7 +1,7 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
-using NpgsqlTypes;
 using Sigil.Application.Interfaces;
+using Sigil.Application.Services;
 using Sigil.Application.Models;
 using Sigil.Application.Models.Common;
 using Sigil.Application.Models.Events;
@@ -116,75 +116,14 @@ internal class IssueService(
 
     public async Task<(List<Issue> Items, int TotalCount)> GetIssuesAsync(int projectId, IssueQueryParams query)
     {
-        ValidateDateRange(query);
-
-        IQueryable<Issue> q = dbContext.Issues
-            .Where(i => i.ProjectId == projectId)
-            .Where(i => i.MergeSetId == null || i.MergeSet!.PrimaryIssueId == i.Id);
-
-        if (query.Status.HasValue)
-            q = q.Where(i => i.Status == query.Status.Value);
-
-        if (query.Priority.HasValue)
-            q = q.Where(i => i.Priority == query.Priority.Value);
-
-        if (query.Level.HasValue)
-            q = q.Where(i => i.Level == query.Level.Value);
-
-        if (query.AssignedToId.HasValue)
-            q = q.Where(i => i.AssignedToId == query.AssignedToId.Value);
-
-        if (query.BookmarkedByUserId.HasValue)
-            q = q.Where(i => dbContext.UserIssueStates.Any(s => s.IssueId == i.Id && s.UserId == query.BookmarkedByUserId.Value && s.IsBookmarked));
-
-        if (query.Since.HasValue)
-            q = q.Where(i => i.LastSeen >= query.Since.Value.UtcDateTime);
-
-        if (query.Until.HasValue)
-            q = q.Where(i => i.LastSeen <= query.Until.Value.UtcDateTime);
-
         var criteria = IssueSearchParser.ParseCriteria(query.Search);
-        bool hasFullTextSearch = !string.IsNullOrEmpty(criteria.FreeText);
-        string? prefixQuery = null;
-        if (hasFullTextSearch)
-        {
-            prefixQuery = SearchService.BuildPrefixQuery(criteria.FreeText!);
-            q = q.Where(i => EF.Property<NpgsqlTsVector>(i, "SearchVector").Matches(EF.Functions.ToTsQuery("simple", prefixQuery)));
-        }
-        foreach (var (tagKey, tagValue) in criteria.TagFilters)
-        {
-            q = q.Where(i => i.Tags.Any(t => EF.Functions.ILike(t.TagValue!.TagKey!.Key, tagKey) && EF.Functions.ILike(t.TagValue.Value, tagValue)));
-        }
-        foreach (var release in criteria.Releases)
-        {
-            q = q.Where(i => i.Events.Any(e => e.Release != null && EF.Functions.ILike(e.Release!.RawName, release)));
-        }
-        q = criteria.Assignment switch
-        {
-            IssueAssignmentFilter.Assigned => q.Where(i => i.AssignedToId != null),
-            IssueAssignmentFilter.Unassigned => q.Where(i => i.AssignedToId == null),
-            _ => q,
-        };
-        if (criteria.Bookmarked)
-        {
-            q = query.BookmarkedByUserId is { } bookmarkUserId
-                ? q.Where(i => dbContext.UserIssueStates.Any(s => s.IssueId == i.Id && s.UserId == bookmarkUserId && s.IsBookmarked))
-                : q.Where(_ => false);
-        }
-        if (criteria.Unviewed)
-        {
-            q = query.ViewerUserId is { } viewerUserId
-                ? q.Where(i => !dbContext.UserIssueStates.Any(s => s.IssueId == i.Id && s.UserId == viewerUserId && s.LastViewedAt >= i.LastChangedAt))
-                : q.Where(_ => false);
-        }
+        var q = FilterIssues(projectId, query, criteria);
 
         int totalCount = await q.CountAsync();
 
-        if (hasFullTextSearch)
+        if (!string.IsNullOrEmpty(criteria.FreeText))
         {
-            // ReSharper disable EntityFramework.ClientSideDbFunctionCall
-            q = q.OrderByDescending(i => EF.Property<NpgsqlTsVector>(i, "SearchVector").Rank(EF.Functions.ToTsQuery("simple", prefixQuery!)));
-            // ReSharper enable EntityFramework.ClientSideDbFunctionCall
+            q = q.OrderByRelevance(criteria.FreeText);
         }
         else
         {
@@ -216,6 +155,118 @@ internal class IssueService(
             .ToListAsync();
 
         return (items, totalCount);
+    }
+
+    public async Task<IssueStatusCounts> GetStatusCountsAsync(int projectId, IssueQueryParams query)
+    {
+        var criteria = IssueSearchParser.ParseCriteria(query.Search);
+
+        var counts = await FilterIssues(projectId, query with { Status = null }, criteria)
+            .GroupBy(i => i.Status)
+            .Select(g => new { Status = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.Status, x => x.Count);
+
+        return new IssueStatusCounts(counts);
+    }
+
+    public async Task<IssueListChanges> GetChangesAsync(int projectId, IssueQueryParams query, DateTime? since)
+    {
+        var criteria = IssueSearchParser.ParseCriteria(query.Search);
+
+        // An event moves LastSeen, while a comment or a status change only moves LastChangedAt
+        var changedAt = FilterIssues(projectId, query, criteria)
+            .Select(i => new { LastSeen = i.MergeSet != null ? i.MergeSet.LastSeen : i.LastSeen, i.LastChangedAt })
+            .Select(i => i.LastSeen > i.LastChangedAt ? i.LastSeen : i.LastChangedAt);
+
+        var latest = await changedAt.MaxAsync(at => (DateTime?)at);
+        var updated = since is { } instant ? await changedAt.CountAsync(at => at > instant) : 0;
+
+        return new IssueListChanges(latest, updated);
+    }
+
+    public async Task<Dictionary<int, int>> GetAffectedUserCountsAsync(int projectId, List<int> issueIds)
+    {
+        if (issueIds.Count == 0) return [];
+
+        // Pairs of a listed issue and an issue whose events count for it: itself, or every member of the set it leads
+        var sources =
+            from listed in dbContext.Issues
+            where listed.ProjectId == projectId && issueIds.Contains(listed.Id)
+            from source in dbContext.Issues
+            where source.Id == listed.Id ||
+                  (listed.MergeSetId != null && listed.MergeSet!.PrimaryIssueId == listed.Id && source.MergeSetId == listed.MergeSetId)
+            select new { ListedId = listed.Id, SourceId = source.Id };
+
+        return await sources
+            .Join(dbContext.Events.Where(e => e.UserId != null), s => s.SourceId, e => e.IssueId, (s, e) => new { s.ListedId, e.UserId })
+            .GroupBy(x => x.ListedId)
+            .Select(g => new { IssueId = g.Key, Count = g.Select(x => x.UserId).Distinct().Count() })
+            .ToDictionaryAsync(x => x.IssueId, x => x.Count);
+    }
+
+    private IQueryable<Issue> FilterIssues(int projectId, IssueQueryParams query, IssueSearchCriteria criteria)
+    {
+        ValidateDateRange(query);
+
+        IQueryable<Issue> q = dbContext.Issues
+            .Where(i => i.ProjectId == projectId)
+            .Where(i => i.MergeSetId == null || i.MergeSet!.PrimaryIssueId == i.Id);
+
+        if (query.Status.HasValue)
+            q = q.Where(i => i.Status == query.Status.Value);
+
+        if (query.Priority.HasValue)
+            q = q.Where(i => i.Priority == query.Priority.Value);
+
+        if (query.Level.HasValue)
+            q = q.Where(i => i.Level == query.Level.Value);
+
+        if (query.AssignedToId.HasValue)
+            q = q.Where(i => i.AssignedToId == query.AssignedToId.Value);
+
+        if (query.BookmarkedByUserId.HasValue)
+            q = q.Where(i => dbContext.UserIssueStates.Any(s => s.IssueId == i.Id && s.UserId == query.BookmarkedByUserId.Value && s.IsBookmarked));
+
+        if (query.Since.HasValue)
+            q = q.Where(i => i.LastSeen >= query.Since.Value.UtcDateTime);
+
+        if (query.Until.HasValue)
+            q = q.Where(i => i.LastSeen <= query.Until.Value.UtcDateTime);
+
+        if (!string.IsNullOrEmpty(criteria.FreeText))
+            q = q.MatchingText(criteria.FreeText);
+
+        foreach (var (tagKey, tagValue) in criteria.TagFilters)
+        {
+            q = q.Where(i => i.Tags.Any(t => EF.Functions.ILike(t.TagValue!.TagKey!.Key, tagKey) && EF.Functions.ILike(t.TagValue.Value, tagValue)));
+        }
+        foreach (var release in criteria.Releases)
+        {
+            q = q.Where(i => i.Events.Any(e => e.Release != null && EF.Functions.ILike(e.Release!.RawName, release)));
+        }
+        q = criteria.Assignment switch
+        {
+            IssueAssignmentFilter.Assigned => q.Where(i => i.AssignedToId != null),
+            IssueAssignmentFilter.Unassigned => q.Where(i => i.AssignedToId == null),
+            IssueAssignmentFilter.Mine => query.ViewerUserId is { } mineUserId
+                ? q.Where(i => i.AssignedToId == mineUserId)
+                : q.Where(_ => false),
+            _ => q,
+        };
+        if (criteria.Bookmarked)
+        {
+            q = query.BookmarkedByUserId is { } bookmarkUserId
+                ? q.Where(i => dbContext.UserIssueStates.Any(s => s.IssueId == i.Id && s.UserId == bookmarkUserId && s.IsBookmarked))
+                : q.Where(_ => false);
+        }
+        if (criteria.Unviewed)
+        {
+            q = query.ViewerUserId is { } viewerUserId
+                ? q.Where(i => !dbContext.UserIssueStates.Any(s => s.IssueId == i.Id && s.UserId == viewerUserId && s.LastViewedAt >= i.LastChangedAt))
+                : q.Where(_ => false);
+        }
+
+        return q;
     }
 
     private static void ValidateDateRange(IssueQueryParams query)
@@ -260,12 +311,17 @@ internal class IssueService(
         var ids = request.IssueIds.Distinct().ToList();
         if (ids.Count == 0)
             throw new InvalidOperationException("No issue IDs provided.");
+        if (ids.Count > BulkIssueActionRequest.MaxIssues)
+            throw new InvalidOperationException($"At most {BulkIssueActionRequest.MaxIssues} issues can be changed at once.");
 
         var actions = CountRequestedActions(request);
         if (actions == 0)
             throw new InvalidOperationException("No action was requested.");
         if (actions > 1)
             throw new InvalidOperationException("Only one action can be applied to a batch.");
+
+        if (request.AssignToUserId is { } assigneeId)
+            await EnsureAssignableAsync(assigneeId, projectId);
 
         var issues = await dbContext.Issues.AsTracking()
             .Where(i => ids.Contains(i.Id) && i.ProjectId == projectId)
@@ -280,7 +336,20 @@ internal class IssueService(
         if (request.AssignToUserId.HasValue || request.Unassign)
             return await BulkSetAssigneeAsync(issues, request.AssignToUserId, userId);
 
+        if (request.Priority is { } priority)
+        {
+            foreach (var issue in issues)
+                await UpdateIssuePriorityAsync(issue.Id, priority, userId);
+            return issues.Count;
+        }
+
         return await BulkSetBookmarkAsync(issues, request.Bookmarked!.Value, userId);
+    }
+
+    private async Task EnsureAssignableAsync(Guid assigneeId, int projectId)
+    {
+        if (!await dbContext.Users.WhoCanSeeProject(dbContext, projectId).AnyAsync(u => u.Id == assigneeId))
+            throw new InvalidOperationException("The assignee does not have access to this project.");
     }
 
     private async Task<int> BulkSetStatusAsync(List<Issue> issues, int projectId, IssueStatus status, bool ignoreFutureEvents, Guid userId)
@@ -425,6 +494,7 @@ internal class IssueService(
         if (request.Status.HasValue) count++;
         if (request.AssignToUserId.HasValue || request.Unassign) count++;
         if (request.Bookmarked.HasValue) count++;
+        if (request.Priority.HasValue) count++;
         return count;
     }
 
@@ -438,6 +508,10 @@ internal class IssueService(
     public async Task<Issue> AssignIssueAsync(int issueId, Guid? assignToUserId, Guid? actionByUserId = null)
     {
         var issue = await dbContext.Issues.AsTracking().FirstAsync(i => i.Id == issueId);
+
+        if (assignToUserId is { } assigneeId)
+            await EnsureAssignableAsync(assigneeId, issue.ProjectId);
+
         issue.AssignedToId = assignToUserId;
         await dbContext.SaveChangesAsync();
 
@@ -536,7 +610,7 @@ internal class IssueService(
             var isUnviewed = query.ViewerUserId.HasValue &&
                              (!lastViewedByIssue.TryGetValue(i.Id, out var lv) || lv is null || lv < i.LastChangedAt);
             return new IssueSummary(
-                i.Id, i.Title, i.ExceptionType, i.Culprit,
+                i.Id, IssueTitle.Display(i.Title, i.SuggestedEventMessage), i.ExceptionType, LoggingFrames.DisplayCulprit(i.Culprit),
                 i.Status, i.Priority,
                 ms?.Level ?? i.Level,
                 ms?.FirstSeen ?? i.FirstSeen,
@@ -597,7 +671,7 @@ internal class IssueService(
             var members = await dbContext.Issues
                 .Where(mi => mi.MergeSetId == issue.MergeSet.Id)
                 .Select(mi => new MergeSetMember(
-                    mi.Id, mi.Title, mi.ExceptionType, mi.Fingerprint,
+                    mi.Id, IssueTitle.Display(mi.Title, mi.SuggestedEventMessage), mi.ExceptionType, mi.Fingerprint,
                     mi.OccurrenceCount, mi.FirstSeen, mi.LastSeen,
                     mi.Id == primaryIssueId))
                 .ToListAsync();
@@ -611,7 +685,7 @@ internal class IssueService(
             .ToListAsync();
 
         return new IssueDetailResponse(
-            issue.Id, issue.ProjectId, issue.Title, issue.ExceptionType, issue.Culprit,
+            issue.Id, issue.ProjectId, IssueTitle.Display(issue.Title, issue.SuggestedEventMessage), issue.ExceptionType, LoggingFrames.DisplayCulprit(issue.Culprit),
             issue.Fingerprint, issue.Status, issue.Priority, issue.MergeSet?.Level ?? issue.Level,
             issue.MergeSet?.FirstSeen ?? issue.FirstSeen, issue.MergeSet?.LastSeen ?? issue.LastSeen,
             issue.MergeSet?.OccurrenceCount ?? issue.OccurrenceCount,
@@ -620,7 +694,8 @@ internal class IssueService(
             tagGroups, suggestedEvent,
             releaseInfo?.FirstRelease, releaseInfo?.LastRelease,
             mergeSetResponse,
-            externalLinks);
+            externalLinks,
+            IssueTitle.Pattern(issue.Title, issue.SuggestedEventMessage));
     }
 
     public async Task<List<IssueSummary>> GetSimilarIssuesAsync(int issueId)
@@ -628,13 +703,16 @@ internal class IssueService(
         var issue = await dbContext.Issues.FirstOrDefaultAsync(i => i.Id == issueId);
         if (issue is null) return [];
 
+        // Issues that only have the logging library in common are not similar
+        var culprit = LoggingFrames.DisplayCulprit(issue.Culprit) is null ? null : issue.Culprit;
+
         var q = dbContext.Issues.Where(i =>
             i.ProjectId == issue.ProjectId &&
             i.Id != issueId &&
             i.MergeSetId == null &&
             i.ExceptionType == issue.ExceptionType && (
                 i.Title == issue.Title
-                || (issue.Culprit != null && i.Culprit == issue.Culprit)
+                || (culprit != null && i.Culprit == culprit)
             )
         );
 
@@ -645,7 +723,7 @@ internal class IssueService(
             .ToListAsync();
 
         return similar.Select(i => new IssueSummary(
-            i.Id, i.Title, i.ExceptionType, i.Culprit,
+            i.Id, IssueTitle.Display(i.Title, i.SuggestedEventMessage), i.ExceptionType, LoggingFrames.DisplayCulprit(i.Culprit),
             i.Status, i.Priority, i.Level,
             i.FirstSeen, i.LastSeen, i.OccurrenceCount,
             i.AssignedTo?.DisplayName)).ToList();
@@ -685,31 +763,29 @@ internal class IssueService(
                 from, to, granularity));
     }
 
-    /// <summary>Half-open UTC window covering the trailing <paramref name="days"/> calendar days, today included.</summary>
-    private (DateTimeOffset From, DateTimeOffset To) HistogramWindow(int days) =>
-        TimeSeriesWindow.CalendarDays(dateTime.UtcNow, days);
+    /// <summary>
+    /// Half-open UTC window covering the trailing <paramref name="days"/> calendar days, today included.
+    /// A single day means the last 24 hours, so the window is not empty just after midnight.
+    /// </summary>
+    private (DateTimeOffset From, DateTimeOffset To) HistogramWindow(int days)
+    {
+        if (days != 1) return TimeSeriesWindow.CalendarDays(dateTime.UtcNow, days);
+
+        var now = dateTime.UtcNow;
+        var to = new DateTimeOffset(DateTime.SpecifyKind(now.Date, DateTimeKind.Utc).AddHours(now.Hour + 1), TimeSpan.Zero);
+        return (to.AddDays(-1), to);
+    }
 
     public async Task RecordPageViewAsync(Guid userId, int projectId, PageType pageType)
     {
-        var view = await dbContext.UserPageViews.AsTracking()
-            .FirstOrDefaultAsync(v => v.UserId == userId && v.ProjectId == projectId && v.PageType == pageType);
-
-        if (view is not null)
-        {
-            view.LastViewedAt = dateTime.UtcNow;
-        }
-        else
-        {
-            dbContext.UserPageViews.Add(new UserPageView
-            {
-                UserId = userId,
-                ProjectId = projectId,
-                PageType = pageType,
-                LastViewedAt = dateTime.UtcNow
-            });
-        }
-
-        await dbContext.SaveChangesAsync();
+        // An upsert, because the same page can be opened in several tabs at once
+        var now = dateTime.UtcNow;
+        await dbContext.Database.ExecuteSqlAsync(
+            $"""
+             INSERT INTO "UserPageViews" ("UserId", "ProjectId", "PageType", "LastViewedAt")
+             VALUES ({userId}, {projectId}, {(int)pageType}, {now})
+             ON CONFLICT ("UserId", "ProjectId", "PageType") DO UPDATE SET "LastViewedAt" = EXCLUDED."LastViewedAt"
+             """);
     }
 
     internal class IssueReleaseRange

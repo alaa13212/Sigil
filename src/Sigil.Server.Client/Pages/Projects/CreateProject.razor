@@ -1,40 +1,66 @@
 @page "/projects/create"
 @attribute [Authorize]
+@using Sigil.Application.Authorization
 @using Sigil.Application.Models.Teams
+@using Sigil.Server.Client.Services
+@inject ProjectDirectory Projects
 @inject IProjectService ProjectService
 @inject ITeamService TeamService
+@inject AccessDirectory Access
 @inject NavigationManager Navigation
 
-<PageTitle>Create Project — Sigil</PageTitle>
+<PageTitle>Create project — Sigil</PageTitle>
 
-<div class="max-w-lg space-y-6">
-    <h1 class="text-2xl font-bold">Create Project</h1>
+<div class="max-w-lg">
+    <PageHeader Title="Create project" Description="A project collects the errors of one application." />
 
+    @if (_choices is null)
+    {
+        <SkeletonRows Count="3" />
+    }
+    else if (_failed)
+    {
+        <LoadError Message="Could not load your teams." Retry="LoadAsync" />
+    }
+    else if (!_isAdmin && _choices.Count == 0)
+    {
+        <div class="panel">
+            <EmptyState Icon="users" Title="You need a team that you manage" Description="A project belongs to a team, and only its admins can add one. Create a team, or ask an admin of yours to add the project.">
+                <a href="/teams" class="btn btn-sm btn-primary">Teams</a>
+            </EmptyState>
+        </div>
+    }
+    else
+    {
     <div class="card bg-base-100">
         <form class="card-body p-5 space-y-4" @onsubmit="Submit" @onsubmit:preventDefault>
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Project Name</legend>
-                <input type="text" class="input w-full" placeholder="My Project" @bind="name" />
-            </fieldset>
+            <label class="fieldset">
+                <span class="fieldset-legend">Project name</span>
+                <input type="text" class="input w-full" placeholder="Checkout API" autofocus @bind="name" />
+            </label>
 
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Platform</legend>
-                <EnumSelect TEnum="Platform" @bind-Value="platform" Class="select w-full" />
-            </fieldset>
+            <label class="fieldset">
+                <span class="fieldset-legend">Platform</span>
+                <EnumSelect TEnum="Platform" @bind-Value="platform" LabelSelector="Sigil.Application.Services.PlatformInfoProvider.DisplayName" Class="select w-full" />
+            </label>
 
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Team (optional)</legend>
+            <label class="fieldset">
+                <span class="fieldset-legend">@(_isAdmin ? "Team (optional)" : "Team")</span>
                 <select class="select w-full" @bind="selectedTeamId">
-                    <option value="">No team</option>
-                    @if (Teams is not null)
+                    @if (_isAdmin)
                     {
-                        @foreach (var t in Teams)
-                        {
-                            <option value="@t.Id">@t.Name</option>
-                        }
+                        <option value="">No team</option>
+                    }
+                    @foreach (var t in _choices)
+                    {
+                        <option value="@t.Id">@t.Name</option>
                     }
                 </select>
-            </fieldset>
+                @if (_isAdmin)
+                {
+                    <span class="text-muted">Without a team, only administrators can see the project.</span>
+                }
+            </label>
 
             @if (!string.IsNullOrEmpty(error))
             {
@@ -42,35 +68,46 @@
             }
 
             <button type="submit" class="btn btn-primary w-full" disabled="@creating">
-                @(creating ? "Creating..." : "Create Project")
+                @(creating ? "Creating…" : "Create project")
             </button>
         </form>
     </div>
+    }
 </div>
 
 @code {
     [SupplyParameterFromQuery] public int? TeamId { get; set; }
 
-    [PersistentState] public List<TeamResponse>? Teams { get; set; }
+    /// <summary>Teams the user can give a project to, or <c>null</c> while they are loaded.</summary>
+    private List<TeamResponse>? _choices;
+    private bool _isAdmin;
+    private bool _failed;
     private string name = "";
     private Platform platform = Platform.CSharp;
     private string selectedTeamId = "";
     private bool creating;
     private string? error;
 
-    protected override async Task OnInitializedAsync()
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
     {
-        if (Teams is null)
+        _failed = false;
+        try
         {
-            try
-            {
-                Teams = await TeamService.GetTeamsAsync();
-            }
-            catch { }
+            var access = await Access.GetAsync();
+            _isAdmin = access.IsAdmin;
+            _choices = (await TeamService.GetTeamsAsync()).Where(t => access.OnTeam(t.Id, SigilPermissions.CanManageTeam)).ToList();
+        }
+        catch (HttpRequestException)
+        {
+            _choices = [];
+            _failed = true;
+            return;
         }
 
-        if (TeamId.HasValue)
-            selectedTeamId = TeamId.Value.ToString();
+        var preselected = _choices.FirstOrDefault(t => t.Id == TeamId) ?? (_isAdmin ? null : _choices.FirstOrDefault());
+        selectedTeamId = preselected?.Id.ToString() ?? "";
     }
 
     private async Task Submit()
@@ -87,11 +124,13 @@
         {
             int? teamId = int.TryParse(selectedTeamId, out var tid) ? tid : null;
             var project = await ProjectService.CreateProjectAsync(name, platform, teamId);
-            Navigation.NavigateTo($"/projects/{project.Id}/settings", forceLoad: true);
+            Projects.Refresh();
+            Access.Refresh();
+            Navigation.NavigateTo($"/projects/{project.Id}/issues");
         }
         catch
         {
-            error = "Failed to create project.";
+            error = "The project was not created. Try again.";
         }
         finally
         {

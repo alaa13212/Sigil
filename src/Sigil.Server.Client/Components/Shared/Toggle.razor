@@ -1,0 +1,25 @@
+<input type="checkbox" class="toggle toggle-sm" checked="@Value" disabled="@Disabled" aria-label="@Label" title="@Title"
+       @key="_version" @onchange="ChangeAsync" />
+
+@code {
+    [Parameter, EditorRequired] public bool Value { get; set; }
+
+    /// <summary>What the switch turns on, read out by assistive technology.</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+
+    [Parameter] public string? Title { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback<bool> Changed { get; set; }
+
+    private int _version;
+
+    private async Task ChangeAsync(ChangeEventArgs e)
+    {
+        var requested = (bool)e.Value!;
+        await Changed.InvokeAsync(requested);
+
+        // The browser has already flipped the switch; a rejected change needs a new element to flip it back.
+        if (Value != requested)
+            _version++;
+    }
+}

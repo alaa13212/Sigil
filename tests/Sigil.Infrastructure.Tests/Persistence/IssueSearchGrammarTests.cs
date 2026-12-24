@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models;
+using Sigil.Application.Models.Search;
 using Sigil.Domain.Entities;
 using Sigil.Domain.Enums;
 using Sigil.Domain.Ingestion;
@@ -46,6 +47,23 @@ public class IssueSearchGrammarTests(TestDatabaseFixture fixture)
         issue!.LastChangedAt = value;
         await ctx.SaveChangesAsync();
         return value;
+    }
+
+    // ── Titles ───────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task GetSummaries_TitleWithPlaceholders_ShowsAndFindsTheMessageOfTheExampleEvent()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var issue = await TestHelper.CreateIssueAsync(ctx, project.Id, "Order {int} was rejected");
+        issue.SuggestedEventMessage = "Order 812 was rejected";
+        await TestHelper.CreateIssueAsync(ctx, project.Id, "Something else");
+        await ctx.SaveChangesAsync();
+
+        var result = await Create(ctx).GetIssueSummariesAsync(project.Id, new IssueQueryParams { Search = "Order 812" });
+
+        result.Items.Should().ContainSingle().Which.Title.Should().Be("Order 812 was rejected");
     }
 
     // ── release: ─────────────────────────────────────────────────────────────
@@ -166,6 +184,167 @@ public class IssueSearchGrammarTests(TestDatabaseFixture fixture)
 
         result.Items.Select(i => i.Id).Should().BeEquivalentTo([unassigned.Id]);
         result.Items.Should().NotContain(i => i.Id == assigned.Id);
+    }
+
+    [Fact]
+    public async Task GetSummaries_MineToken_OnlyReturnsIssuesOfTheViewer()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var viewer = await TestHelper.CreateUserAsync(ctx);
+        var colleague = await TestHelper.CreateUserAsync(ctx);
+        var mine = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        var theirs = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        await TestHelper.CreateIssueAsync(ctx, project.Id);
+        mine.AssignedToId = viewer.Id;
+        theirs.AssignedToId = colleague.Id;
+        await ctx.SaveChangesAsync();
+
+        var service = Create(ctx);
+        var result = await service.GetIssueSummariesAsync(project.Id, new IssueQueryParams { Search = "is:mine", ViewerUserId = viewer.Id });
+        var anonymous = await service.GetIssueSummariesAsync(project.Id, new IssueQueryParams { Search = "is:mine" });
+
+        result.Items.Select(i => i.Id).Should().BeEquivalentTo([mine.Id]);
+        anonymous.Items.Should().BeEmpty();
+    }
+
+    // ── Status counts ────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task GetStatusCounts_IgnoresTheStatusFilterButAppliesTheOthers()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var user = await TestHelper.CreateUserAsync(ctx);
+        IssueStatus[] statuses = [IssueStatus.Open, IssueStatus.Open, IssueStatus.Resolved];
+        foreach (var status in statuses)
+        {
+            var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
+            issue.Status = status;
+        }
+        var assigned = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        assigned.Status = IssueStatus.Ignored;
+        assigned.AssignedToId = user.Id;
+        await ctx.SaveChangesAsync();
+
+        var counts = await Create(ctx).GetStatusCountsAsync(project.Id,
+            new IssueQueryParams { Status = IssueStatus.Open, Search = "is:unassigned" });
+
+        counts.For(IssueStatus.Open).Should().Be(2);
+        counts.For(IssueStatus.Resolved).Should().Be(1);
+        counts.For(IssueStatus.Ignored).Should().Be(0);
+        counts.For(null).Should().Be(3);
+    }
+
+    // ── Changes ──────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task GetChanges_CountsMatchingIssuesWithEventsOrChangesAfterTheInstant()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var loadedAt = new DateTime(2026, 1, 10, 0, 0, 0, DateTimeKind.Utc);
+        async Task AddAsync(DateTime lastSeen, DateTime lastChanged, IssueStatus status = IssueStatus.Open)
+        {
+            var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
+            issue.LastSeen = lastSeen;
+            issue.LastChangedAt = lastChanged;
+            issue.Status = status;
+            await ctx.SaveChangesAsync();
+        }
+        await AddAsync(loadedAt, loadedAt);
+        await AddAsync(loadedAt.AddMinutes(1), loadedAt);
+        await AddAsync(loadedAt, loadedAt.AddMinutes(2));
+        await AddAsync(loadedAt.AddMinutes(3), loadedAt, IssueStatus.Ignored);
+        var query = new IssueQueryParams { Status = IssueStatus.Open };
+
+        var first = await Create(ctx).GetChangesAsync(project.Id, query, since: null);
+        var later = await Create(ctx).GetChangesAsync(project.Id, query, loadedAt);
+
+        first.Updated.Should().Be(0);
+        first.Latest.Should().Be(loadedAt.AddMinutes(2));
+        later.Updated.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task GetChanges_WithoutAnyIssue_HasNoLatestInstant()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+
+        var changes = await Create(ctx).GetChangesAsync(project.Id, new IssueQueryParams(), since: null);
+
+        changes.Latest.Should().BeNull();
+    }
+
+    // ── Tag suggestions ──────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task SuggestTags_CompletesKeysAndValuesOfTheProjectOnly()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var other = await TestHelper.CreateProjectAsync(ctx);
+        var first = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        var second = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        var foreign = await TestHelper.CreateIssueAsync(ctx, other.Id);
+        await TagIssueAsync(ctx, first.Id, "zone", "eu_west");
+        await TagIssueAsync(ctx, second.Id, "zone", "eu_west");
+        await TagIssueAsync(ctx, second.Id, "zone", "us");
+        await TagIssueAsync(ctx, foreign.Id, "zone", "asia");
+        await TagIssueAsync(ctx, first.Id, "tier", "gold");
+        var search = new SearchService(ctx, new EveryProjectAccessService(ctx));
+
+        (await search.SuggestTagsAsync(project.Id, null, "ZO")).Should().Equal(new TagSuggestion("zone", 2));
+        (await search.SuggestTagsAsync(project.Id, "zone", "")).Should().Equal(new TagSuggestion("eu_west", 2), new TagSuggestion("us", 1));
+        (await search.SuggestTagsAsync(project.Id, "zone", "u_w")).Should().Equal(new TagSuggestion("eu_west", 2));
+        (await search.SuggestTagsAsync(project.Id, "zone", "%")).Should().BeEmpty();
+    }
+
+    // ── Affected users ───────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task GetAffectedUserCounts_CountsEachUserOnceAndCoversTheWholeMergeSet()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var first = await TestHelper.CreateEventUserAsync(ctx, project.Id);
+        var second = await TestHelper.CreateEventUserAsync(ctx, project.Id);
+        var primary = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        var member = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        var withoutUsers = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        await TestHelper.CreateEventAsync(ctx, project.Id, primary.Id, userId: first.UniqueIdentifier);
+        await TestHelper.CreateEventAsync(ctx, project.Id, primary.Id, userId: first.UniqueIdentifier);
+        await TestHelper.CreateEventAsync(ctx, project.Id, member.Id, userId: first.UniqueIdentifier);
+        await TestHelper.CreateEventAsync(ctx, project.Id, member.Id, userId: second.UniqueIdentifier);
+        await TestHelper.CreateEventAsync(ctx, project.Id, withoutUsers.Id);
+
+        var service = Create(ctx);
+        List<int> ids = [primary.Id, member.Id, withoutUsers.Id];
+        var separate = await service.GetAffectedUserCountsAsync(project.Id, ids);
+
+        var set = new MergeSet { ProjectId = project.Id, PrimaryIssueId = primary.Id, CreatedAt = DateTime.UtcNow };
+        ctx.MergeSets.Add(set);
+        await ctx.SaveChangesAsync();
+        await ctx.Issues.Where(i => i.Id == primary.Id || i.Id == member.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(i => i.MergeSetId, set.Id));
+        var merged = await service.GetAffectedUserCountsAsync(project.Id, ids);
+
+        separate.Should().BeEquivalentTo(new Dictionary<int, int> { [primary.Id] = 1, [member.Id] = 2 });
+        merged[primary.Id].Should().Be(2);
+    }
+
+    [Fact]
+    public async Task GetAffectedUserCounts_LeavesOutIssuesOfAnotherProject()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var other = await TestHelper.CreateProjectAsync(ctx);
+        var user = await TestHelper.CreateEventUserAsync(ctx, other.Id);
+        var foreign = await TestHelper.CreateIssueAsync(ctx, other.Id);
+        await TestHelper.CreateEventAsync(ctx, other.Id, foreign.Id, userId: user.UniqueIdentifier);
+
+        (await Create(ctx).GetAffectedUserCountsAsync(project.Id, [foreign.Id])).Should().BeEmpty();
     }
 
     [Fact]
@@ -340,6 +519,44 @@ public class IssueSearchGrammarTests(TestDatabaseFixture fixture)
 
         result.Items.Select(i => i.Id).Should().BeEquivalentTo([tagged.Id]);
         result.Items.Should().NotContain(i => i.Id == untagged.Id);
+    }
+
+    // ── free text ────────────────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData("timeout")]
+    [InlineData("Gateway timeout")]
+    [InlineData("System.Timeout")]
+    [InlineData("'(currency'")]
+    [InlineData("\\")]
+    public async Task GetSummaries_FreeText_MatchesPartsOfNamesAndSpecialCharacters(string search)
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var match = await TestHelper.CreateIssueAsync(ctx, project.Id, "No rate for '(currency' in C:\\rates");
+        match.ExceptionType = "System.TimeoutException";
+        match.Culprit = "Shop.StripeGateway in ChargeAsync";
+        await TestHelper.CreateIssueAsync(ctx, project.Id, "Something else");
+        await ctx.SaveChangesAsync();
+
+        var result = await Create(ctx).GetIssueSummariesAsync(project.Id, new IssueQueryParams { Search = search });
+
+        result.Items.Select(i => i.Id).Should().Equal(match.Id);
+    }
+
+    [Theory]
+    [InlineData("a(b")]
+    [InlineData("&")]
+    [InlineData("!| <->")]
+    public async Task GetSummaries_FreeTextThatIsNoValidTextQuery_ReturnsNothing(string search)
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        await TestHelper.CreateIssueAsync(ctx, project.Id);
+
+        var result = await Create(ctx).GetIssueSummariesAsync(project.Id, new IssueQueryParams { Search = search });
+
+        result.Items.Should().BeEmpty();
     }
 
     // ── regression guards ────────────────────────────────────────────────────

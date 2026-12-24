@@ -1,0 +1,21 @@
+@{
+    var (icon, color) = Value switch
+    {
+        Priority.High => ("chevron-up", "text-error"),
+        Priority.Low => ("chevron-down", "text-muted"),
+        _ => ("", "")
+    };
+}
+
+<span class="inline-flex items-center gap-1 whitespace-nowrap @(Value == Priority.Low ? "text-muted" : "")">
+    @if (icon.Length > 0)
+    {
+        <Icon Name="@icon" Class="@($"size-3.5 {color}")" />
+    }
+    @Value
+</span>
+
+@code {
+    [Parameter, EditorRequired]
+    public Priority Value { get; set; }
+}

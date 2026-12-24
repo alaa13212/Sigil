@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models;
@@ -54,11 +55,15 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ProjectService>();
         services.AddScoped<IProjectService>(UseExisting<ProjectService>);
         services.AddScoped<IProjectEntityAccess>(UseExisting<ProjectService>);
-        services.AddScoped<IProjectAccessService, ProjectAccessService>();
+        services.AddScoped<ProjectAccessService>();
+        services.AddScoped<IProjectAccessService>(UseExisting<ProjectAccessService>);
+        services.AddScoped<IUserAccessService>(UseExisting<ProjectAccessService>);
+        services.AddScoped<IProjectResourceLocator, ProjectResourceLocator>();
 
         services.AddScoped<IssueService>();
         services.AddScoped<IIssueService>(UseExisting<IssueService>);
         services.AddScoped<IIssueIngestionService>(UseExisting<IssueService>);
+        services.AddScoped<IIssueInboxService, IssueInboxService>();
         services.AddScoped<IReleaseService, ReleaseService>();
         services.AddScoped<IEventUserService, EventUserService>();
         services.AddScoped<ITagService, TagService>();
@@ -121,6 +126,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IStackTraceFilterSource>(UseExisting<StackTraceFilterService>);
         services.AddScoped<ISharedLinkService, SharedLinkService>();
         services.AddScoped<IReingestionService, ReingestionService>();
+        services.AddScoped<IssueFolder>();
         services.AddSingleton<IRateLimiter, SlidingWindowRateLimiter>();
         services.AddSingleton<ISigilMetrics, SigilMetrics>();
         services.AddScoped<IMetricsQueryService, MetricsQueryService>();
@@ -195,6 +201,7 @@ public static class ServiceCollectionExtensions
 
     private static void AddWorkers(this IServiceCollection services, IConfigurationManager configuration)
     {
+        services.TryAddSingleton(TimeProvider.System);
         services.AddHostedService<WorkersHost>();
         services.AddSingleton<IDigestionSignal, DigestionSignal>();
         services.AddWorker<IEventIngestionWorker, EventIngestionWorker>();

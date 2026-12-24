@@ -1,138 +1,158 @@
 @page "/teams/{TeamId:int}"
 @attribute [Authorize]
+@using System.Security.Claims
+@using Sigil.Application.Authorization
 @using Sigil.Application.Models.Auth
 @using Sigil.Application.Models.Teams
 
+@using Sigil.Server.Client.Services
+@inject ActionRunner Actions
+@inject AccessDirectory Access
 @inject ITeamService TeamService
 @inject IAuthService AuthService
 @inject NavigationManager Navigation
 
-<PageTitle>Team — Sigil</PageTitle>
+<PageTitle>@(Team?.Name ?? "Team") — Sigil</PageTitle>
 
 @if (loading)
 {
-    <div class="flex justify-center py-16">
-        <span class="loading loading-spinner loading-lg"></span>
-    </div>
+    <SkeletonRows Count="4" />
+}
+else if (_failed)
+{
+    <LoadError Message="Could not load this team." Retry="ReloadAsync" />
 }
 else if (Team is null)
 {
-    <EmptyState Title="Team not found" />
+    <div class="panel">
+        <EmptyState Icon="users" Title="Team not found" Description="It may have been deleted.">
+            <a href="/teams" class="btn btn-sm">Back to teams</a>
+        </EmptyState>
+    </div>
 }
 else
 {
-    <div class="max-w-4xl space-y-6">
-        <!-- Team Name -->
-        <div class="flex items-center justify-between">
-            <div class="flex items-center gap-3">
-                @if (editingName)
-                {
-                    <form class="join" @onsubmit="SaveName" @onsubmit:preventDefault>
-                        <input type="text" class="input join-item" @bind="editName" />
-                        <button type="submit" class="btn join-item btn-primary" disabled="@saving">Save</button>
-                        <button type="button" class="btn join-item" @onclick="() => editingName = false">Cancel</button>
-                    </form>
-                }
-                else
-                {
-                    <h1 class="text-2xl font-bold">@Team.Name</h1>
-                    <button class="btn btn-ghost btn-xs" @onclick="StartEditName">Edit</button>
-                }
-            </div>
-            <button class="btn btn-error btn-sm" @onclick="DeleteTeam" disabled="@deleting">
-                @(deleting ? "Deleting..." : "Delete Team")
-            </button>
-        </div>
-
-        @if (!string.IsNullOrEmpty(message))
+    <PageHeader Title="@Team.Name" Parents="@([new PageBreadcrumb.BreadcrumbItem("Teams", "/teams")])">
+        @if (_canManage)
         {
-            <div class="alert alert-info text-sm">@message</div>
+            <button type="button" class="btn btn-sm" @onclick="StartEditName"><Icon Name="pencil" />Rename</button>
+            <button type="button" class="btn btn-sm text-error" @onclick="DeleteTeam"><Icon Name="trash-2" />Delete team</button>
         }
+    </PageHeader>
 
-        <TeamMembersCard TeamId="TeamId" Team="Team" AllUsers="AllUsers" OnChanged="LoadTeam" />
+    <div class="max-w-4xl space-y-8">
+        <TeamMembersCard TeamId="TeamId" Team="Team" AllUsers="AllUsers" CanManage="_canManage" CurrentUserId="_currentUserId" OnChanged="OnMembersChangedAsync" />
 
-        <TeamProjectsCard TeamId="TeamId" Team="Team" />
+        <TeamProjectsCard TeamId="TeamId" Team="Team" CanManage="_canManage" />
     </div>
+
+    <ModalBase IsOpen="editingName" Title="Rename team" Size="ModalSize.Small" OnClose="() => editingName = false">
+        <form @onsubmit="SaveName" @onsubmit:preventDefault>
+            <label class="fieldset-legend" for="team-name">Team name</label>
+            <input id="team-name" type="text" class="input w-full" maxlength="100" @bind="editName" @bind:event="oninput" />
+            @if (nameError is not null)
+            {
+                <p class="text-error mt-1.5" role="alert">@nameError</p>
+            }
+            <div class="modal-action">
+                <button type="button" class="btn" @onclick="() => editingName = false">Cancel</button>
+                <button type="submit" class="btn btn-primary" disabled="@(saving || string.IsNullOrWhiteSpace(editName))">@(saving ? "Saving…" : "Rename")</button>
+            </div>
+        </form>
+    </ModalBase>
 }
 
 @code {
     [Parameter] public int TeamId { get; set; }
 
-    [PersistentState] public TeamDetailResponse? Team { get; set; }
-    [PersistentState] public List<UserInfo>? AllUsers { get; set; }
+    private TeamDetailResponse? Team { get; set; }
+    private List<UserInfo>? AllUsers { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = null!;
+
+    private Guid _currentUserId;
+    private bool _canManage;
+    private bool _failed;
     private bool loading = true;
     private bool saving;
-    private bool deleting;
     private bool editingName;
     private string editName = "";
-    private string? message;
+    private string? nameError;
 
     protected override async Task OnParametersSetAsync()
     {
-        if (Team is not null)
-        {
-            loading = false;
-            return;
-        }
+        if (Team?.Id == TeamId) return;
 
+        Guid.TryParse((await AuthState).User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out _currentUserId);
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
         loading = true;
         await LoadTeam();
         loading = false;
+    }
+
+    private async Task OnMembersChangedAsync()
+    {
+        // The change may concern the reader's own role
+        Access.Refresh();
+        if (!(await Access.GetAsync()).OnTeam(TeamId, SigilPermissions.CanViewTeam))
+            Navigation.NavigateTo("/teams");
+        else
+            await LoadTeam();
     }
 
     private async Task LoadTeam()
     {
         try
         {
+            _failed = false;
+            var access = await Access.GetAsync();
+            _canManage = access.OnTeam(TeamId, SigilPermissions.CanManageTeam);
             Team = await TeamService.GetTeamDetailAsync(TeamId);
-            AllUsers = await AuthService.GetAllUsersAsync();
+
+            // Only an administrator can list the accounts of the instance
+            if (access.IsAdmin)
+                AllUsers = await AuthService.GetAllUsersAsync();
         }
-        catch
+        catch (HttpRequestException)
         {
-            Team = null;
+            _failed = true;
         }
     }
 
     private void StartEditName()
     {
         editName = Team?.Name ?? "";
+        nameError = null;
         editingName = true;
     }
 
     private async Task SaveName()
     {
-        if (string.IsNullOrWhiteSpace(editName)) return;
         saving = true;
-        message = null;
-        try
+        nameError = await Actions.TryAsync(async () =>
         {
-            await TeamService.UpdateTeamAsync(TeamId, editName);
+            if (await TeamService.UpdateTeamAsync(TeamId, editName.Trim()) is null)
+                throw new InvalidOperationException("The team was not renamed. Try again.");
+        }, "The team was not renamed. Try again.");
+        if (nameError is null)
+        {
             await LoadTeam();
             editingName = false;
-            message = "Team name updated.";
         }
-        catch
-        {
-            message = "Failed to update team name.";
-        }
-        finally
-        {
-            saving = false;
-        }
+        saving = false;
     }
 
     private async Task DeleteTeam()
     {
-        deleting = true;
-        try
-        {
-            await TeamService.DeleteTeamAsync(TeamId);
-            Navigation.NavigateTo("/teams");
-        }
-        catch
-        {
-            message = "Failed to delete team.";
-            deleting = false;
-        }
+        var deleted = await Actions.ConfirmAndRunAsync(
+            new ConfirmRequest($"Delete {Team!.Name}?", "Its members lose the access they have through this team. This cannot be undone.", "Delete team"),
+            () => TeamService.DeleteTeamAsync(TeamId), "The team was not deleted.", "Team deleted.");
+        if (!deleted) return;
+
+        Access.Refresh();
+        Navigation.NavigateTo("/teams");
     }
 }

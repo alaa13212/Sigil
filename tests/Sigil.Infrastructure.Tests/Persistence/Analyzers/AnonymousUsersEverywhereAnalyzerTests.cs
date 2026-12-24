@@ -15,7 +15,7 @@ public class AnonymousUsersEverywhereAnalyzerTests(TestDatabaseFixture fixture)
         await using var ctx = Ctx();
         var project = await TestHelper.CreateProjectAsync(ctx);
         var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
-        var user = await TestHelper.CreateEventUserAsync(ctx, "anonymous");
+        var user = await TestHelper.CreateEventUserAsync(ctx, project.Id, "anonymous");
         await AnalyzerTestHelper.CreateEventsAsync(ctx, project.Id, issue.Id, 10, userId: user.UniqueIdentifier);
         var analyzer = new AnonymousUsersEverywhereAnalyzer(ctx, AnalyzerTestHelper.StubDateTime());
         var platformInfo = TestHelper.GetPlatformInfo(project.Platform);
@@ -31,7 +31,7 @@ public class AnonymousUsersEverywhereAnalyzerTests(TestDatabaseFixture fixture)
         await using var ctx = Ctx();
         var project = await TestHelper.CreateProjectAsync(ctx);
         var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
-        var anonUser = await TestHelper.CreateEventUserAsync(ctx, "anonymous");
+        var anonUser = await TestHelper.CreateEventUserAsync(ctx, project.Id, "anonymous");
         // 25 events with anonymous user
         await AnalyzerTestHelper.CreateEventsAsync(ctx, project.Id, issue.Id, 25, userId: anonUser.UniqueIdentifier);
         var analyzer = new AnonymousUsersEverywhereAnalyzer(ctx, AnalyzerTestHelper.StubDateTime());
@@ -49,8 +49,8 @@ public class AnonymousUsersEverywhereAnalyzerTests(TestDatabaseFixture fixture)
         await using var ctx = Ctx();
         var project = await TestHelper.CreateProjectAsync(ctx);
         var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
-        var realUser = await TestHelper.CreateEventUserAsync(ctx, "user123");
-        var anonUser = await TestHelper.CreateEventUserAsync(ctx, "anonymous");
+        var realUser = await TestHelper.CreateEventUserAsync(ctx, project.Id, "user123");
+        var anonUser = await TestHelper.CreateEventUserAsync(ctx, project.Id, "anonymous");
         // 20 events with real user, 5 anonymous (< 80%)
         await AnalyzerTestHelper.CreateEventsAsync(ctx, project.Id, issue.Id, 20, userId: realUser.UniqueIdentifier);
         await AnalyzerTestHelper.CreateEventsAsync(ctx, project.Id, issue.Id, 5, userId: anonUser.UniqueIdentifier);

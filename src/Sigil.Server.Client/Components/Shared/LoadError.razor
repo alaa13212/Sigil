@@ -1,0 +1,15 @@
+<div class="alert alert-error" role="alert">
+    <Icon Name="circle-alert" />
+    <span>@Message</span>
+    @if (Retry.HasDelegate)
+    {
+        <button type="button" class="btn btn-sm" @onclick="Retry">Retry</button>
+    }
+</div>
+
+@code {
+    /// <summary>What could not be loaded or saved.</summary>
+    [Parameter, EditorRequired] public string Message { get; set; } = "";
+
+    [Parameter] public EventCallback Retry { get; set; }
+}

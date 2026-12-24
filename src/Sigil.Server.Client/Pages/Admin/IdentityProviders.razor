@@ -3,289 +3,284 @@
 @layout AdminSettingsLayout
 @using Sigil.Application.Models.IdentityProvider
 @using Sigil.Domain.Enums
+@using Sigil.Server.Client.Services
 @inject IIdentityProviderService IdentityProviderService
+@inject ActionRunner Actions
+@inject ToastService Toasts
 
-<PageTitle>Single Sign-On — Sigil</PageTitle>
+<PageTitle>Single sign-on — Sigil</PageTitle>
 
-<div class="max-w-4xl space-y-8">
-    <section class="space-y-4">
-        <div class="flex items-center justify-between">
-            <h2 class="text-lg font-bold">Identity Providers</h2>
-            <button class="btn btn-primary btn-sm" @onclick="OpenCreate">+ New Connection</button>
-        </div>
-
-        <div class="card bg-base-100">
-            <div class="card-body p-4 text-sm space-y-2">
-                <h3 class="font-semibold">Register Sigil with a SAML identity provider</h3>
-                <p class="opacity-70">
-                    Give these values to your identity provider. The metadata url contains the service provider
-                    certificate and endpoints, so most providers only need the metadata url.
-                    For OpenID Connect, register the redirect URI shown on the connection after creating it.
-                </p>
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-                    <div>
-                        <div class="text-xs uppercase opacity-60">Entity ID</div>
-                        <code class="text-xs break-all">@endpoints.EntityId</code>
-                    </div>
-                    <div>
-                        <div class="text-xs uppercase opacity-60">Metadata URL</div>
-                        <code class="text-xs break-all">@endpoints.MetadataUrl</code>
-                    </div>
-                    <div>
-                        <div class="text-xs uppercase opacity-60">Assertion Consumer URL</div>
-                        <code class="text-xs break-all">@endpoints.AcsUrl</code>
-                    </div>
-                </div>
-            </div>
-        </div>
+<div class="max-w-3xl space-y-10">
+    <section>
+        <SectionHeader Title="Single sign-on" Description="Let people sign in through your identity provider, with SAML or OpenID Connect.">
+            <button type="button" class="btn btn-primary btn-sm" @onclick="OpenCreate"><Icon Name="plus" />Add connection</button>
+        </SectionHeader>
 
         @if (loading)
         {
-            <div class="flex justify-center py-12"><span class="loading loading-spinner loading-lg"></span></div>
+            <SkeletonRows Count="3" />
+        }
+        else if (loadFailed)
+        {
+            <div class="alert alert-error">
+                <Icon Name="circle-alert" />
+                <span>Could not load the connections and access requests. The request failed.</span>
+                <button type="button" class="btn btn-sm" @onclick="LoadAsync">Retry</button>
+            </div>
         }
         else if (connections.Count == 0)
         {
-            <EmptyState Title="No identity providers"
-                        Description="Add an identity provider to let users sign in with single sign-on." />
+            <div class="panel"><EmptyState Icon="key-round" Title="No connections yet" Description="Until you add one, people sign in with a password or a passkey." /></div>
         }
         else
         {
-            <div class="space-y-3">
+            <ul class="panel divide-y divide-line">
                 @foreach (var connection in connections)
                 {
-                    <div class="card bg-base-100">
-                        <div class="card-body p-4">
-                            <div class="flex items-center justify-between gap-4">
-                                <div class="flex-1 min-w-0">
-                                    <div class="flex items-center gap-2 flex-wrap">
-                                        <span class="font-semibold">@connection.Name</span>
-                                        @if (connection.IsEnabled)
-                                        {
-                                            <span class="badge badge-sm badge-success">Enabled</span>
-                                        }
-                                        else
-                                        {
-                                            <span class="badge badge-sm">Disabled</span>
-                                        }
-                                        <span class="badge badge-sm badge-outline">@ProtocolName(connection.ProviderType)</span>
-                                        @if (connection.ProviderType == IdentityProviderType.Saml && !connection.HasMetadata)
-                                        {
-                                            <span class="badge badge-sm badge-warning">No metadata</span>
-                                        }
-                                    </div>
-                                    <div class="text-xs opacity-60 mt-1 break-all">@(connection.EntityId ?? connection.Issuer)</div>
-                                    @if (connection.ProviderType == IdentityProviderType.Oidc)
-                                    {
-                                        <div class="text-xs mt-1 break-all">
-                                            <span class="opacity-60">Redirect URI:</span> <code>@($"{endpoints.OidcCallbackBaseUrl}/{connection.Id}")</code>
-                                        </div>
-                                    }
-                                    <div class="text-xs opacity-60 mt-1">
-                                        @connection.GroupMappings.Count group mapping(s)
-                                        @if (connection.RefreshedAt is not null)
-                                        {
-                                            <span> · refreshed @connection.RefreshedAt.Value.ToString("yyyy-MM-dd HH:mm") UTC</span>
-                                        }
-                                    </div>
-                                    @if (!string.IsNullOrEmpty(connection.RefreshError))
-                                    {
-                                        <div class="text-xs text-error mt-1">@connection.RefreshError</div>
-                                    }
-                                </div>
-                                <div class="flex gap-1 shrink-0">
-                                    <button class="btn btn-ghost btn-xs" @onclick="() => Refresh(connection)">Refresh</button>
-                                    <button class="btn btn-ghost btn-xs" @onclick="() => OpenEdit(connection)">Edit</button>
-                                    <button class="btn btn-ghost btn-xs text-error" @onclick="() => DeleteConnection(connection)">Delete</button>
-                                </div>
+                    <li class="flex flex-wrap items-start gap-x-4 gap-y-2 px-4 py-3" @key="connection.Id">
+                        <div class="flex-1 min-w-0 basis-60">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="font-medium">@connection.Name</span>
+                                <span class="tint" style="@(connection.IsEnabled ? "--tint: var(--color-success)" : "")">@(connection.IsEnabled ? "Enabled" : "Disabled")</span>
+                                @if (connection.ProviderType == IdentityProviderType.Saml && !connection.HasMetadata)
+                                {
+                                    <span class="tint" style="--tint: var(--color-warning)">No metadata</span>
+                                }
                             </div>
+                            <div class="text-muted break-all">@ProtocolName(connection.ProviderType), @(connection.EntityId ?? connection.Issuer)</div>
+                            <div class="text-muted">
+                                @(connection.GroupMappings.Count switch { 0 => "No group mappings", 1 => "1 group mapping", var count => $"{count} group mappings" })@if (connection.RefreshedAt is { } refreshedAt)
+                                {
+                                    <text>, refreshed <RelativeTime Value="refreshedAt" /></text>
+                                }
+                            </div>
+                            @if (connection.ProviderType == IdentityProviderType.Oidc)
+                            {
+                                var redirectUri = $"{endpoints.OidcCallbackBaseUrl}/{connection.Id}";
+                                <div class="flex items-center gap-1 text-muted">
+                                    <span class="min-w-0 break-all">Redirect URI <code class="text-xs text-base-content">@redirectUri</code></span>
+                                    <CopyButton Text="@redirectUri" Label="Copy redirect URI" IconOnly="true" Class="btn btn-ghost btn-xs btn-square shrink-0" />
+                                </div>
+                            }
+                            @if (!string.IsNullOrEmpty(connection.RefreshError))
+                            {
+                                <p class="text-error break-words mt-1">The last refresh failed: @connection.RefreshError</p>
+                            }
                         </div>
-                    </div>
+                        <div class="flex gap-1">
+                            <button type="button" class="btn btn-ghost btn-xs" disabled="@(busyId == connection.Id)" @onclick="() => Refresh(connection)"
+                                    title="Download the provider's current configuration">@(busyId == connection.Id ? "Refreshing…" : "Refresh")</button>
+                            <button type="button" class="btn btn-ghost btn-xs" @onclick="() => OpenEdit(connection)">Edit</button>
+                            <button type="button" class="btn btn-ghost btn-xs text-error" @onclick="() => DeleteConnection(connection)">Delete</button>
+                        </div>
+                    </li>
                 }
-            </div>
+            </ul>
         }
     </section>
 
-    <section class="space-y-4">
-        <h2 class="text-lg font-bold">Access Requests</h2>
+    @if (!loading && !loadFailed)
+    {
+        <section>
+            <SectionHeader Title="Access requests" Description="People who signed in through a connection for the first time and wait for approval." />
 
-        @if (pendingUsers.Count == 0)
-        {
-            <EmptyState Title="No pending requests" Description="Users signing in through an identity provider appear here for approval." />
-        }
-        else
-        {
-            <div class="space-y-3">
-                @foreach (var user in pendingUsers)
-                {
-                    <div class="card bg-base-100">
-                        <div class="card-body p-4 flex flex-row items-center justify-between gap-4">
-                            <div class="min-w-0">
-                                <div class="flex items-center gap-2 flex-wrap">
-                                    <span class="font-semibold">@(user.DisplayName ?? user.Email)</span>
+            @if (pendingUsers.Count == 0)
+            {
+                <div class="panel"><EmptyState Icon="user-plus" Title="No one is waiting" Description="New requests appear here after a first sign-in." /></div>
+            }
+            else
+            {
+                <ul class="panel divide-y divide-line">
+                    @foreach (var user in pendingUsers)
+                    {
+                        <li class="flex flex-wrap items-start gap-x-4 gap-y-2 px-4 py-3" @key="user.UserId">
+                            <div class="flex-1 min-w-0 basis-60">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <span class="font-medium">@NameOf(user)</span>
                                     @if (user.IsExistingAccount)
                                     {
-                                        <span class="badge badge-sm badge-warning">Existing account</span>
+                                        <span class="tint" style="--tint: var(--color-warning)">Existing account</span>
                                     }
                                 </div>
-                                <div class="text-xs opacity-60 break-all">@user.Email</div>
-                                <div class="text-xs opacity-60">
-                                    @if (!string.IsNullOrEmpty(user.ConnectionName))
-                                    {
-                                        <span>via @user.ConnectionName · </span>
-                                    }
-                                    <span>requested @user.CreatedAt.ToString("yyyy-MM-dd HH:mm") UTC</span>
+                                <div class="text-muted break-all">@user.Email</div>
+                                <div class="text-muted">
+                                    Requested <RelativeTime Value="user.CreatedAt" />@(string.IsNullOrEmpty(user.ConnectionName) ? "" : $" through {user.ConnectionName}")
                                 </div>
                                 @if (user.IsExistingAccount)
                                 {
-                                    <div class="text-xs text-warning mt-1">
-                                        This email already belongs to a Sigil account. Approving lets this identity provider sign in to it with all of its current access.
-                                    </div>
+                                    <p class="mt-1 max-w-[65ch]">
+                                        This email already has a Sigil account. If you approve, the identity provider can sign in to it with all of its current access.
+                                    </p>
                                 }
                             </div>
-                            <div class="flex gap-1 shrink-0">
-                                <button class="btn btn-primary btn-xs" @onclick="() => Approve(user)">Approve</button>
-                                <button class="btn btn-ghost btn-xs text-error" @onclick="() => Reject(user)">Reject</button>
+                            <div class="flex gap-1">
+                                <button type="button" class="btn btn-primary btn-xs" disabled="@(busyId == user.UserId)" @onclick="() => Approve(user)">Approve</button>
+                                <button type="button" class="btn btn-ghost btn-xs text-error" disabled="@(busyId == user.UserId)" @onclick="() => Reject(user)">Reject</button>
                             </div>
-                        </div>
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+
+        <section>
+            <SectionHeader Title="Register Sigil with your provider"
+                           Description="A SAML provider usually needs only the metadata URL. For OpenID Connect, add the connection first, then register the redirect URI shown on it." />
+            <dl class="panel divide-y divide-line">
+                @foreach (var (label, value) in Endpoints)
+                {
+                    <div class="flex flex-wrap items-center gap-x-4 px-4 py-2.5">
+                        <dt class="text-muted w-full sm:w-48">@label</dt>
+                        <dd class="flex-1 min-w-0 basis-60 flex items-center gap-1">
+                            <code class="flex-1 min-w-0 text-xs break-all">@value</code>
+                            <CopyButton Text="@value" Label="@($"Copy {label}")" IconOnly="true" Class="btn btn-ghost btn-xs btn-square" />
+                        </dd>
                     </div>
                 }
-            </div>
-        }
-    </section>
+            </dl>
+        </section>
+    }
 </div>
 
 @if (showModal)
 {
     <ModalBase IsOpen="true" OnClose="CloseModal"
-               Title="@(editingConnection is null ? "New Identity Provider" : "Edit Identity Provider")"
+               Title="@(editingConnection is null ? "New connection" : $"Edit {editingConnection.Name}")"
                Size="ModalSize.Large">
         <form class="space-y-4" @onsubmit="SaveConnection" @onsubmit:preventDefault>
-            <fieldset class="fieldset" disabled="@(editingConnection is not null)">
-                <legend class="fieldset-legend">Protocol</legend>
-                <select class="select select-bordered w-full" @bind="formProviderType">
-                    <option value="@IdentityProviderType.Saml">SAML 2.0</option>
-                    <option value="@IdentityProviderType.Oidc">OpenID Connect</option>
-                </select>
-            </fieldset>
+            <div class="fieldset">
+                <label class="grid gap-1.5">
+                    <span class="fieldset-legend">Protocol</span>
+                    <select class="select w-full" disabled="@(editingConnection is not null)" @bind="formProviderType">
+                        <option value="@IdentityProviderType.Saml">SAML 2.0</option>
+                        <option value="@IdentityProviderType.Oidc">OpenID Connect</option>
+                    </select>
+                </label>
+                @if (editingConnection is not null)
+                {
+                    <p class="label">The protocol cannot change. Add another connection to switch.</p>
+                }
+            </div>
 
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Name</legend>
-                <input class="input input-bordered w-full" @bind="formName" placeholder="e.g. Okta" />
-            </fieldset>
-
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Display name</legend>
-                <input class="input input-bordered w-full" @bind="formDisplayName" placeholder="Shown on the sign-in page" />
-            </fieldset>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label class="fieldset">
+                    <span class="fieldset-legend">Name</span>
+                    <input class="input w-full" @bind="formName" placeholder="e.g. Okta" />
+                </label>
+                <label class="fieldset">
+                    <span class="fieldset-legend">Sign-in button text (optional)</span>
+                    <input class="input w-full" @bind="formDisplayName" placeholder="The name, if left empty" />
+                </label>
+            </div>
 
             @if (formProviderType == IdentityProviderType.Oidc)
             {
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Issuer</legend>
-                <input class="input input-bordered w-full font-mono text-sm" @bind="formIssuer"
-                       placeholder="https://example.okta.com" />
-                <p class="label text-xs">The provider must serve /.well-known/openid-configuration below this https URL.</p>
-            </fieldset>
-
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Client ID</legend>
-                <input class="input input-bordered w-full font-mono text-sm" @bind="formClientId" />
-            </fieldset>
-
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Client secret</legend>
-                <input type="password" autocomplete="new-password" class="input input-bordered w-full font-mono text-sm" @bind="formClientSecret"
-                       placeholder="@(editingConnection is { HasClientSecret: true } ? "Leave empty to keep the current secret" : "")" />
-            </fieldset>
-
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Scopes</legend>
-                <input class="input input-bordered w-full font-mono text-sm" @bind="formScopes" />
-                <p class="label text-xs">Separated by spaces. Some providers need an extra scope, such as groups, to return groups.</p>
-            </fieldset>
+                <div class="fieldset">
+                    <label class="grid gap-1.5">
+                        <span class="fieldset-legend">Issuer</span>
+                        <input class="input w-full font-mono text-sm" @bind="formIssuer" placeholder="https://example.okta.com" />
+                    </label>
+                    <p class="label whitespace-normal">An https URL. The provider must serve /.well-known/openid-configuration below it.</p>
+                </div>
+                <label class="fieldset">
+                    <span class="fieldset-legend">Client ID</span>
+                    <input class="input w-full font-mono text-sm" @bind="formClientId" />
+                </label>
+                <label class="fieldset">
+                    <span class="fieldset-legend">Client secret</span>
+                    <input type="password" autocomplete="new-password" class="input w-full font-mono text-sm" @bind="formClientSecret"
+                           placeholder="@(editingConnection is { HasClientSecret: true } ? "Leave empty to keep the current secret" : "")" />
+                </label>
+                <div class="fieldset">
+                    <label class="grid gap-1.5">
+                        <span class="fieldset-legend">Scopes</span>
+                        <input class="input w-full font-mono text-sm" @bind="formScopes" />
+                    </label>
+                    <p class="label whitespace-normal">Separated by spaces. Some providers return groups only with an extra scope, such as groups.</p>
+                </div>
             }
             else
             {
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Identity provider entity ID</legend>
-                <input class="input input-bordered w-full font-mono text-sm" @bind="formEntityId"
-                       placeholder="https://example.okta.com/app/x/sso/saml/metadata" />
-            </fieldset>
-
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Metadata URL</legend>
-                <input class="input input-bordered w-full font-mono text-sm" @bind="formMetadataUrl"
-                       placeholder="https://example.okta.com/app/x/sso/saml/metadata" />
-                <p class="label text-xs">The metadata is downloaded when you save and refreshed every 30 minutes.</p>
-            </fieldset>
+                <label class="fieldset">
+                    <span class="fieldset-legend">Identity provider entity ID</span>
+                    <input class="input w-full font-mono text-sm" @bind="formEntityId" placeholder="https://example.okta.com/app/x/sso/saml/metadata" />
+                </label>
+                <div class="fieldset">
+                    <label class="grid gap-1.5">
+                        <span class="fieldset-legend">Metadata URL</span>
+                        <input class="input w-full font-mono text-sm" @bind="formMetadataUrl" placeholder="https://example.okta.com/app/x/sso/saml/metadata" />
+                    </label>
+                    <p class="label whitespace-normal">Downloaded when you save, then refreshed every 30 minutes.</p>
+                </div>
             }
 
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Email claim</legend>
-                    <input class="input input-bordered w-full" @bind="formEmailClaim" placeholder="email" />
-                </fieldset>
-                <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Name claim</legend>
-                    <input class="input input-bordered w-full" @bind="formNameClaim" placeholder="name" />
-                </fieldset>
-                <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Groups claim</legend>
-                    <input class="input input-bordered w-full" @bind="formGroupsClaim" placeholder="groups" />
-                </fieldset>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <label class="fieldset">
+                    <span class="fieldset-legend">Email claim</span>
+                    <input class="input w-full" @bind="formEmailClaim" placeholder="email" />
+                </label>
+                <label class="fieldset">
+                    <span class="fieldset-legend">Name claim</span>
+                    <input class="input w-full" @bind="formNameClaim" placeholder="name" />
+                </label>
+                <label class="fieldset">
+                    <span class="fieldset-legend">Groups claim</span>
+                    <input class="input w-full" @bind="formGroupsClaim" placeholder="groups" />
+                </label>
+            </div>
+
+            <div class="fieldset">
+                <label class="grid gap-1.5">
+                    <span class="fieldset-legend">Default team (optional)</span>
+                    <input class="input w-full" @bind="formDefaultTeam" placeholder="Team for people without a matching group" />
+                </label>
+                <p class="label whitespace-normal">Created when it does not exist yet.</p>
             </div>
 
             <fieldset class="fieldset">
-                <legend class="fieldset-legend">Default team</legend>
-                <input class="input input-bordered w-full" @bind="formDefaultTeam" placeholder="Team for users without a matching group" />
-                <p class="label text-xs">The team is created on demand when it does not exist.</p>
-            </fieldset>
-
-            <fieldset class="fieldset">
                 <legend class="fieldset-legend">Group mappings</legend>
-                <div class="space-y-2">
-                    @foreach (var mapping in formMappings)
-                    {
-                        <div class="grid grid-cols-1 md:grid-cols-12 gap-2 items-end">
-                            <div class="md:col-span-4">
-                                <input class="input input-bordered w-full" @bind="mapping.GroupName" placeholder="Group" />
-                            </div>
-                            <div class="md:col-span-4">
-                                <input class="input input-bordered w-full" @bind="mapping.TeamName" placeholder="Team" />
-                            </div>
-                            <div class="md:col-span-2">
-                                <EnumSelect TEnum="TeamRole" @bind-Value="mapping.Role" Class="select select-bordered w-full" />
-                            </div>
-                            <div class="md:col-span-1 flex items-center gap-1">
-                                <input type="checkbox" class="checkbox checkbox-sm" @bind="mapping.GrantsGlobalAdmin" title="Global admin" />
-                            </div>
-                            <div class="md:col-span-1 flex justify-end">
-                                <button type="button" class="btn btn-ghost btn-xs text-error" @onclick="() => RemoveMapping(mapping)">Remove</button>
-                            </div>
-                        </div>
-                    }
-                    <button type="button" class="btn btn-ghost btn-xs" @onclick="AddMapping">+ Add mapping</button>
-                </div>
-                <p class="label text-xs">
-                    A group grants membership of the named team with the selected role. Teams are created on demand.
-                    The global admin checkbox grants the Sigil admin role.
-                </p>
+                <p class="text-muted text-[0.8125rem]">Members of a group join the team with the role you pick. A team that does not exist yet is created.</p>
+                @if (formMappings.Count > 0)
+                {
+                    <ul class="divide-y divide-line">
+                        @for (var i = 0; i < formMappings.Count; i++)
+                        {
+                            var mapping = formMappings[i];
+                            var number = i + 1;
+                            <li class="flex flex-wrap items-center gap-2 py-2" @key="mapping">
+                                <input class="input input-sm flex-1 basis-36 min-w-0" @bind="mapping.GroupName" placeholder="Group" aria-label="@($"Group of mapping {number}")" />
+                                <input class="input input-sm flex-1 basis-36 min-w-0" @bind="mapping.TeamName" placeholder="Team" aria-label="@($"Team of mapping {number}")" />
+                                <select class="select select-sm w-28" @bind="mapping.Role" aria-label="@($"Role of mapping {number}")">
+                                    @foreach (var role in Enum.GetValues<TeamRole>())
+                                    {
+                                        <option value="@role">@role</option>
+                                    }
+                                </select>
+                                <label class="flex items-center gap-2 cursor-pointer" title="Gives the group the administrator role for all of Sigil">
+                                    <input type="checkbox" class="checkbox checkbox-sm" @bind="mapping.GrantsGlobalAdmin" />Sigil admin
+                                </label>
+                                <button type="button" class="btn btn-ghost btn-sm btn-square" aria-label="@($"Remove mapping {number}")" title="Remove mapping" @onclick="() => RemoveMapping(mapping)"><Icon Name="x" /></button>
+                            </li>
+                        }
+                    </ul>
+                }
+                <div><button type="button" class="btn btn-sm" @onclick="AddMapping"><Icon Name="plus" />Add mapping</button></div>
             </fieldset>
 
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Enabled</legend>
-                <input type="checkbox" class="checkbox" @bind="formEnabled" />
-            </fieldset>
+            <label class="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" class="checkbox checkbox-sm" @bind="formEnabled" />
+                Offer this connection on the sign-in page
+            </label>
 
             @if (!string.IsNullOrEmpty(formError))
             {
-                <div class="alert alert-error text-sm">@formError</div>
+                <div class="alert alert-error" role="alert">@formError</div>
             }
 
             <div class="modal-action">
                 <button type="button" class="btn btn-ghost" @onclick="CloseModal">Cancel</button>
                 <button type="submit" class="btn btn-primary" disabled="@formSaving">
-                    @(formSaving ? "Saving…" : (editingConnection is null ? "Create" : "Save"))
+                    @(formSaving ? "Saving…" : editingConnection is null ? "Add connection" : "Save changes")
                 </button>
             </div>
         </form>
@@ -297,6 +292,17 @@
     private List<PendingIdentityProviderUserResponse> pendingUsers = [];
     private ServiceProviderEndpointsResponse endpoints = new(IdentityProviderDefaults.DefaultEntityId, IdentityProviderDefaults.SamlModulePath, IdentityProviderDefaults.SamlModulePath + "/Acs", IdentityProviderDefaults.OidcCallbackPath);
     private bool loading = true;
+    private bool loadFailed;
+
+    /// <summary>Connection or person a request is running for.</summary>
+    private Guid? busyId;
+
+    private (string Label, string Value)[] Endpoints =>
+    [
+        ("Metadata URL", endpoints.MetadataUrl),
+        ("Entity ID", endpoints.EntityId),
+        ("Assertion consumer URL", endpoints.AcsUrl),
+    ];
 
     private bool showModal;
     private IdentityProviderConnectionResponse? editingConnection;
@@ -318,12 +324,26 @@
     private string formError = "";
     private bool formSaving;
 
-    protected override async Task OnInitializedAsync()
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
     {
-        connections = await IdentityProviderService.GetConnectionsAsync();
-        pendingUsers = await IdentityProviderService.GetPendingUsersAsync();
-        endpoints = await IdentityProviderService.GetEndpointsAsync();
-        loading = false;
+        loading = true;
+        loadFailed = false;
+        try
+        {
+            connections = await IdentityProviderService.GetConnectionsAsync();
+            pendingUsers = await IdentityProviderService.GetPendingUsersAsync();
+            endpoints = await IdentityProviderService.GetEndpointsAsync();
+        }
+        catch (HttpRequestException)
+        {
+            loadFailed = true;
+        }
+        finally
+        {
+            loading = false;
+        }
     }
 
     private void OpenCreate()
@@ -388,20 +408,20 @@
     {
         if (string.IsNullOrWhiteSpace(formName))
         {
-            formError = "Name is required.";
+            formError = "Enter a name for the connection.";
             return;
         }
 
         if (formProviderType == IdentityProviderType.Oidc
             && (string.IsNullOrWhiteSpace(formIssuer) || string.IsNullOrWhiteSpace(formClientId)))
         {
-            formError = "The issuer and the client id are required.";
+            formError = "Enter the issuer and the client ID.";
             return;
         }
 
         if (formProviderType == IdentityProviderType.Saml && string.IsNullOrWhiteSpace(formEntityId))
         {
-            formError = "The identity provider entity id is required.";
+            formError = "Enter the entity ID of the identity provider.";
             return;
         }
 
@@ -458,7 +478,10 @@
 
     private async Task DeleteConnection(IdentityProviderConnectionResponse connection)
     {
-        var deleted = await IdentityProviderService.DeleteConnectionAsync(connection.Id);
+        var deleted = await Actions.ConfirmAndRunAsync(
+            new ConfirmRequest($"Delete {connection.Name}?", "People who sign in through this connection will no longer be able to.", "Delete connection"),
+            () => IdentityProviderService.DeleteConnectionAsync(connection.Id),
+            "The connection was not deleted.", "Connection deleted.");
         if (deleted)
         {
             connections.Remove(connection);
@@ -467,37 +490,61 @@
 
     private async Task Refresh(IdentityProviderConnectionResponse connection)
     {
+        busyId = connection.Id;
+        var refreshed = false;
         try
         {
-            await IdentityProviderService.RefreshAsync(connection.Id);
+            refreshed = await IdentityProviderService.RefreshAsync(connection.Id);
 
-            var updated = await IdentityProviderService.GetConnectionAsync(connection.Id);
-            if (updated is not null)
+            // Read again after a failure too: the server stores the reason on the connection
+            if (await IdentityProviderService.GetConnectionAsync(connection.Id) is { } updated)
             {
                 var idx = connections.FindIndex(c => c.Id == connection.Id);
-                if (idx >= 0) connections[idx] = updated;
+                if (idx >= 0) connections[idx] = connection = updated;
             }
         }
-        catch
+        catch (HttpRequestException)
         {
+            // Reported below, unless the refresh itself went through
         }
+        finally
+        {
+            busyId = null;
+        }
+
+        if (refreshed)
+            Toasts.Success($"{connection.Name} refreshed.");
+        else if (connection.ProviderType == IdentityProviderType.Saml && string.IsNullOrWhiteSpace(connection.MetadataUrl))
+            Toasts.Error($"{connection.Name} has no metadata URL to refresh from. Add one under Edit.");
+        else
+            Toasts.Error(string.IsNullOrEmpty(connection.RefreshError)
+                ? $"Could not refresh {connection.Name}. Try again."
+                : $"Could not refresh {connection.Name}. The reason is shown on the connection.");
     }
 
     private async Task Approve(PendingIdentityProviderUserResponse user)
     {
-        if (await IdentityProviderService.ApproveUserAsync(user.UserId))
-        {
+        busyId = user.UserId;
+        if (await Actions.RunAsync(() => IdentityProviderService.ApproveUserAsync(user.UserId),
+                $"{NameOf(user)} was not approved. Try again.", $"{NameOf(user)} can now sign in."))
             pendingUsers.Remove(user);
-        }
+        busyId = null;
     }
 
     private async Task Reject(PendingIdentityProviderUserResponse user)
     {
-        if (await IdentityProviderService.RejectUserAsync(user.UserId))
-        {
+        busyId = user.UserId;
+        var rejected = await Actions.ConfirmAndRunAsync(
+            new ConfirmRequest($"Reject {NameOf(user)}?", "They will not be able to sign in through the identity provider, and their request leaves this list. You cannot undo this here.", "Reject request"),
+            () => IdentityProviderService.RejectUserAsync(user.UserId),
+            $"The request of {NameOf(user)} was not rejected. Try again.", "Request rejected.");
+        if (rejected)
             pendingUsers.Remove(user);
-        }
+        busyId = null;
     }
+
+    private static string NameOf(PendingIdentityProviderUserResponse user) =>
+        string.IsNullOrWhiteSpace(user.DisplayName) ? user.Email : user.DisplayName;
 
     private static string ProtocolName(IdentityProviderType type) =>
         type == IdentityProviderType.Oidc ? "OpenID Connect" : "SAML";

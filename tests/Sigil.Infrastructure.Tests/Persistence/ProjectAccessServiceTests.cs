@@ -125,4 +125,35 @@ public class ProjectAccessServiceTests(TestDatabaseFixture fixture)
 
         visible.Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task Access_ForATeamMember_HasTheirRoleInTheTeamAndItsProjects()
+    {
+        await using var ctx = Ctx();
+        var member = await TestHelper.CreateUserAsync(ctx);
+        var (team, _) = await CreateTeamAsync(ctx, member);
+        var (otherTeam, _) = await CreateTeamAsync(ctx, await TestHelper.CreateUserAsync(ctx));
+        var mine = await CreateProjectAsync(ctx, team.Id);
+        await CreateProjectAsync(ctx, otherTeam.Id);
+        var service = new ProjectAccessService(ctx, StubCurrentUser(member.Id));
+
+        var access = await service.GetAccessAsync();
+
+        access.IsAdmin.Should().BeFalse();
+        access.Teams.Should().Equal(new Dictionary<int, TeamRole> { [team.Id] = TeamRole.Member });
+        access.Projects.Should().Equal(new Dictionary<int, TeamRole> { [mine.Id] = TeamRole.Member });
+    }
+
+    [Fact]
+    public async Task Access_WithoutAUser_IsEmpty()
+    {
+        await using var ctx = Ctx();
+        var service = new ProjectAccessService(ctx, StubCurrentUser(null));
+
+        var access = await service.GetAccessAsync();
+
+        access.IsAdmin.Should().BeFalse();
+        access.Teams.Should().BeEmpty();
+        access.Projects.Should().BeEmpty();
+    }
 }

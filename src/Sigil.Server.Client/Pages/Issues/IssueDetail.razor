@@ -1,104 +1,206 @@
 @page "/projects/{ProjectId:int}/issues/{IssueId:int}"
 @attribute [Authorize]
+@using Sigil.Application.Authorization
 @using Sigil.Application.Models.Issues
 @using Sigil.Application.Models.Events
+@using Sigil.Application.Models.Projects
 @using Sigil.Application.Models.Shared
+@using Sigil.Domain
 @using Sigil.Server.Client.Services
 @inject IIssueService IssueService
 @inject IBookmarkService BookmarkService
 @inject IEventService EventService
+@inject IReingestionService ReingestionService
+@inject IssueTriage Triage
+@inject ActionRunner Actions
+@inject AccessDirectory Access
+@inject IssueQueue Queue
+@inject ToastService Toasts
+@inject ConfirmService Confirm
 @inject NavigationManager Navigation
 
-<PageTitle>@(string.IsNullOrEmpty(issue?.Title) ? "Issue" : issue.Title) — Sigil</PageTitle>
+<PageTitle>@(issue is null ? "Issue" : Heading) — Sigil</PageTitle>
 
 @if (loading)
 {
-    <div class="flex justify-center py-16">
-        <span class="loading loading-spinner loading-lg"></span>
+    <div class="space-y-3 mb-8" role="status" aria-label="Loading">
+        <div class="skeleton-line w-28"></div>
+        <div class="skeleton-line h-5! w-2/3"></div>
+        <div class="skeleton-line w-1/3"></div>
+    </div>
+    <SkeletonRows Count="6" />
+}
+else if (loadFailed)
+{
+    <div class="alert alert-error">
+        <Icon Name="circle-alert" />
+        <span>Could not load this issue. The request failed.</span>
+        <button type="button" class="btn btn-sm" @onclick="RetryAsync">Retry</button>
     </div>
 }
 else if (issue is null)
 {
-    <EmptyState Title="Issue not found" Description="This issue may have been deleted." />
+    <div class="panel">
+        <EmptyState Icon="circle-dot" Title="Issue not found" Description="It may have been deleted, or you do not have access to its project.">
+            <a href="@Queue.ListUrl(ProjectId)" class="btn btn-sm">Back to issues</a>
+        </EmptyState>
+    </div>
 }
 else
 {
-    <PageBreadcrumb Items="@([ new PageBreadcrumb.BreadcrumbItem("Projects", "/"), new PageBreadcrumb.BreadcrumbItem("Issues", $"/projects/{issue.ProjectId}/issues"), new PageBreadcrumb.BreadcrumbItem(string.IsNullOrEmpty(issue.Title) ? "No message" : issue.Title) ])" />
+    <PageHeader Title="@Heading" ProjectId="ProjectId" Parents="@([new PageBreadcrumb.BreadcrumbItem("Issues", Queue.ListUrl(ProjectId))])">
+        <TitleContent>
+            <VaryingMessage Message="@Heading" Parts="@(Heading == issue.Title ? TitleParts : null)" />
+        </TitleContent>
+        <ChildContent>
+        @if (Queue.Find(ProjectId, IssueId) is { Total: > 1 } position)
+        {
+            <nav class="flex items-center gap-1" aria-label="Issues of the list">
+                <span class="text-muted tabular-nums mr-1">@position.Number.ToString("N0") of @position.Total.ToString("N0")</span>
+                <button type="button" class="btn btn-sm btn-ghost btn-square" data-shortcut="p" aria-label="Previous issue" title="Previous issue (P)"
+                        disabled="@(position.PreviousId is null)" @onclick="() => OpenIssue(position.PreviousId!.Value)"><Icon Name="chevron-up" /></button>
+                <button type="button" class="btn btn-sm btn-ghost btn-square" data-shortcut="n" aria-label="Next issue" title="Next issue (N)"
+                        disabled="@(position.NextId is null)" @onclick="() => OpenIssue(position.NextId!.Value)"><Icon Name="chevron-down" /></button>
+            </nav>
+        }
+        </ChildContent>
+    </PageHeader>
+
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-3 -mt-4 mb-5">
+        <div class="min-w-0 mr-auto text-muted">
+            @if (issue.Title is { Length: > 0 } message && message != Heading && string.IsNullOrEmpty(issue.ExceptionType))
+            {
+                // The heading already is the start of this message
+                <details class="group">
+                    <summary class="list-none cursor-pointer text-[0.8125rem] underline underline-offset-4 hover:text-base-content"><span class="group-open:hidden">Show full message</span><span class="hidden group-open:inline">Show less</span></summary>
+                    <div class="mt-1 max-w-[80ch] whitespace-pre-wrap break-words"><VaryingMessage Message="@message" Parts="TitleParts" /></div>
+                    @if (TitleParts is not null)
+                    {
+                        @VaryingNote
+                    }
+                </details>
+            }
+            else
+            {
+                @if (issue.Title is { Length: > 0 } detail && detail != Heading)
+                {
+                    <ClampedText Text="@detail"><VaryingMessage Message="@detail" Parts="TitleParts" /></ClampedText>
+                }
+                @if (TitleParts is not null)
+                {
+                    @VaryingNote
+                }
+            }
+            @if (!string.IsNullOrEmpty(issue.Culprit))
+            {
+                <p class="font-mono text-[0.8125rem] break-all max-sm:line-clamp-2" title="@issue.Culprit">@issue.Culprit</p>
+            }
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5">
+            @if (issue.Status == IssueStatus.Open)
+            {
+                <div class="join">
+                    <button type="button" class="btn btn-sm btn-primary join-item" data-shortcut="e" disabled="@saving" @onclick="() => ChangeStatus(IssueStatus.Resolved)">
+                        <Icon Name="check" />Resolve
+                    </button>
+                    <Menu TriggerClass="btn btn-sm btn-primary btn-square join-item border-l-primary-content/25" Label="More ways to resolve" AlignEnd="true" Disabled="saving">
+                        <Trigger><Icon Name="chevron-down" /></Trigger>
+                        <ChildContent>
+                            <MenuItem Icon="calendar-clock" OnClick="() => ChangeStatus(IssueStatus.ResolvedInFuture)">Resolve in next release</MenuItem>
+                        </ChildContent>
+                    </Menu>
+                </div>
+                <Menu TriggerClass="btn btn-sm" AlignEnd="true" Disabled="saving">
+                    <Trigger><Icon Name="eye-off" />Ignore</Trigger>
+                    <ChildContent>
+                        <MenuItem Icon="eye-off" OnClick="() => ChangeStatus(IssueStatus.Ignored)">Ignore this issue</MenuItem>
+                        <MenuItem Icon="funnel" OnClick="() => ChangeStatus(IssueStatus.Ignored, ignoreFutureEvents: true)">Ignore and reject new events</MenuItem>
+                    </ChildContent>
+                </Menu>
+                <button type="button" class="hidden" data-shortcut="i" @onclick="() => ChangeStatus(IssueStatus.Ignored)"></button>
+            }
+            else
+            {
+                <button type="button" class="btn btn-sm btn-primary" disabled="@saving" @onclick="() => ChangeStatus(IssueStatus.Open)">
+                    <Icon Name="rotate-ccw" />Reopen
+                </button>
+            }
+
+            <button type="button" class="btn btn-sm btn-square" aria-pressed="@(isBookmarked ? "true" : "false")" aria-label="Bookmark"
+                    title="@(isBookmarked ? "Remove bookmark" : "Bookmark this issue")" @onclick="ToggleBookmark">
+                <Icon Name="star" Filled="isBookmarked" Class="@(isBookmarked ? "size-4 text-warning" : "size-4")" />
+            </button>
+            <button type="button" class="btn btn-sm max-sm:hidden" @onclick="() => showShareModal = true"><Icon Name="share-2" />Share</button>
+            @if (canEdit)
+            {
+                <button type="button" class="btn btn-sm max-sm:hidden" disabled="@reingesting" @onclick="ReingestAsync"
+                        title="Process every event of this issue again with the current rules">
+                    <Icon Name="refresh-cw" />Re-ingest
+                </button>
+            }
+            <Menu TriggerClass="btn btn-sm btn-square sm:hidden" Label="More actions" AlignEnd="true">
+                <Trigger><Icon Name="ellipsis" /></Trigger>
+                <ChildContent>
+                    <MenuItem Icon="share-2" OnClick="() => showShareModal = true">Share</MenuItem>
+                    @if (canEdit)
+            {
+                        @if (!reingesting)
+                        {
+                            <MenuItem Icon="refresh-cw" OnClick="ReingestAsync">Re-ingest</MenuItem>
+                        }
+                    }
+                </ChildContent>
+            </Menu>
+        </div>
+    </div>
 
     @if (issue.MergeSet is not null && issue.MergeSet.PrimaryIssueId != IssueId)
     {
-        <div class="alert alert-info mb-4 flex flex-col items-start gap-0">
-            <p>This issue is part of a <a href="/projects/@ProjectId/issues/@issue.MergeSet.PrimaryIssueId" class="link">merged group</a>.</p>
-            <p>Viewing individual issue data.</p>
+        <div class="alert alert-info mb-4">
+            <Icon Name="layers" />
+            <span>This issue belongs to a merged group. You are viewing its own events only.</span>
+            <a href="/projects/@ProjectId/issues/@issue.MergeSet.PrimaryIssueId" class="btn btn-sm">Open the group</a>
         </div>
     }
 
-    <div class="flex flex-col lg:flex-row gap-6">
-        <!-- Left column: main content -->
-        <div class="flex-1 min-w-0 space-y-4">
-            <!-- Title, exception type, culprit -->
-            <div>
-                <div class="flex items-start gap-2">
-                    @if (!string.IsNullOrEmpty(issue.Title))
-                    {
-                        <h1 class="text-2xl font-bold break-words flex-1 line-clamp-2">@issue.Title</h1>
-                    }
-                    else
-                    {
-                        <h1 class="text-2xl font-bold break-words flex-1 opacity-50 italic">No message</h1>
-                    }
-                    <button class="btn btn-ghost btn-sm mt-0.5 shrink-0" @onclick="ToggleBookmark"
-                            title="@(isBookmarked ? "Remove bookmark" : "Bookmark this issue")">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 @(isBookmarked ? "text-warning" : "opacity-40")"
-                             fill="@(isBookmarked ? "currentColor" : "none")" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z" />
-                        </svg>
-                    </button>
-                </div>
-                @if (!string.IsNullOrEmpty(issue.ExceptionType))
-                {
-                    <div class="text-sm opacity-60 mt-1 font-mono">@issue.ExceptionType</div>
-                }
-                @if (!string.IsNullOrEmpty(issue.Culprit))
-                {
-                    <div class="text-sm opacity-50 mt-1">@issue.Culprit</div>
-                }
-            </div>
+    <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_18rem] gap-6 items-start">
+        <div class="min-w-0">
+            <IssueActivityChart IssueId="IssueId" View="ChartView" ViewChanged="OnChartViewChanged"
+                                Range="ChartRange" ShowPresets="@(_activeTab != Tab.Events)" />
 
-            <!-- Tab bar -->
-            <TabBar TTab="Tab" Tabs="_visibleTabs" ActiveTab="_activeTab" TabLabel="GetTabLabel" Class="tabs-lift" />
-            <div class="bg-base-100 border-base-300 p-6">
-                <!-- Tab content -->
-                @if (_activeTab == Tab.EventDetails && eventDetail is not null)
-                {
-                    <IssueEventPanel ProjectId="ProjectId" IssueId="IssueId"
-                                     EventDetail="eventDetail" Navigation="navigation"
-                                     Breadcrumbs="breadcrumbs" Navigating="eventNavigating"
-                                     EventTabParam="@EventTabParam"
-                                     OnNavigateEvent="NavigateEvent" />
-                }
-                @if (_activeTab == Tab.Events)
-                {
-                    <IssueEventsTab ProjectId="ProjectId" IssueId="IssueId" Query="EventsQuery" />
-                }
-                @if (_activeTab == Tab.Activity)
-                {
-                    <IssueActivityTab IssueId="IssueId" />
-                }
-                @if (_activeTab == Tab.Similar)
-                {
-                    <IssueSimilarTab ProjectId="ProjectId" IssueId="IssueId"
-                                     MergeSet="issue.MergeSet" CurrentUserId="currentUserId"
-                                     OnMergeChanged="LoadIssue" />
-                }
-            </div>
+            <TabBar TTab="Tab" Tabs="_visibleTabs" ActiveTab="_activeTab" TabLabel="GetTabLabel" Class="mt-3 sm:mt-5 mb-3 sm:mb-4" />
+
+            @if (_activeTab == Tab.EventDetails && eventDetail is not null)
+            {
+                <IssueEventPanel ProjectId="ProjectId" IssueId="IssueId"
+                                 EventDetail="eventDetail" Navigation="navigation"
+                                 Breadcrumbs="breadcrumbs" Navigating="eventNavigating"
+                                 EventTabParam="@EventTabParam" SharedTags="sharedTags"
+                                 IssueExceptionType="@issue.ExceptionType" IssueMessage="@issue.Title"
+                                 OnNavigateEvent="NavigateEvent" />
+            }
+            @if (_activeTab == Tab.Events)
+            {
+                <IssueEventsTab ProjectId="ProjectId" IssueId="IssueId" Query="EventsQuery" />
+            }
+            @if (_activeTab == Tab.Activity)
+            {
+                <IssueActivityTab ProjectId="ProjectId" IssueId="IssueId" @key="activityVersion" />
+            }
+            @if (_activeTab == Tab.Similar)
+            {
+                <IssueSimilarTab ProjectId="ProjectId" IssueId="IssueId"
+                                 MergeSet="issue.MergeSet" CurrentUserId="currentUserId"
+                                 OnMergeChanged="LoadIssue" />
+            }
         </div>
 
-        <!-- Right sidebar -->
-        <IssueSidebar Issue="issue" OnStatusChanged="OnIssueChanged" OnPriorityChanged="OnIssueChanged" OnLinksChanged="LoadIssue"
-                      RangeDays="ChartView.RangeDays" Granularity="ChartView.Granularity" Mode="ChartView.Mode"
-                      ViewChanged="OnChartViewChanged" />
+        <IssueSidebar Issue="issue" Tags="tagSpread" CurrentUserId="currentUserId" Saving="saving" AffectedUsers="affectedUsers"
+                      PriorityChanged="ChangePriority" AssigneeChanged="ChangeAssignee" OnLinksChanged="LoadIssue" />
     </div>
+
+    <ShareModal IssueId="IssueId" IsOpen="showShareModal" OnClose="() => showShareModal = false" />
 }
 
 @code {
@@ -140,6 +242,15 @@ else
         BucketsParam ?? TimeSeriesGranularity.Auto,
         ChartModeParam ?? TimeSeriesChartMode.Bar);
 
+    /// <summary>
+    /// The listing sets the range on its own tab. Otherwise an issue that was last seen before the default window
+    /// opens on all of its events, as that window would be empty.
+    /// </summary>
+    private DateRange? ChartRange =>
+        _activeTab == Tab.Events ? new DateRange(EventsQuery.Since, EventsQuery.Until)
+        : RangeParam is not > 0 && issue?.LastSeen < DateTime.UtcNow.AddDays(-TimeSeriesChartView.DefaultRangeDays) ? DateRange.Empty
+        : null;
+
     /// <summary>Filters and paging of the event listing shown on the events tab.</summary>
     private EventQueryParams EventsQuery => EventQueryParamsFactory.Create(
         EventsPage, EventsSearch, EventsSort, EventsLevelQuery, EventsReleaseId,
@@ -150,11 +261,33 @@ else
     private EventNavigationResponse? navigation;
     private List<BreadcrumbResponse> breadcrumbs = [];
     private bool loading = true;
+    private bool loadFailed;
+    private int? affectedUsers;
     private bool eventNavigating;
     private Tab _activeTab = Tab.Events;
     private bool isBookmarked;
     private Guid currentUserId;
     private int _loadedIssueId;
+    private bool saving;
+    private bool reingesting;
+    private bool showShareModal;
+    private bool canEdit;
+    private IssueTagSpread tagSpread = IssueTagSpread.Empty;
+    private HashSet<string> sharedTags = [];
+
+    /// <summary>Recreates the activity tab after a change, which adds an entry to it.</summary>
+    private int activityVersion;
+
+    private static readonly RenderFragment VaryingNote = @<p class="text-[0.8125rem]">Underlined values differ between events.</p>;
+
+    private string Heading =>
+        !string.IsNullOrEmpty(issue?.ExceptionType) ? issue.ExceptionType
+        : !string.IsNullOrEmpty(issue?.Title) ? IssueTitle.Headline(issue.Title)
+        : "No message";
+
+    /// <summary>The message with its varying values, or <c>null</c> when there are none or they cannot be told apart.</summary>
+    private IReadOnlyList<IssueTitlePart>? TitleParts =>
+        issue is { TitlePattern: { } pattern, Title: { } title } ? IssueTitle.Split(title, pattern) : null;
 
     private enum Tab { EventDetails, Events, Activity, Similar }
 
@@ -190,9 +323,11 @@ else
             return;
         }
 
+        canEdit = (await Access.GetAsync()).OnProject(ProjectId, SigilPermissions.CanEditIssue);
         loading = true;
         breadcrumbs = [];
         navigation = null;
+        affectedUsers = null;
 
         await LoadIssue();
 
@@ -220,8 +355,17 @@ else
     {
         try
         {
+            var bookmarkRequest = BookmarkService.IsBookmarkedAsync(IssueId, currentUserId);
+            _ = LoadAffectedUsersAsync();
+
             issue = await IssueService.GetIssueDetailAsync(IssueId);
             _loadedIssueId = IssueId;
+            loadFailed = false;
+
+            // The tags of a merged group are those of its primary issue only, which is not every event that is counted
+            tagSpread = issue is null ? IssueTagSpread.Empty
+                : IssueTagSpread.Of(issue.Tags.Where(t => !SystemTags.IsSystemTag(t.Key)), issue.MergeSet is null ? issue.OccurrenceCount : null);
+            sharedTags = tagSpread.Shared.Select(t => t.Key).ToHashSet();
 
             var targetEventId = EventParam ?? issue?.SuggestedEvent?.Id;
             if (issue is not null && targetEventId.HasValue)
@@ -235,16 +379,44 @@ else
                 breadcrumbs = [];
             }
 
-            isBookmarked = await BookmarkService.IsBookmarkedAsync(IssueId, currentUserId);
+            isBookmarked = await bookmarkRequest;
         }
         catch
         {
+            loadFailed = true;
             issue = null;
             eventDetail = null;
             navigation = null;
             breadcrumbs = [];
         }
     }
+
+    private async Task LoadAffectedUsersAsync()
+    {
+        var issueId = IssueId;
+        try
+        {
+            var counts = await IssueService.GetAffectedUserCountsAsync(ProjectId, [issueId]);
+            if (issueId != IssueId) return;
+
+            affectedUsers = counts.GetValueOrDefault(issueId);
+            StateHasChanged();
+        }
+        catch (HttpRequestException)
+        {
+            affectedUsers = null; // the sidebar leaves the count out
+        }
+    }
+
+    private async Task RetryAsync()
+    {
+        loading = true;
+        await LoadIssue();
+        _activeTab = ResolveTab();
+        loading = false;
+    }
+
+    private void OpenIssue(int issueId) => Navigation.NavigateTo($"/projects/{ProjectId}/issues/{issueId}");
 
     private async Task LoadEvent(long eventId)
     {
@@ -258,7 +430,7 @@ else
 
     private async Task ToggleBookmark()
     {
-        isBookmarked = await BookmarkService.ToggleBookmarkAsync(IssueId, currentUserId);
+        await Actions.RunAsync(async () => { isBookmarked = await BookmarkService.ToggleBookmarkAsync(IssueId, currentUserId); }, "The bookmark was not changed.");
     }
 
     private async Task NavigateEvent(long eventId)
@@ -283,15 +455,71 @@ else
         }
     }
 
-    private async Task OnIssueChanged<T>(T _) => await LoadIssue();
+    private Task ChangeStatus(IssueStatus status, bool ignoreFutureEvents = false)
+    {
+        var previous = issue!.Status;
+        return SaveAsync(
+            new BulkIssueActionRequest([IssueId], Status: status, IgnoreFutureEvents: ignoreFutureEvents),
+            IssueTriage.Outcome(status),
+            () => InvokeAsync(async () =>
+            {
+                await SaveAsync(new BulkIssueActionRequest([IssueId], Status: previous), "restored");
+                StateHasChanged();
+            }));
+    }
+
+    private Task ChangePriority(Priority priority) =>
+        SaveAsync(new BulkIssueActionRequest([IssueId], Priority: priority), $"set to {priority.ToString().ToLowerInvariant()} priority");
+
+    private Task ChangeAssignee(ProjectMemberResponse? member) =>
+        SaveAsync(new BulkIssueActionRequest([IssueId], AssignToUserId: member?.UserId, Unassign: member is null),
+            member is null ? "unassigned" : $"assigned to {member.Label}");
+
+    private async Task SaveAsync(BulkIssueActionRequest request, string outcome, Func<Task>? undo = null)
+    {
+        saving = true;
+        if (await Triage.ApplyAsync(ProjectId, request, outcome, undo))
+        {
+            await LoadIssue();
+            activityVersion++;
+        }
+        saving = false;
+    }
+
+    private async Task ReingestAsync()
+    {
+        var confirmed = await Confirm.AskAsync("Re-ingest this issue?",
+            "Every event is processed again with the current rules. Events that match an inbound filter are deleted, and events whose fingerprint changed move to another issue. This cannot be undone.",
+            "Re-ingest issue");
+        if (!confirmed) return;
+
+        reingesting = true;
+        try
+        {
+            await ReingestionService.StartIssueReingestionAsync(IssueId);
+            Toasts.Success("Re-ingestion started.", "View progress", () =>
+            {
+                Navigation.NavigateTo($"/projects/{ProjectId}/settings/reingestion");
+                return Task.CompletedTask;
+            });
+        }
+        catch (Exception)
+        {
+            Toasts.Error("Could not start the re-ingestion. Another job may already be running.");
+        }
+        finally
+        {
+            reingesting = false;
+        }
+    }
 
     private void OnChartViewChanged(TimeSeriesChartView view) =>
         Navigation.NavigateTo(ChartQueryState.Apply(new Uri(Navigation.Uri), view).PathAndQuery, replace: true);
 
     private static string GetTabLabel(Tab tab) => tab switch
     {
-        Tab.EventDetails => "Details",
-        Tab.Events        => "Events",
+        Tab.EventDetails => "Event",
+        Tab.Events        => "All events",
         Tab.Activity       => "Activity",
         Tab.Similar        => "Similar",
         _                  => tab.ToString()

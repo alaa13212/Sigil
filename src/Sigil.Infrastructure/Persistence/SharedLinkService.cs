@@ -44,7 +44,7 @@ internal class SharedLinkService(SigilDbContext dbContext, IIssueService issueSe
 
         IssueEventDetailResponse? initialEvent = null;
         if (issue.SuggestedEvent is not null)
-            initialEvent = await eventService.GetIssueEventDetailAsync(link.IssueId, issue.SuggestedEvent.Id);
+            initialEvent = WithoutRequestData(await eventService.GetIssueEventDetailAsync(link.IssueId, issue.SuggestedEvent.Id));
 
         return new SharedIssueViewResponse(issue, link.ExpiresAt, initialEvent);
     }
@@ -53,15 +53,25 @@ internal class SharedLinkService(SigilDbContext dbContext, IIssueService issueSe
     {
         var link = await ValidateTokenAsync(token);
         if (link is null) return null;
-        return await eventService.GetEventSummariesAsync(link.IssueId, new EventQueryParams { Page = page, PageSize = pageSize });
+
+        var events = await eventService.GetEventSummariesAsync(link.IssueId, new EventQueryParams { Page = page, PageSize = pageSize });
+        return events with { Items = events.Items.Select(e => e with { Traits = null }).ToList() };
     }
 
     public async Task<IssueEventDetailResponse?> GetSharedEventDetailAsync(Guid token, long eventId)
     {
         var link = await ValidateTokenAsync(token);
         if (link is null) return null;
-        return await eventService.GetIssueEventDetailAsync(link.IssueId, eventId);
+
+        // The link opens one issue, so it must not lead to the events of another
+        if (!await dbContext.Events.AnyAsync(e => e.Id == eventId && e.IssueId == link.IssueId)) return null;
+
+        return WithoutRequestData(await eventService.GetIssueEventDetailAsync(link.IssueId, eventId));
     }
+
+    /// <summary>Request bodies and device details stay inside the team: a shared link needs no account.</summary>
+    private static IssueEventDetailResponse? WithoutRequestData(IssueEventDetailResponse? detail) =>
+        detail is null ? null : detail with { Event = detail.Event with { Request = null, Contexts = null } };
 
     public async Task<bool> RevokeLinkAsync(Guid token)
     {

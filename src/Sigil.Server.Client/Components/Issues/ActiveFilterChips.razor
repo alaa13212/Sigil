@@ -5,11 +5,11 @@
     <div class="flex flex-wrap gap-2">
         @foreach (var chip in Chips)
         {
-            <div class="badge badge-lg badge-outline gap-2">
+            <span class="inline-flex items-center gap-1 h-7 pl-2.5 pr-1 rounded-field border border-line bg-base-100 text-[0.8125rem]">
                 <span class="@(chip.Kind == ActiveFilterKind.SearchToken ? "font-mono" : "")">@chip.Label</span>
-                <button class="btn btn-xs btn-circle btn-ghost" @onclick="() => DismissAsync(chip)"
-                        title="Remove filter" aria-label="@($"Remove the {chip.Label} filter")">×</button>
-            </div>
+                <button type="button" class="grid place-items-center size-5 rounded text-muted hover:text-base-content hover:bg-base-content/10 cursor-pointer" @onclick="() => DismissAsync(chip)"
+                        title="Remove filter" aria-label="@($"Remove the {chip.Label} filter")"><Icon Name="x" Class="size-3.5" /></button>
+            </span>
         }
     </div>
 }

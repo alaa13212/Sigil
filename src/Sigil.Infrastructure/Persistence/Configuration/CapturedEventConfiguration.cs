@@ -13,6 +13,7 @@ internal class CapturedEventConfiguration : IEntityTypeConfiguration<CapturedEve
         builder.HasIndex(e => new { e.ProjectId, e.Timestamp });
         builder.HasIndex(e => new { e.ProjectId, e.Level, e.Timestamp }).IsDescending(false, false, true);
         builder.HasIndex(e => e.ReceivedAt);
+        builder.HasIndex(e => new { e.ProjectId, e.UserId });
 
         builder.Property(e => e.Extra)
             .HasColumnType("jsonb");

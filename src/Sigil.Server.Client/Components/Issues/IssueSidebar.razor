@@ -1,362 +1,272 @@
+@using Sigil.Application.Authorization
 @using Sigil.Application.Models.Issues
 @using Sigil.Application.Models.IssueTrackers
+@using Sigil.Application.Models.Projects
 @using Sigil.Domain
-@inject IIssueService IssueService
+@using Sigil.Server.Client.Services
 @inject IIssueTrackerService IssueTrackerService
 @inject ITagValueFormatter TagValueFormatter
-@inject IReingestionService ReingestionService
+@inject ActionRunner Actions
+@inject AccessDirectory Access
 
-<div class="w-full lg:w-72 space-y-4">
-    
-    <!-- Share button -->
-    <button class="btn btn-info btn-outline w-full" @onclick="OpenShareModal">
-        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
-        </svg>
-        Share
-    </button>
+<aside class="space-y-4 min-w-0" aria-label="Issue details">
+    <section class="panel px-4 py-3">
+        <dl class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2">
+            <dt class="text-muted">Status</dt>
+            <dd class="justify-self-end"><StatusBadge Status="Issue.Status" /></dd>
 
-    <!-- Re-ingest button (admin only) -->
-    <AuthorizeView Roles="Admin">
-        <button class="btn btn-error btn-outline w-full btn-sm" @onclick="ShowReingestionConfirm" disabled="@_reingesting">
-            @if (_reingesting)
-            {
-                <span class="loading loading-spinner loading-xs"></span>
-            }
-            Re-ingest Issue
-        </button>
-    </AuthorizeView>
-    
-    <!-- Status + Priority -->
-    <div class="card bg-base-100">
-        <div class="card-body p-0 divide-y divide-base-300">
-            <!-- Status row -->
-            <div class="dropdown dropdown-end w-full">
-                <label tabindex="0" class="btn btn-ghost btn-sm w-full justify-between rounded-t-2xl rounded-b-none px-4 h-11" aria-disabled="@_loading">
-                    <span class="text-sm opacity-60">Status</span>
-                    <div class="flex items-center gap-1.5">
-                        <StatusBadge Status="Issue.Status"/>
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3 opacity-40" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
-                        </svg>
-                    </div>
-                </label>
-                <ul tabindex="0" class="dropdown-content menu bg-base-200 rounded-box w-full shadow z-10 p-1">
-                    @if (Issue.Status != IssueStatus.Open)
-                    {
-                        <li><button @onclick="() => UpdateStatus(IssueStatus.Open)" disabled="@_loading">Reopen</button></li>
-                    }
-                    @if (Issue.Status != IssueStatus.Resolved)
-                    {
-                        <li><button @onclick="() => UpdateStatus(IssueStatus.Resolved)" disabled="@_loading">Resolve</button></li>
-                    }
-                    @if (Issue.Status != IssueStatus.ResolvedInFuture)
-                    {
-                        <li><button @onclick="() => UpdateStatus(IssueStatus.ResolvedInFuture)" disabled="@_loading">Resolve in Next Release</button></li>
-                    }
-                    @if (Issue.Status != IssueStatus.Ignored)
-                    {
-                        <li><button @onclick="() => UpdateStatus(IssueStatus.Ignored)" disabled="@_loading">Ignore</button></li>
-                        <li><button @onclick="() => UpdateStatusIgnoreFuture(IssueStatus.Ignored)" disabled="@_loading">Ignore + future events</button></li>
-                    }
-                </ul>
-            </div>
-            <!-- Priority row -->
-            <div class="dropdown dropdown-end w-full">
-                <label tabindex="0" class="btn btn-ghost btn-sm w-full justify-between rounded-b-2xl rounded-t-none px-4 h-11" aria-disabled="@_loading">
-                    <span class="text-sm opacity-60">Priority</span>
-                    <div class="flex items-center gap-1.5">
-                        <span class="text-sm">@Issue.Priority</span>
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3 opacity-40" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
-                        </svg>
-                    </div>
-                </label>
-                <ul tabindex="0" class="dropdown-content menu bg-base-200 rounded-box w-full shadow z-10 p-1">
-                    @foreach (var p in Enum.GetValues<Priority>())
-                    {
-                        <li><button @onclick="() => SetPriority(p)" disabled="@_loading" class="@(p == Issue.Priority ? "active" : "")">@p</button></li>
-                    }
-                </ul>
-            </div>
-        </div>
-    </div>
+            <dt class="text-muted">Severity</dt>
+            <dd class="justify-self-end"><SeverityBadge Level="Issue.Level" /></dd>
 
-    <!-- Details -->
-    <div class="card bg-base-100">
-        <div class="card-body p-4 space-y-1 text-sm">
-            <div class="flex justify-between">
-                <span class="opacity-60">Severity</span>
-                <SeverityBadge Level="Issue.Level"/>
-            </div>
-            <div class="flex justify-between">
-                <span class="opacity-60">Assigned</span>
-                <span>@(Issue.AssignedToName ?? "Unassigned")</span>
-            </div>
-            <div class="flex flex-col whitespace-nowrap">
-                <div class="flex justify-between">
-                    <span class="opacity-60">First Seen</span>
-                    <RelativeTime Value="Issue.FirstSeen"/>
-                </div>
-                @if (!string.IsNullOrEmpty(Issue.FirstRelease))
-                {
-                    <div class="text-xs text-end opacity-50 font-mono truncate">@TagValueFormatter.Format("release", Issue.FirstRelease)</div>
-                }
-            </div>
-            <div class="flex flex-col whitespace-nowrap">
-                <div class="flex justify-between">
-                    <span class="opacity-60">Last Seen</span>
-                    <RelativeTime Value="Issue.LastSeen"/>
-                </div>
-                @if (!string.IsNullOrEmpty(Issue.LastRelease))
-                {
-                    <div class="text-xs text-end opacity-50 font-mono truncate">@TagValueFormatter.Format("release", Issue.LastRelease)</div>
-                }
-            </div>
-            <div class="flex justify-between">
-                <span class="opacity-60">Events</span>
-                <span class="font-mono">@Issue.OccurrenceCount</span>
-            </div>
-            @if (_histogramError is not null)
+            <dt class="text-muted">Priority</dt>
+            <dd class="justify-self-end -mr-2">
+                <Menu TriggerClass="btn btn-ghost btn-sm font-normal px-2" AlignEnd="true" Disabled="Saving">
+                    <Trigger><PriorityLabel Value="Issue.Priority" /><Icon Name="chevrons-up-down" Class="size-3 text-muted" /></Trigger>
+                    <ChildContent>
+                        @foreach (var priority in Enum.GetValues<Priority>().Reverse())
+                        {
+                            <MenuItem Selected="@(priority == Issue.Priority)" OnClick="() => PriorityChanged.InvokeAsync(priority)">@priority</MenuItem>
+                        }
+                    </ChildContent>
+                </Menu>
+            </dd>
+
+            <dt class="text-muted">Owner</dt>
+            <dd class="justify-self-end -mr-2 max-w-full">
+                <AssigneeMenu ProjectId="Issue.ProjectId" AssigneeId="Issue.AssignedToId" CurrentUserId="CurrentUserId" Disabled="Saving"
+                              Assigned="AssigneeChanged" AlignEnd="true" TriggerClass="btn btn-ghost btn-sm font-normal px-2 max-w-full flex-nowrap">
+                    @if (Issue.AssignedToName is { } name)
+                    {
+                        <Avatar Name="@name" Class="size-5 text-[0.5625rem]" />
+                        <span class="truncate">@name</span>
+                    }
+                    else
+                    {
+                        <span class="text-muted">Assign someone</span>
+                    }
+                    <Icon Name="chevrons-up-down" Class="size-3 text-muted" />
+                </AssigneeMenu>
+            </dd>
+
+            <dt class="text-muted">Events</dt>
+            <dd class="justify-self-end font-medium tabular-nums">@Issue.OccurrenceCount.ToString("N0")</dd>
+
+            @if (AffectedUsers is { } users)
             {
-                <div class="flex items-center justify-between gap-2 text-xs text-error">
-                    <span>@_histogramError</span>
-                    <button class="btn btn-xs" @onclick="LoadHistogramAsync">Retry</button>
-                </div>
+                <dt class="text-muted" title="Distinct users in the stored events">Users</dt>
+                <dd class="justify-self-end font-medium tabular-nums">@(users > 0 ? users.ToString("N0") : "Not reported")</dd>
             }
-            else if (_histogram is not null)
-            {
-                <div class="pt-1">
-                    <TimeSeriesChart Data="_histogram" Width="248" Height="140"
-                                     RangeDays="RangeDays" Granularity="Granularity" Mode="Mode"
-                                     StyledHover="false" ViewChanged="OnViewChanged" />
-                </div>
-            }
+
+            <dt class="text-muted self-start">First seen</dt>
+            <dd class="text-right min-w-0">@Seen(Issue.FirstSeen, Issue.FirstRelease)</dd>
+
+            <dt class="text-muted self-start">Last seen</dt>
+            <dd class="text-right min-w-0">@Seen(Issue.LastSeen, Issue.LastRelease)</dd>
+
             @if (Issue.MergeSet is not null)
             {
-                <div class="flex justify-between">
-                    <span class="opacity-60">Merge Group</span>
-                    <span class="font-mono">@Issue.MergeSet.Members.Count members</span>
+                <dt class="text-muted">Merged group</dt>
+                <dd class="justify-self-end"><a class="underline underline-offset-4" href="/projects/@Issue.ProjectId/issues/@Issue.Id?tab=Similar">@Issue.MergeSet.Members.Count issues</a></dd>
+            }
+        </dl>
+        @if (_systemTags.Count > 0)
+        {
+            <div class="flex flex-wrap gap-1.5 mt-3 pt-3 border-t border-line">
+                @foreach (var tag in _systemTags)
+                {
+                    <span class="tint" style="--tint: @(tag.Key == SystemTags.Regression ? "var(--color-error)" : "var(--color-warning)")">@tag.Key[SystemTags.Prefix.Length..]</span>
+                }
+            </div>
+        }
+    </section>
+
+    @if (_trackerError)
+    {
+        <div class="panel px-4 py-3 flex items-center justify-between gap-2">
+            <span class="text-error">Could not load linked issues.</span>
+            <button type="button" class="btn btn-xs" @onclick="LoadTrackerConfigsAsync">Retry</button>
+        </div>
+    }
+    @if (CanCreateTicket || Issue.ExternalLinks?.Count > 0)
+    {
+        <section class="panel px-4 py-3">
+            <div class="flex items-center justify-between mb-1 min-h-6">
+                <h2 class="font-semibold">Linked tickets</h2>
+                @if (CanCreateTicket)
+                {
+                    <Menu TriggerClass="btn btn-xs btn-ghost -mr-2" AlignEnd="true">
+                        <Trigger><Icon Name="plus" Class="size-3.5" />Create</Trigger>
+                        <ChildContent>
+                            @foreach (var config in _trackerConfigs)
+                            {
+                                <MenuItem OnClick="() => OpenCreateTaskModal(config)">@config.TrackerType</MenuItem>
+                            }
+                        </ChildContent>
+                    </Menu>
+                }
+            </div>
+            @if (Issue.ExternalLinks is { Count: > 0 } links)
+            {
+                <ul class="space-y-1">
+                    @foreach (var link in links)
+                    {
+                        <li class="flex items-center gap-2">
+                            <a href="@link.ExternalUrl" target="_blank" rel="noopener" class="truncate hover:underline underline-offset-4 mr-auto">@link.TrackerType @link.ExternalId</a>
+                            @if (!string.IsNullOrEmpty(link.ExternalStatus))
+                            {
+                                <span class="tint">@link.ExternalStatus</span>
+                            }
+                            <button type="button" class="btn btn-ghost btn-xs btn-square" aria-label="Unlink @link.ExternalId" title="Unlink" @onclick="() => UnlinkAsync(link)"><Icon Name="x" Class="size-3.5" /></button>
+                        </li>
+                    }
+                </ul>
+            }
+            else
+            {
+                <p class="text-muted">No ticket is linked to this issue.</p>
+            }
+        </section>
+    }
+
+    @if (Tags.Varying.Count + Tags.Shared.Count > 0)
+    {
+        <section class="panel px-4 py-3 space-y-4">
+            <h2 class="font-semibold">Tags</h2>
+            @foreach (var tag in Tags.Varying)
+            {
+                var topValues = tag.Group.Values.Take(MaxTagValues).ToList();
+                var others = tag.Group.TotalCount - topValues.Sum(v => v.Count);
+                <div>
+                    <h3 class="text-xs font-medium text-muted mb-1">@tag.Group.Key</h3>
+                    @if (tag.IsDifferentEveryTime)
+                    {
+                        <p class="text-[0.8125rem]">@tag.Group.Values.Count.ToString("N0") values, each in one event</p>
+                    }
+                    else
+                    {
+                        <ul class="space-y-0.5">
+                            @foreach (var value in topValues)
+                            {
+                                <li class="@TagRowClass" style="@TagRowFill(value.Count, tag.Total)">
+                                    <span class="truncate" title="@value.Value"><TagLink ProjectId="Issue.ProjectId" Key="@tag.Group.Key" Value="@value.Value" /></span>
+                                    <span class="text-muted tabular-nums">@Percent(value.Count, tag.Total)</span>
+                                </li>
+                            }
+                            @if (others > 0)
+                            {
+                                <li class="@TagRowClass" style="@TagRowFill(others, tag.Total)">
+                                    <span class="text-muted">@($"{tag.Group.Values.Count - MaxTagValues} more")</span>
+                                    <span class="text-muted tabular-nums">@Percent(others, tag.Total)</span>
+                                </li>
+                            }
+                            @if (tag.Missing > 0)
+                            {
+                                <li class="@TagRowClass" style="@TagRowFill(tag.Missing, tag.Total)">
+                                    <span class="text-muted italic">Not set</span>
+                                    <span class="text-muted tabular-nums">@Percent(tag.Missing, tag.Total)</span>
+                                </li>
+                            }
+                        </ul>
+                    }
                 </div>
             }
-        </div>
-    </div>
-
-    <!-- External Issue Links -->
-    @if (_trackerError is not null)
-    {
-        <div class="flex items-center justify-between gap-2 text-xs text-error">
-            <span>@_trackerError</span>
-            <button class="btn btn-xs" @onclick="LoadTrackerConfigsAsync">Retry</button>
-        </div>
-    }
-    @if (_trackerConfigs.Count > 0 || (Issue.ExternalLinks?.Count > 0))
-    {
-        <div class="card bg-base-100">
-            <div class="card-body p-4 space-y-2">
-                <div class="flex items-center justify-between">
-                    <span class="text-sm font-semibold">Linked Issues</span>
-                    @if (_trackerConfigs.Count > 0)
+            @if (Tags.Shared.Count > 0)
+            {
+                <div class="@(Tags.Varying.Count > 0 ? "pt-3 border-t border-line" : "")">
+                    @if (Issue.OccurrenceCount > 1)
                     {
-                        <div class="dropdown dropdown-end">
-                            <label tabindex="0" class="btn btn-xs btn-ghost">+ Create Task</label>
-                            <ul tabindex="0" class="dropdown-content menu bg-base-200 rounded-box shadow z-10 p-1 min-w-max">
-                                @foreach (var cfg in _trackerConfigs)
-                                {
-                                    <li><button @onclick="() => OpenCreateTaskModal(cfg)">@cfg.TrackerType</button></li>
-                                }
-                            </ul>
-                        </div>
+                        <h3 class="text-xs font-medium text-muted mb-1.5">Same in every event</h3>
                     }
-                </div>
-                @if (Issue.ExternalLinks?.Count > 0)
-                {
-                    @foreach (var link in Issue.ExternalLinks)
-                    {
-                        <div class="flex items-center justify-between text-xs">
-                            <a href="@link.ExternalUrl" target="_blank" class="link link-hover font-mono truncate mr-2">
-                                @link.TrackerType: @link.ExternalId
-                            </a>
-                            <div class="flex items-center gap-1 shrink-0">
-                                @if (!string.IsNullOrEmpty(link.ExternalStatus))
-                                {
-                                    <span class="badge badge-xs">@link.ExternalStatus</span>
-                                }
-                                <button class="btn btn-ghost btn-xs text-error opacity-60" @onclick="() => UnlinkExternal(link.Id)">✕</button>
-                            </div>
-                        </div>
-                    }
-                }
-                else if (_trackerConfigs.Count > 0)
-                {
-                    <p class="text-xs opacity-50">No linked issues.</p>
-                }
-            </div>
-        </div>
-    }
-
-    <!-- Tags with frequency bars -->
-    @{
-        var systemTags = Issue.Tags.Where(t => SystemTags.IsSystemTag(t.Key)).ToList();
-        var userTags = Issue.Tags.Where(t => !SystemTags.IsSystemTag(t.Key)).OrderBy(t => t.Key).ToList();
-    }
-
-    @if (systemTags.Count > 0)
-    {
-        <div class="card bg-base-100">
-            <div class="card-body p-4 space-y-2">
-                <span class="text-sm font-semibold">System Flags</span>
-                <div class="flex flex-wrap gap-1">
-                    @foreach (var tag in systemTags)
-                    {
-                        <span class="badge badge-sm badge-warning">@tag.Key[@SystemTags.Prefix.Length..]</span>
-                    }
-                </div>
-            </div>
-        </div>
-    }
-
-    @if (userTags.Count > 0)
-    {
-        <div class="card bg-base-100">
-            <div class="card-body p-4 space-y-3">
-                <span class="text-sm font-semibold">Tags</span>
-                @foreach (var group in userTags)
-                {
-                    <div class="space-y-1">
-                        <div class="text-xs font-semibold opacity-70">@group.Key</div>
-                        @{
-                            var topValues = group.Values.Take(4).ToList();
-                            int othersCount = group.TotalCount - topValues.Sum(v => v.Count);
-                        }
-                        @foreach (var tagVal in topValues)
+                    <dl class="grid grid-cols-[fit-content(45%)_minmax(0,1fr)] gap-x-4 gap-y-1 text-[0.8125rem]">
+                        @foreach (var tag in Tags.Shared)
                         {
-                            var pct = group.TotalCount > 0 ? (double)tagVal.Count / group.TotalCount * 100 : 0;
-                            <div class="space-y-0.5">
-                                <div class="flex justify-between text-xs">
-                                    <span class="font-mono line-clamp-1" title="@tagVal.Value">
-                                        <TagLink ProjectId="Issue.ProjectId" Key="@group.Key" Value="@tagVal.Value"/>
-                                    </span>
-                                    <span class="opacity-50 shrink-0 ml-2">@pct.ToString("F0")%</span>
-                                </div>
-                                <div class="w-full bg-base-300 rounded-full h-1">
-                                    <div class="bg-primary rounded-full h-1" style="width: @pct.ToString("F1")%"></div>
-                                </div>
-                            </div>
+                            <dt class="text-muted truncate" title="@tag.Key">@tag.Key</dt>
+                            <dd class="truncate text-right" title="@tag.Values[0].Value"><TagLink ProjectId="Issue.ProjectId" Key="@tag.Key" Value="@tag.Values[0].Value" /></dd>
                         }
-                        @if (othersCount > 0)
-                        {
-                            var othersPct = (double)othersCount / group.TotalCount * 100;
-                            <div class="space-y-0.5">
-                                <div class="flex justify-between text-xs">
-                                    <span class="opacity-50 italic">others</span>
-                                    <span class="opacity-50 shrink-0 ml-2">@othersPct.ToString("F0")%</span>
-                                </div>
-                                <div class="w-full bg-base-300 rounded-full h-1">
-                                    <div class="bg-base-content/20 rounded-full h-1" style="width: @othersPct.ToString("F1")%"></div>
-                                </div>
-                            </div>
-                        }
-                    </div>
-                }
-            </div>
-        </div>
+                    </dl>
+                </div>
+            }
+        </section>
     }
-</div>
+</aside>
 
-<ShareModal IssueId="Issue.Id" IsOpen="_showShareModal" OnClose="CloseShareModal" />
 <CreateExternalIssueModal IsOpen="_showCreateTaskModal" Issue="Issue" TrackerConfig="_selectedTrackerConfig" OnClose="CloseCreateTaskModal" OnCreated="OnExternalIssueCreated" />
 
-<ModalBase IsOpen="_showReingestionConfirm" Title="Confirm Re-ingestion" OnClose="HideReingestionConfirm">
-    <p class="mb-2">This will re-process all events for this issue through the current rule set:</p>
-    <ul class="list-disc list-inside text-sm space-y-1 mb-4 opacity-80">
-        <li>Events matching inbound filters will be <strong>deleted</strong></li>
-        <li>Events with changed fingerprints will be <strong>moved</strong> to a different issue</li>
-        <li>Stack frames and culprits will be <strong>updated</strong> in place</li>
-    </ul>
-    <p class="text-error text-sm font-semibold mb-4">This operation cannot be undone.</p>
-    <div class="modal-action">
-        <button class="btn btn-ghost" @onclick="HideReingestionConfirm">Cancel</button>
-        <button class="btn btn-error" @onclick="StartReingestion" disabled="@_reingesting">
-            @if (_reingesting)
-            {
-                <span class="loading loading-spinner loading-sm"></span>
-            }
-            Re-ingest
-        </button>
-    </div>
-</ModalBase>
-
 @code {
+    private const int MaxTagValues = 4;
+    private const string TagRowClass = "flex items-center justify-between gap-3 h-6 px-2 -mx-2 rounded text-[0.8125rem]";
+
     [Parameter, EditorRequired] public IssueDetailResponse Issue { get; set; } = default!;
-    [Parameter] public EventCallback<IssueStatus> OnStatusChanged { get; set; }
-    [Parameter] public EventCallback<Priority> OnPriorityChanged { get; set; }
-    [Parameter] public EventCallback OnReingestionStarted { get; set; }
+    [Parameter] public Guid CurrentUserId { get; set; }
+
+    /// <summary>The tags of the issue without those Sigil sets itself.</summary>
+    [Parameter] public IssueTagSpread Tags { get; set; } = IssueTagSpread.Empty;
+
+    /// <summary>Distinct users in the events of the issue, or <c>null</c> while unknown.</summary>
+    [Parameter] public int? AffectedUsers { get; set; }
+
+    /// <summary>True while a change is being saved, which holds back further ones.</summary>
+    [Parameter] public bool Saving { get; set; }
+
+    [Parameter] public EventCallback<Priority> PriorityChanged { get; set; }
+    [Parameter] public EventCallback<ProjectMemberResponse?> AssigneeChanged { get; set; }
     [Parameter] public EventCallback OnLinksChanged { get; set; }
 
-    /// <summary>Window the event activity chart shows, in days back from now.</summary>
-    [Parameter] public int RangeDays { get; set; } = TimeSeriesChartView.DefaultRangeDays;
-
-    /// <summary>Bucket width the chart requests; <c>Auto</c> derives it from <see cref="RangeDays"/>.</summary>
-    [Parameter] public TimeSeriesGranularity Granularity { get; set; } = TimeSeriesGranularity.Auto;
-
-    /// <summary>Bar or line + area.</summary>
-    [Parameter] public TimeSeriesChartMode Mode { get; set; } = TimeSeriesChartMode.Bar;
-
-    [Parameter] public EventCallback<TimeSeriesChartView> ViewChanged { get; set; }
-
-    private bool _loading;
-    private bool _reingesting;
-    private TimeSeries? _histogram;
-    private string? _histogramError;
-    private (int IssueId, int RangeDays, TimeSeriesGranularity Granularity)? _histogramKey;
-    private string? _trackerError;
-
-    private bool _showShareModal;
-    private bool _showReingestionConfirm;
+    private List<IssueTagGroup> _systemTags = [];
+    private bool _trackerError;
+    private int _trackersProjectId;
     private bool _showCreateTaskModal;
     private IssueTrackerConfigResponse? _selectedTrackerConfig;
     private List<IssueTrackerConfigResponse> _trackerConfigs = [];
+    private bool _isAllowedToCreate;
+
+    private bool CanCreateTicket => _isAllowedToCreate && _trackerConfigs.Count > 0;
 
     protected override async Task OnParametersSetAsync()
     {
-        var key = (Issue.Id, RangeDays, Granularity);
-        if (_histogramKey != key || (_histogram is null && _histogramError is null))
-        {
-            _histogramKey = key;
-            await LoadHistogramAsync();
-        }
+        _systemTags = Issue.Tags.Where(t => SystemTags.IsSystemTag(t.Key)).ToList();
 
+        if (_trackersProjectId == Issue.ProjectId) return;
+        _trackersProjectId = Issue.ProjectId;
         await LoadTrackerConfigsAsync();
     }
 
-    private async Task LoadHistogramAsync()
+    private RenderFragment Seen(DateTime when, string? release) =>
+        @<text>
+            <RelativeTime Value="when" />
+            @if (!string.IsNullOrEmpty(release))
+            {
+                <div class="truncate text-xs font-mono text-muted" title="@release">@TagValueFormatter.Format("release", release)</div>
+            }
+        </text>;
+
+    private static string Percent(int count, int total) => total > 0 ? $"{100.0 * count / total:F0}%" : "0%";
+
+    /// <summary>Fills a tag row up to the share its value holds.</summary>
+    private static string TagRowFill(int count, int total)
     {
-        _histogramError = null;
-        try { _histogram = await IssueService.GetHistogramAsync(Issue.Id, RangeDays, Granularity); }
-        catch (Exception ex) when (ex is HttpRequestException or ArgumentException)
-        {
-            _histogram = null;
-            _histogramError = "Could not load the event activity chart.";
-        }
+        var share = total > 0 ? 100.0 * count / total : 0;
+        return $"background-image: linear-gradient(to right, color-mix(in oklab, var(--color-base-content) 9%, transparent) {share:F1}%, transparent {share:F1}%)";
     }
 
     private async Task LoadTrackerConfigsAsync()
     {
-        _trackerError = null;
-        try { _trackerConfigs = await IssueTrackerService.GetConfigsAsync(Issue.ProjectId); }
+        _trackerError = false;
+        try
+        {
+            _isAllowedToCreate = (await Access.GetAsync()).OnProject(Issue.ProjectId, SigilPermissions.CanEditIssue);
+            _trackerConfigs = await IssueTrackerService.GetConfigsAsync(Issue.ProjectId);
+        }
         catch (Exception ex) when (ex is HttpRequestException or ArgumentException)
         {
             _trackerConfigs = [];
-            _trackerError = "Could not load linked issues.";
+            _trackerError = true;
         }
     }
 
-    private Task OnViewChanged(TimeSeriesChartView view) => ViewChanged.InvokeAsync(view);
-
-    private void OpenCreateTaskModal(IssueTrackerConfigResponse cfg)
+    private void OpenCreateTaskModal(IssueTrackerConfigResponse config)
     {
-        _selectedTrackerConfig = cfg;
+        _selectedTrackerConfig = config;
         _showCreateTaskModal = true;
     }
 
@@ -368,77 +278,12 @@
         await OnLinksChanged.InvokeAsync();
     }
 
-    private async Task UnlinkExternal(int linkId)
+    private async Task UnlinkAsync(ExternalIssueLinkResponse link)
     {
-        await IssueTrackerService.UnlinkAsync(Issue.ProjectId, linkId);
-        Issue.ExternalLinks?.RemoveAll(l => l.Id == linkId);
-        await OnLinksChanged.InvokeAsync();
-    }
-
-    private async Task UpdateStatus(IssueStatus status)
-    {
-        _loading = true;
-        try
-        {
-            await IssueService.UpdateIssueStatusAsync(Issue.Id, status);
-            await OnStatusChanged.InvokeAsync(status);
-        }
-        finally
-        {
-            _loading = false;
-        }
-    }
-
-    private async Task UpdateStatusIgnoreFuture(IssueStatus status)
-    {
-        _loading = true;
-        try
-        {
-            await IssueService.UpdateIssueStatusAsync(Issue.Id, status, ignoreFutureEvents: true);
-            await OnStatusChanged.InvokeAsync(status);
-        }
-        finally
-        {
-            _loading = false;
-        }
-    }
-
-    private async Task SetPriority(Priority priority)
-    {
-        _loading = true;
-        try
-        {
-            await IssueService.UpdateIssuePriorityAsync(Issue.Id, priority);
-            await OnPriorityChanged.InvokeAsync(priority);
-        }
-        finally
-        {
-            _loading = false;
-        }
-    }
-
-    private void OpenShareModal() => _showShareModal = true;
-    private void CloseShareModal() => _showShareModal = false;
-
-    private void ShowReingestionConfirm() => _showReingestionConfirm = true;
-    private void HideReingestionConfirm() => _showReingestionConfirm = false;
-
-    private async Task StartReingestion()
-    {
-        _reingesting = true;
-        _showReingestionConfirm = false;
-        try
-        {
-            await ReingestionService.StartIssueReingestionAsync(Issue.Id);
-            await OnReingestionStarted.InvokeAsync();
-        }
-        catch
-        {
-            // Conflict or error — silently ignore
-        }
-        finally
-        {
-            _reingesting = false;
-        }
+        var unlinked = await Actions.ConfirmAndRunAsync(
+            new ConfirmRequest("Unlink this ticket?", $"{link.TrackerType} {link.ExternalId} stays in the tracker, but its status is no longer shown here.", "Unlink ticket"),
+            () => IssueTrackerService.UnlinkAsync(Issue.ProjectId, link.Id), "The ticket was not unlinked.");
+        if (unlinked)
+            await OnLinksChanged.InvokeAsync();
     }
 }

@@ -2,13 +2,13 @@ const instances = new WeakMap();
 
 function buildTooltip() {
     const tip = document.createElement('div');
-    tip.className = 'pointer-events-none fixed z-50 hidden rounded-box border border-base-300 bg-base-100 px-2 py-1 text-xs shadow-sm whitespace-nowrap';
+    tip.className = 'pointer-events-none fixed z-50 hidden panel px-2 py-1 text-xs shadow-lg whitespace-nowrap';
 
     const label = document.createElement('div');
-    label.className = 'opacity-60';
+    label.className = 'text-muted';
 
     const value = document.createElement('div');
-    value.className = 'font-mono font-semibold';
+    value.className = 'font-semibold';
 
     tip.append(label, value);
     document.body.appendChild(tip);
@@ -27,8 +27,9 @@ function hide(tooltip) {
     tooltip.tip.classList.add('hidden');
 }
 
-export function attach(svg) {
-    if (!svg || instances.has(svg)) return;
+// Reports the width of the frame to the component and shows a tooltip over its bars.
+export function attach(frame, chart) {
+    if (!frame || instances.has(frame)) return;
 
     const tooltip = buildTooltip();
 
@@ -47,18 +48,22 @@ export function attach(svg) {
 
     const onLeave = () => hide(tooltip);
 
-    svg.addEventListener('mousemove', onMove);
-    svg.addEventListener('mouseleave', onLeave);
+    frame.addEventListener('pointermove', onMove);
+    frame.addEventListener('pointerleave', onLeave);
 
-    instances.set(svg, { tooltip, onMove, onLeave });
+    const resize = new ResizeObserver(([entry]) => chart.invokeMethodAsync('OnWidthChanged', Math.floor(entry.contentRect.width)));
+    resize.observe(frame);
+
+    instances.set(frame, { tooltip, onMove, onLeave, resize });
 }
 
-export function detach(svg) {
-    const instance = instances.get(svg);
+export function detach(frame) {
+    const instance = instances.get(frame);
     if (!instance) return;
 
-    svg.removeEventListener('mousemove', instance.onMove);
-    svg.removeEventListener('mouseleave', instance.onLeave);
+    instance.resize.disconnect();
+    frame.removeEventListener('pointermove', instance.onMove);
+    frame.removeEventListener('pointerleave', instance.onLeave);
     instance.tooltip.tip.remove();
-    instances.delete(svg);
+    instances.delete(frame);
 }

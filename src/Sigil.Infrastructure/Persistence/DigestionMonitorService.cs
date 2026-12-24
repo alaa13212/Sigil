@@ -71,26 +71,43 @@ internal class DigestionMonitorService(
         };
     }
 
-    public async Task<List<FailedEnvelopeSummary>> GetRecentFailuresAsync(int limit = 50)
+    public async Task<List<EnvelopeFailureGroup>> GetFailureGroupsAsync(int limit = 50)
     {
-        var failures = await context.RawEnvelopes
+        return await context.RawEnvelopes
             .Where(e => e.Error != null)
-            .OrderByDescending(e => e.ReceivedAt)
-            .Take(limit)
+            .GroupBy(e => new { e.ProjectId, e.Error })
+            .Select(g => new
+            {
+                g.Key.ProjectId,
+                g.Key.Error,
+                Count = g.Count(),
+                First = g.Min(e => e.ReceivedAt),
+                Last = g.Max(e => e.ReceivedAt),
+            })
             .Join(context.Projects,
-                e => e.ProjectId,
+                g => g.ProjectId,
                 p => p.Id,
-                (e, p) => new FailedEnvelopeSummary
-                {
-                    Id = e.Id,
-                    ProjectId = e.ProjectId,
-                    ProjectName = p.Name,
-                    ReceivedAt = e.ReceivedAt,
-                    Error = e.Error,
-                })
+                (g, p) => new { Group = g, p.Name })
+            .OrderByDescending(x => x.Group.Last)
+            .Take(limit)
+            .Select(x => new EnvelopeFailureGroup
+            {
+                ProjectId = x.Group.ProjectId,
+                ProjectName = x.Name,
+                Error = x.Group.Error!,
+                Count = x.Group.Count,
+                FirstReceivedAt = x.Group.First,
+                LastReceivedAt = x.Group.Last,
+            })
             .ToListAsync();
+    }
 
-        return failures;
+    public async Task<int> RetryFailureGroupAsync(int projectId, string error)
+    {
+        var count = await rawEnvelopeService.RetryFailureGroupAsync(projectId, error);
+        if (count > 0)
+            digestionSignal.Signal();
+        return count;
     }
 
     public async Task<int> RetryFailedAsync(IEnumerable<long>? ids = null)

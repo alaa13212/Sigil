@@ -18,6 +18,9 @@ public class ApiTokenAuthenticationHandler(
     /// <summary>Name of the authentication scheme that resolves API tokens.</summary>
     public const string SchemeName = "ApiToken";
 
+    /// <summary>Claim of a token whose owner is an administrator, and who can therefore see every project and team.</summary>
+    public const string ReadsEverythingClaim = "sigil:reads-everything";
+
     /// <summary>Role that grants every permission in the interface.</summary>
     private const string AdminRole = "Admin";
 
@@ -48,6 +51,9 @@ public class ApiTokenAuthenticationHandler(
         claims.AddRange(identity.Roles
             .Where(role => !string.Equals(role, AdminRole, StringComparison.OrdinalIgnoreCase))
             .Select(role => new Claim(ClaimTypes.Role, role)));
+
+        if (identity.Roles.Contains(AdminRole, StringComparer.OrdinalIgnoreCase))
+            claims.Add(new Claim(ReadsEverythingClaim, bool.TrueString));
 
         var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, Scheme.Name, ClaimTypes.Name, ClaimTypes.Role));
         return AuthenticateResult.Success(new AuthenticationTicket(principal, Scheme.Name));

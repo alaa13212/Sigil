@@ -4,17 +4,13 @@
 @inject IJSRuntime JS
 @inject NavigationManager Navigation
 
-<button class="btn btn-outline w-full" @onclick="LoginWithPasskey" disabled="@_loading">
-    @if (_loading)
-    {
-        <span class="loading loading-spinner loading-sm"></span>
-    }
-    Sign in with Passkey
+<button type="button" class="btn w-full" @onclick="LoginWithPasskey" disabled="@_loading">
+    <Icon Name="fingerprint" />@(_loading ? "Waiting for your device…" : "Sign in with a passkey")
 </button>
 
 @if (!string.IsNullOrEmpty(_error))
 {
-    <div class="text-error text-sm mt-2">@_error</div>
+    <div class="text-error mt-2" role="alert">@_error</div>
 }
 
 @code {
@@ -42,14 +38,14 @@
         {
             if (_module is null)
             {
-                _error = "WebAuthn module not loaded.";
+                _error = "The page is still loading. Try again.";
                 return;
             }
 
             var supported = await _module.InvokeAsync<bool>("isWebAuthnSupported");
             if (!supported)
             {
-                _error = "Passkeys are not supported by your browser.";
+                _error = "This browser does not support passkeys.";
                 return;
             }
 
@@ -62,7 +58,7 @@
             }
             catch (JSException)
             {
-                _error = "Passkey authentication was cancelled or failed.";
+                _error = "The passkey was not used. Try again, or sign in with your password.";
                 return;
             }
 
@@ -79,12 +75,12 @@
             }
             else
             {
-                _error = result.Errors.FirstOrDefault() ?? "Passkey authentication failed.";
+                _error = result.Errors.FirstOrDefault() ?? "This passkey was not accepted.";
             }
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            _error = $"Error: {ex.Message}";
+            _error = "Could not sign in with a passkey. Try again.";
         }
         finally
         {

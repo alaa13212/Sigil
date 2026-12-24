@@ -16,13 +16,34 @@ public interface IIssueService
     Task<PagedResponse<IssueSummary>> GetIssueSummariesAsync(int projectId, IssueQueryParams query);
     Task<IssueDetailResponse?> GetIssueDetailAsync(int issueId);
 
+    /// <summary>Counts the issues that match <paramref name="query"/> per status, whatever status it asks for.</summary>
+    Task<IssueStatusCounts> GetStatusCountsAsync(int projectId, IssueQueryParams query);
+
+    /// <summary>
+    /// Distinct users in the stored events of each issue. The primary issue of a merge set counts the users of the
+    /// whole set. Issues without any identified user are left out.
+    /// </summary>
+    Task<Dictionary<int, int>> GetAffectedUserCountsAsync(int projectId, List<int> issueIds);
+
+    /// <summary>
+    /// Tells how many issues that match <paramref name="query"/> changed or received events after
+    /// <paramref name="since"/>, or none when it is <c>null</c>.
+    /// </summary>
+    Task<IssueListChanges> GetChangesAsync(int projectId, IssueQueryParams query, DateTime? since);
+
     // Mutations
     Task<Issue> UpdateIssueStatusAsync(int issueId, IssueStatus status, Guid? userId = null, bool ignoreFutureEvents = false);
     Task<Issue> AssignIssueAsync(int issueId, Guid? assignToUserId, Guid? actionByUserId = null);
     Task<Issue> UpdateIssuePriorityAsync(int issueId, Priority priority, Guid? userId = null);
     Task<bool> DeleteIssueAsync(int issueId);
 
-    /// <summary>Applies one action to a batch of issues and returns how many were affected.</summary>
+    /// <summary>
+    /// Applies one action to a batch of issues of <paramref name="projectId"/> and returns how many it covered.
+    /// The batch is rejected as a whole when any issue is not in the project.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The batch is empty or too large, names no action or several, or names an assignee who cannot see the project.
+    /// </exception>
     Task<int> BulkUpdateIssuesAsync(int projectId, BulkIssueActionRequest request, Guid userId);
 
     // Discovery

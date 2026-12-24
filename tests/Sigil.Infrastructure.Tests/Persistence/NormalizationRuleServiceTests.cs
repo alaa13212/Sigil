@@ -251,4 +251,23 @@ public class NormalizationRuleServiceTests(TestDatabaseFixture fixture)
         var output = Regex.Replace(input, rule.Pattern, rule.Replacement);
         output.Should().Contain(expectedToken, $"pattern '{rule.Pattern}' with replacement '{rule.Replacement}' should produce token in output for input '{input}'");
     }
+
+    [Fact]
+    public async Task ApplyDefaultRuleUpdates_RemovesTheRecommendationOnceNothingIsLeft()
+    {
+        var projectId = await CreateTestProjectAsync();
+        await using var context = CreateContext();
+        var service = new NormalizationRuleService(context, StubCache(), StubDateTime());
+        foreach (var analyzer in new[] { "outdated-normalization-rules", "another" })
+            context.ProjectRecommendations.Add(new ProjectRecommendation { ProjectId = projectId, AnalyzerId = analyzer, Title = "t", Description = "d", DetectedAt = DateTime.UtcNow });
+        await context.SaveChangesAsync();
+        Task<List<string>> Listed() => context.ProjectRecommendations.Where(r => r.ProjectId == projectId).Select(r => r.AnalyzerId).ToListAsync();
+        var names = (await service.GetDefaultRuleUpdatesAsync(projectId)).Select(u => u.Name).ToList();
+
+        await service.ApplyDefaultRuleUpdatesAsync(projectId, new ApplyDefaultRulesRequest([names[0]]));
+        (await Listed()).Should().HaveCount(2, "other rules are still missing");
+
+        await service.ApplyDefaultRuleUpdatesAsync(projectId, new ApplyDefaultRulesRequest(names));
+        (await Listed()).Should().Equal("another");
+    }
 }

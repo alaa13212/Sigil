@@ -1,0 +1,134 @@
+@using Sigil.Application.Models.Projects
+@using Sigil.Application.Services
+@using Sigil.Server.Client.Services
+@inject IProjectService ProjectService
+@inject IIssueService IssueService
+@inject TestEventSender TestEvents
+@inject ToastService Toasts
+@implements IDisposable
+
+@* Shown instead of the issue list until the project has received its first event. *@
+<section class="panel max-w-3xl p-5 sm:p-6" aria-labelledby="onboarding-title">
+    <h2 id="onboarding-title" class="text-base font-semibold">Connect your application</h2>
+    <p class="text-muted mt-1 mb-6 max-w-[65ch]">
+        Sigil accepts events from any Sentry SDK.
+        @if (_project is not null)
+        {
+            <text>These steps are for @PlatformInfoProvider.DisplayName(_project.Platform) and already contain this project's DSN.</text>
+        }
+    </p>
+
+    @if (_project is not null)
+    {
+        if (string.IsNullOrEmpty(_project.Dsn))
+        {
+            <div class="alert alert-warning mb-5">
+                <Icon Name="triangle-alert" />
+                <span>The DSN is missing because this installation has no host URL. An administrator can set it in the admin settings.</span>
+            </div>
+        }
+        <SdkInstructions Platform="_project.Platform" Dsn="@(_project.Dsn ?? "")" />
+    }
+    else if (_failed)
+    {
+        <div class="alert alert-error">
+            <Icon Name="circle-alert" />
+            <span>Could not load the setup steps.</span>
+            <button type="button" class="btn btn-sm" @onclick="LoadProjectAsync">Retry</button>
+        </div>
+    }
+    else
+    {
+        <SkeletonRows Count="2" />
+    }
+
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-3 mt-6 pt-5 border-t border-line">
+        <div class="flex items-center gap-3 mr-auto" role="status">
+            <span class="loading loading-ring loading-md text-accent"></span>
+            <div>
+                <div class="font-medium">@(_testSent ? "Test event sent, processing it" : "Waiting for the first event")</div>
+                <div class="text-muted">The issue appears here on its own.</div>
+            </div>
+        </div>
+        <button type="button" class="btn btn-sm" disabled="@(_project is null || _testSent || _sending)" @onclick="SendTestEventAsync">
+            Send a test event
+        </button>
+    </div>
+</section>
+
+@code {
+    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(3);
+
+    [Parameter, EditorRequired] public int ProjectId { get; set; }
+
+    /// <summary>Raised once, when the project has its first issue.</summary>
+    [Parameter] public EventCallback FirstIssueArrived { get; set; }
+
+    private readonly CancellationTokenSource _disposed = new();
+    private ProjectDetailResponse? _project;
+    private bool _failed;
+    private bool _sending;
+    private bool _testSent;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _ = WaitForFirstIssueAsync();
+        await LoadProjectAsync();
+    }
+
+    private async Task LoadProjectAsync()
+    {
+        _failed = false;
+        _project = await ProjectService.GetProjectDetailAsync(ProjectId);
+        _failed = _project is null;
+    }
+
+    private async Task WaitForFirstIssueAsync()
+    {
+        var cancellation = _disposed.Token;
+        using var timer = new PeriodicTimer(PollInterval);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(cancellation))
+            {
+                try
+                {
+                    if ((await IssueService.GetStatusCountsAsync(ProjectId, new IssueQueryParams())).Total == 0) continue;
+                }
+                catch (HttpRequestException)
+                {
+                    continue; // The next attempt may succeed
+                }
+
+                if (!cancellation.IsCancellationRequested)
+                    await InvokeAsync(FirstIssueArrived.InvokeAsync);
+                return;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The user left the page
+        }
+    }
+
+    private async Task SendTestEventAsync()
+    {
+        _sending = true;
+        try
+        {
+            await TestEvents.SendAsync(_project!);
+            _testSent = true;
+        }
+        catch (HttpRequestException)
+        {
+            Toasts.Error("The test event was not accepted. Check the project's rate limit and API key.");
+        }
+        _sending = false;
+    }
+
+    public void Dispose()
+    {
+        _disposed.Cancel();
+        _disposed.Dispose();
+    }
+}

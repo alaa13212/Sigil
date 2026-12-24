@@ -27,7 +27,40 @@ public class BookmarkServiceTests(TestDatabaseFixture fixture)
     }
 
     private BookmarkService Create(SigilDbContext ctx, IDateTime? dt = null, IIssueActivityLogger? logger = null)
-        => new(ctx, dt ?? StubDateTime(), logger ?? StubActivityLogger());
+        => new(ctx, dt ?? StubDateTime(), logger ?? StubActivityLogger(), new EveryProjectAccessService(ctx));
+
+    [Fact]
+    public async Task RecordIssueView_OpenedInSeveralTabsAtOnce_DoesNotFail()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var user = await TestHelper.CreateUserAsync(ctx);
+        var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
+
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(async _ =>
+        {
+            await using var tab = Ctx();
+            await Create(tab).RecordIssueViewAsync(issue.Id, user.Id);
+        }));
+
+        await using var verify = Ctx();
+        (await verify.UserIssueStates.FindAsync(user.Id, issue.Id))!.LastViewedAt.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task RecordIssueView_KeepsTheBookmark()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var user = await TestHelper.CreateUserAsync(ctx);
+        var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        var service = Create(ctx);
+
+        await service.ToggleBookmarkAsync(issue.Id, user.Id);
+        await service.RecordIssueViewAsync(issue.Id, user.Id);
+
+        (await service.IsBookmarkedAsync(issue.Id, user.Id)).Should().BeTrue();
+    }
 
     // ── Toggle ─────────────────────────────────────────────────────────────────
 

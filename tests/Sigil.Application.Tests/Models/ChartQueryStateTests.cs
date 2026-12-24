@@ -57,6 +57,15 @@ public class ChartQueryStateTests
     }
 
     [Fact]
+    public void Apply_ForAChartThatFollowsThePageRange_StoresNoWindow()
+    {
+        var result = ChartQueryState.Apply(new Uri("https://sigil.test/projects/1/events?range=7&q=timeout"),
+            new TimeSeriesChartView(14, TimeSeriesGranularity.Day, TimeSeriesChartMode.Bar), ownsRange: false);
+
+        result.Query.Should().Be("?q=timeout&buckets=Day");
+    }
+
+    [Fact]
     public void Apply_KeepsThePathAndTheFragment()
     {
         var result = Apply("https://sigil.test/projects/1/releases/2#top",

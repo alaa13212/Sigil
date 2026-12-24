@@ -1,0 +1,206 @@
+@* A search field that completes key:value filters from the tags the project has. *@
+@using Sigil.Application.Models.Issues
+@inject ISearchService SearchService
+
+<form class="relative min-w-0 @Class" role="search" @onsubmit="SubmitAsync" @onsubmit:preventDefault @onfocusout="Close">
+    <label class="input input-sm w-full">
+        <Icon Name="search" Class="size-4 text-muted" />
+        <input type="text" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder="@Placeholder" aria-label="@Label" data-search
+               role="combobox" aria-autocomplete="list" aria-expanded="@(IsOpen ? "true" : "false")" aria-controls="@ListId"
+               aria-activedescendant="@(IsOpen && _active >= 0 ? OptionId(_active) : null)"
+               value="@_text" @oninput="OnInputAsync" @onfocus="OpenAsync" @onkeydown="OnKeyDownAsync" />
+        @if (_text.Length > 0)
+        {
+            <button type="button" class="grid place-items-center size-5 rounded text-muted hover:text-base-content cursor-pointer" aria-label="Clear the search" title="Clear"
+                    @onclick="ClearAsync"><Icon Name="x" Class="size-3.5" /></button>
+        }
+        else
+        {
+            <kbd class="kbd kbd-xs max-sm:hidden">/</kbd>
+        }
+    </label>
+
+    @if (IsOpen)
+    {
+        <div id="@ListId" role="listbox" aria-label="Filters" class="absolute z-30 top-full inset-x-0 mt-1 sm:min-w-80 panel shadow-lg p-1.5 max-h-80 overflow-y-auto"
+             @onmousedown:preventDefault>
+            <div class="px-2 pt-0.5 pb-1 text-xs text-muted">@(_completion.Key is { } key ? $"Values of {key}" : "Filter by")</div>
+            @for (var i = 0; i < _options.Count; i++)
+            {
+                var index = i;
+                var option = _options[i];
+                <div id="@OptionId(index)" role="option" aria-selected="@(index == _active ? "true" : "false")"
+                     class="flex items-center gap-3 min-h-8 px-2 rounded-field cursor-pointer @(index == _active ? "bg-base-content/10" : "hover:bg-base-content/6")"
+                     @onclick="() => AcceptAsync(option)">
+                    <span class="font-mono text-[0.8125rem] truncate">@option.Label</span>
+                    <span class="ml-auto shrink-0 text-xs text-muted">@option.Hint</span>
+                </div>
+            }
+        </div>
+    }
+</form>
+
+@code {
+    /// <param name="Value">Value the option completes, or <c>null</c> when it only fills in the key.</param>
+    private sealed record Option(string Key, string? Value, string Label, string Hint);
+
+    private static readonly Option[] StateOptions =
+    [
+        State(IssueSearchParser.MineValue, "Assigned to me"),
+        State(IssueSearchParser.UnassignedValue, "No owner"),
+        State(IssueSearchParser.UnviewedValue, "New activity since your last visit"),
+        State(IssueSearchParser.BookmarkedValue, "Your bookmarks"),
+    ];
+
+    private static readonly TimeSpan TypingPause = TimeSpan.FromMilliseconds(120);
+
+    private readonly string _id = $"search-{Guid.NewGuid():N}";
+
+    [Parameter, EditorRequired] public int ProjectId { get; set; }
+
+    /// <summary>Query in effect.</summary>
+    [Parameter] public string? Value { get; set; }
+
+    /// <summary>Raised with the query to apply, or <c>null</c> for none.</summary>
+    [Parameter] public EventCallback<string?> Searched { get; set; }
+
+    [Parameter] public string Label { get; set; } = "Search";
+    [Parameter] public string Placeholder { get; set; } = "Search";
+    [Parameter] public string Class { get; set; } = "";
+
+    /// <summary>Offers the <c>is:</c> filters, which only issues have.</summary>
+    [Parameter] public bool OffersIssueStates { get; set; }
+
+    private string? _appliedValue;
+    private string _text = "";
+    private SearchCompletion _completion = SearchCompletion.At("");
+    private List<Option> _options = [];
+    private int _active = -1;
+    private bool _open;
+    private int _request;
+
+    private bool IsOpen => _open && _options.Count > 0;
+    private string ListId => $"{_id}-options";
+    private string OptionId(int index) => $"{_id}-{index}";
+
+    private static Option State(string value, string hint) =>
+        new(IssueSearchParser.StateKey, value, $"{IssueSearchParser.StateKey}:{value}", hint);
+
+    protected override void OnParametersSet()
+    {
+        // Text being typed stays until another query takes effect, such as from a dismissed filter
+        if (Value == _appliedValue) return;
+
+        _appliedValue = Value;
+        _text = Value ?? "";
+    }
+
+    private Task OnInputAsync(ChangeEventArgs e)
+    {
+        _text = e.Value?.ToString() ?? "";
+        return OpenAsync();
+    }
+
+    private async Task OpenAsync()
+    {
+        _open = true;
+        _active = -1;
+        _completion = SearchCompletion.At(_text);
+
+        var states = MatchingStates(_completion);
+        _options = states;
+
+        var request = ++_request;
+        await Task.Delay(TypingPause);
+        if (request != _request) return;
+
+        if (OffersIssueStates && _completion.Key == IssueSearchParser.StateKey) return;
+
+        try
+        {
+            var completion = _completion;
+            var tags = await SearchService.SuggestTagsAsync(ProjectId, completion.Key, completion.Text);
+            if (request != _request) return;
+
+            _options =
+            [
+                .. states,
+                .. tags.Select(tag => completion.Key is { } key
+                    ? new Option(key, tag.Text, tag.Text, IssueCount(tag.IssueCount))
+                    : new Option(tag.Text, null, $"{tag.Text}:", IssueCount(tag.IssueCount))),
+            ];
+        }
+        catch (HttpRequestException)
+        {
+            // The field works without its suggestions
+        }
+    }
+
+    private List<Option> MatchingStates(SearchCompletion completion)
+    {
+        if (!OffersIssueStates) return [];
+
+        return completion.Key switch
+        {
+            null => [.. StateOptions.Where(o => o.Label.StartsWith(completion.Text, StringComparison.OrdinalIgnoreCase))],
+            IssueSearchParser.StateKey => [.. StateOptions.Where(o => o.Value!.StartsWith(completion.Text, StringComparison.OrdinalIgnoreCase))],
+            _ => [],
+        };
+    }
+
+    private static string IssueCount(int count) => count == 1 ? "1 issue" : $"{count:N0} issues";
+
+    private async Task OnKeyDownAsync(KeyboardEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case "ArrowDown" when !IsOpen:
+                await OpenAsync();
+                break;
+            case "ArrowDown":
+                _active = (_active + 1) % _options.Count;
+                break;
+            case "ArrowUp" when IsOpen:
+                _active = _active <= 0 ? _options.Count - 1 : _active - 1;
+                break;
+            case "Escape":
+                Close();
+                break;
+        }
+    }
+
+    /// <summary>Enter takes the highlighted suggestion, or runs the search when there is none.</summary>
+    private Task SubmitAsync() => IsOpen && _active >= 0 ? AcceptAsync(_options[_active]) : ApplyAsync();
+
+    private Task AcceptAsync(Option option)
+    {
+        if (option.Value is null)
+        {
+            _text = _completion.WithKey(option.Key);
+            return OpenAsync();
+        }
+
+        _text = _completion.WithValue(option.Key, option.Value);
+        return ApplyAsync();
+    }
+
+    private Task ClearAsync()
+    {
+        _text = "";
+        return ApplyAsync();
+    }
+
+    private async Task ApplyAsync()
+    {
+        Close();
+        var query = _text.Trim();
+        await Searched.InvokeAsync(query.Length == 0 ? null : query);
+    }
+
+    private void Close()
+    {
+        _open = false;
+        _active = -1;
+        _request++; // drops suggestions still on their way
+    }
+}

@@ -50,7 +50,7 @@ internal class AutoTagService(
         if (SystemTags.IsSystemTag(request.TagKey))
             throw new InvalidOperationException($"Cannot use the reserved '{SystemTags.Prefix}' prefix for auto-tag rules.");
 
-        var rule = await dbContext.AutoTagRules.AsTracking().FirstOrDefaultAsync(r => r.Id == ruleId);
+        var rule = await dbContext.AutoTagRules.AsTracking().FirstOrDefaultAsync(r => r.Id == ruleId && r.ProjectId == projectId);
         if (rule is null) return null;
 
         rule.Field = request.Field;
@@ -69,10 +69,10 @@ internal class AutoTagService(
 
     public async Task<bool> DeleteRuleAsync(int projectId, int ruleId)
     {
-        var rule = await dbContext.AutoTagRules.FirstOrDefaultAsync(r => r.Id == ruleId);
+        var rule = await dbContext.AutoTagRules.FirstOrDefaultAsync(r => r.Id == ruleId && r.ProjectId == projectId);
         if (rule is null) return false;
 
-        await dbContext.AutoTagRules.Where(r => r.Id == ruleId).ExecuteDeleteAsync();
+        await dbContext.AutoTagRules.Where(r => r.Id == ruleId && r.ProjectId == projectId).ExecuteDeleteAsync();
         cache.Invalidate(rule.ProjectId);
         return true;
     }

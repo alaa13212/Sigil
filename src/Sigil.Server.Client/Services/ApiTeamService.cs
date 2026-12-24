@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.Teams;
@@ -18,7 +19,7 @@ public class ApiTeamService(HttpClient http) : ITeamService
         {
             return await http.GetFromJsonAsync<TeamDetailResponse>($"api/teams/{teamId}");
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.NotFound)
         {
             return null;
         }
@@ -27,6 +28,7 @@ public class ApiTeamService(HttpClient http) : ITeamService
     public async Task<TeamResponse> CreateTeamAsync(string name, Guid creatorUserId)
     {
         var response = await http.PostAsJsonAsync("api/teams", new CreateTeamRequest(name));
+        await ThrowIfNameIsTakenAsync(response);
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<TeamResponse>())!;
     }
@@ -34,9 +36,18 @@ public class ApiTeamService(HttpClient http) : ITeamService
     public async Task<TeamResponse?> UpdateTeamAsync(int teamId, string name)
     {
         var response = await http.PutAsJsonAsync($"api/teams/{teamId}", new CreateTeamRequest(name));
+        await ThrowIfNameIsTakenAsync(response);
         if (!response.IsSuccessStatusCode) return null;
         return await response.Content.ReadFromJsonAsync<TeamResponse>();
     }
+
+    private static async Task ThrowIfNameIsTakenAsync(HttpResponseMessage response)
+    {
+        if (response.StatusCode is HttpStatusCode.Conflict && await response.Content.ReadFromJsonAsync<Refusal>() is { } refusal)
+            throw new InvalidOperationException(refusal.Error);
+    }
+
+    private sealed record Refusal(string Error);
 
     public async Task<bool> DeleteTeamAsync(int teamId)
     {

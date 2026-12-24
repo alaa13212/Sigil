@@ -1,15 +1,16 @@
 @typeparam TTab where TTab : struct, Enum
 @inject NavigationManager NavigationManager
 
-<div role="tablist" class="tabs @Class mb-0">
+<nav class="flex gap-5 overflow-x-auto border-b border-line @Class">
     @foreach (var tab in Tabs)
     {
         var isActive = EqualityComparer<TTab>.Default.Equals(tab, ActiveTab);
-        <a role="tab" class="tab @(isActive ? "tab-active" : "")" href="@NavigationManager.GetUriWithQueryParameter(TabParamName, tab.ToString())">
+        <a class="@LinkClass(isActive)" aria-current="@(isActive ? "page" : null)"
+           href="@NavigationManager.GetUriWithQueryParameter(TabParamName, tab.ToString())">
             @(TabLabel?.Invoke(tab) ?? tab.ToString())
         </a>
     }
-</div>
+</nav>
 
 @code {
     [Parameter, EditorRequired] public IReadOnlyList<TTab> Tabs { get; set; } = [];
@@ -17,4 +18,8 @@
     [Parameter] public Func<TTab, string>? TabLabel { get; set; }
     [Parameter] public string? Class { get; set; }
     [Parameter] public string TabParamName { get; set; } = "tab";
+
+    private static string LinkClass(bool isActive) =>
+        "py-2 -mb-px border-b-2 font-medium whitespace-nowrap transition-colors " +
+        (isActive ? "border-base-content" : "border-transparent text-muted hover:text-base-content");
 }

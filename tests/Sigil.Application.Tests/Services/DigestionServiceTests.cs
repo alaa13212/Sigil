@@ -45,7 +45,7 @@ public class DigestionServiceTests
         _projectAccess.GetProjectByIdAsync(_project.Id).Returns(_project);
         _eventIngestion.FindExistingEventIdsAsync(Arg.Any<IEnumerable<string>>()).Returns([]);
         _releaseService.BulkGetOrCreateReleasesAsync(Arg.Any<int>(), Arg.Any<List<ParsedEvent>>()).Returns([]);
-        _eventUserService.BulkGetOrCreateEventUsersAsync(Arg.Any<IReadOnlyCollection<ParsedEventUser>>()).Returns([]);
+        _eventUserService.BulkGetOrCreateEventUsersAsync(Arg.Any<int>(), Arg.Any<IReadOnlyCollection<ParsedEventUser>>()).Returns([]);
 
         // System tags need to be returned
         var systemTagValues = SystemTags.AllPairs.Select((p, i) => new TagValue
@@ -550,7 +550,7 @@ public class DigestionServiceTests
 
         await CreateService().BulkDigestAsync(DefaultContext(), events);
 
-        await _eventUserService.Received(1).BulkGetOrCreateEventUsersAsync(
+        await _eventUserService.Received(1).BulkGetOrCreateEventUsersAsync(Arg.Any<int>(),
             Arg.Is<IReadOnlyCollection<ParsedEventUser>>(c => c.Contains(user)));
     }
 

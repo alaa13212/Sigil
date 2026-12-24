@@ -39,7 +39,7 @@ internal class EventFilterService(SigilDbContext dbContext, IEventFilterCache fi
 
     public async Task<EventFilterResponse?> UpdateFilterAsync(int projectId, int filterId, UpdateFilterRequest request)
     {
-        var filter = await dbContext.EventFilters.AsTracking().FirstOrDefaultAsync(f => f.Id == filterId);
+        var filter = await dbContext.EventFilters.AsTracking().FirstOrDefaultAsync(f => f.Id == filterId && f.ProjectId == projectId);
         if (filter is null) return null;
 
         filter.Field = request.Field;
@@ -57,10 +57,10 @@ internal class EventFilterService(SigilDbContext dbContext, IEventFilterCache fi
 
     public async Task<bool> DeleteFilterAsync(int projectId, int filterId)
     {
-        var filter = await dbContext.EventFilters.FirstOrDefaultAsync(f => f.Id == filterId);
+        var filter = await dbContext.EventFilters.FirstOrDefaultAsync(f => f.Id == filterId && f.ProjectId == projectId);
         if (filter is null) return false;
 
-        await dbContext.EventFilters.Where(f => f.Id == filterId).ExecuteDeleteAsync();
+        await dbContext.EventFilters.Where(f => f.Id == filterId && f.ProjectId == projectId).ExecuteDeleteAsync();
         filterCache.Invalidate(filter.ProjectId);
         return true;
     }

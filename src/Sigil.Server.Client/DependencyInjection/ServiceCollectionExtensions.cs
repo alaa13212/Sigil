@@ -19,6 +19,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IIssueService, ApiIssueService>();
         services.AddScoped<IEventService, ApiEventService>();
         services.AddScoped<IIssueActivityService, ApiIssueActivityService>();
+        services.AddScoped<IIssueInboxService, ApiIssueInboxService>();
         services.AddScoped<IDigestionMonitorService, ApiDigestionMonitorService>();
         services.AddScoped<IPasskeyService, ApiPasskeyService>();
         services.AddScoped<IEventFilterService, ApiEventFilterService>();
@@ -43,7 +44,16 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ISourceMapService, ApiSourceMapService>();
         services.AddScoped<IIssueTrackerService, ApiIssueTrackerService>();
         services.AddScoped<IApiTokenService, ApiTokenClient>();
-        services.AddScoped<ShortcutTargetRegistry>();
         services.AddScoped<IIdentityProviderService, ApiIdentityProviderService>();
+        services.AddScoped<IUserAccessService, ApiUserAccessService>();
+        services.AddScoped<AccessDirectory>();
+        services.AddScoped<RefusalLog>();
+        services.AddScoped<ProjectDirectory>();
+        services.AddScoped<ToastService>();
+        services.AddScoped<IssueTriage>();
+        services.AddScoped<IssueQueue>();
+        services.AddScoped<TestEventSender>();
+        services.AddScoped<ConfirmService>();
+        services.AddScoped<ActionRunner>();
     }
 }

@@ -20,6 +20,9 @@ public class AlertsController(IAlertService alertService) : SigilController
     [HttpPost("api/projects/{projectId:int}/alert-rules")]
     public async Task<IActionResult> CreateRule(int projectId, [FromBody] CreateAlertRuleRequest request)
     {
+        if (!await MayUseChannelAsync(projectId, request.AlertChannelId))
+            return BadRequest(new { error = ChannelRefusal });
+
         var rule = await alertService.CreateRuleAsync(projectId, request);
         return CreatedAtAction(nameof(ListRules), new { projectId }, rule);
     }
@@ -28,6 +31,9 @@ public class AlertsController(IAlertService alertService) : SigilController
     [HttpPut("api/projects/{projectId:int}/alert-rules/{id:int}")]
     public async Task<IActionResult> UpdateRule(int projectId, int id, [FromBody] UpdateAlertRuleRequest request)
     {
+        if (!await MayUseChannelAsync(projectId, request.AlertChannelId))
+            return BadRequest(new { error = ChannelRefusal });
+
         var rule = await alertService.UpdateRuleAsync(projectId, id, request);
         return rule is not null ? Ok(rule) : NotFound();
     }
@@ -70,6 +76,12 @@ public class AlertsController(IAlertService alertService) : SigilController
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 50) =>
         Ok(await alertService.GetAlertHistoryAsync(projectId, page, Math.Clamp(pageSize, 1, 100)));
+
+    private const string ChannelRefusal = "Only an administrator can send alerts to a channel this project does not use yet.";
+
+    /// <summary>Channels belong to the instance, so an admin of a team can only reuse those the project already has.</summary>
+    private async Task<bool> MayUseChannelAsync(int projectId, int channelId) =>
+        User.IsInRole("Admin") || (await alertService.GetRulesForProjectAsync(projectId)).Any(r => r.AlertChannelId == channelId);
 }
 
 public record ToggleRequest(bool Enabled);

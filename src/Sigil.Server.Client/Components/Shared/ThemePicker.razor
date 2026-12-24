@@ -1,0 +1,27 @@
+@inject IJSRuntime JS
+
+<div class="join w-full" role="group" aria-label="Theme">
+    @foreach (var (value, icon, label) in Themes)
+    {
+        <button type="button" class="btn btn-sm join-item flex-1 @(_theme == value ? "btn-active" : "btn-ghost")"
+                aria-pressed="@(_theme == value ? "true" : "false")" title="@label" aria-label="@label"
+                @onclick="() => SelectAsync(value)">
+            <Icon Name="@icon" />
+        </button>
+    }
+</div>
+
+@code {
+    private static readonly (string Value, string Icon, string Label)[] Themes =
+        [("system", "monitor", "Match system theme"), ("light", "sun", "Light theme"), ("dark", "moon", "Dark theme")];
+
+    private string _theme = "system";
+
+    protected override async Task OnInitializedAsync() => _theme = await JS.InvokeAsync<string>("sigilTheme.get");
+
+    private async Task SelectAsync(string theme)
+    {
+        _theme = theme;
+        await JS.InvokeVoidAsync("sigilTheme.set", theme);
+    }
+}

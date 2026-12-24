@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="shrink-0 @Class" viewBox="0 0 24 24" fill="@(Filled ? "currentColor" : "none")"
+     stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">@((MarkupString)IconSet.Bodies[Name])</svg>
+
+@code {
+    /// <summary>Lucide icon name; one of the keys of <see cref="IconSet.Bodies"/>.</summary>
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+
+    [Parameter] public string Class { get; set; } = "size-4";
+    [Parameter] public bool Filled { get; set; }
+}

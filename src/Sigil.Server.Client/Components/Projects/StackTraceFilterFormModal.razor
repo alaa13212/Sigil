@@ -1,48 +1,52 @@
 @using Sigil.Application.Models.Filters
+@using Sigil.Server.Client.Services
 @inject IStackTraceFilterService FilterService
+@inject ActionRunner Actions
 
-<ModalBase IsOpen="IsOpen" OnClose="OnClosed" Title="@(EditingFilter is null ? "New Stack Trace Filter" : "Edit Stack Trace Filter")" Size="ModalSize.Medium">
+<ModalBase IsOpen="IsOpen" OnClose="OnClosed" Title="@(EditingFilter is null ? "New stack trace filter" : "Edit stack trace filter")" Size="ModalSize.Medium">
     <form class="space-y-4" @onsubmit="Save" @onsubmit:preventDefault>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Field</legend>
-                <select class="select select-sm w-full" @bind="_field">
-                    <option value="function">function</option>
-                    <option value="filename">filename</option>
-                    <option value="module">module</option>
-                </select>
+            <div class="fieldset">
+                <label class="grid gap-1.5">
+                    <span class="fieldset-legend">Field</span>
+                    <select class="select select-sm w-full" @bind="_field">
+                        <option value="function">function</option>
+                        <option value="filename">filename</option>
+                        <option value="module">module</option>
+                    </select>
+                </label>
                 <p class="fieldset-label text-xs">The stack frame field to match against</p>
-            </fieldset>
+            </div>
 
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Operator</legend>
-                <EnumSelect TEnum="FilterOperator" @bind-Value="_operator" />
-            </fieldset>
+            <label class="fieldset">
+                <span class="fieldset-legend">Operator</span>
+                <EnumSelect TEnum="FilterOperator" @bind-Value="_operator" LabelSelector="RuleCondition.Operator" />
+            </label>
 
-            <fieldset class="fieldset sm:col-span-2">
-                <legend class="fieldset-legend">Value</legend>
+            <label class="fieldset sm:col-span-2">
+                <span class="fieldset-legend">Value</span>
                 <input type="text" class="input input-sm w-full font-mono"
                        placeholder="e.g. System.Web"
                        @bind="_value" />
-            </fieldset>
+            </label>
 
-            <fieldset class="fieldset sm:col-span-2">
-                <legend class="fieldset-legend">Description <span class="opacity-50">(optional)</span></legend>
+            <label class="fieldset sm:col-span-2">
+                <span class="fieldset-legend">Description <span class="text-muted">(optional)</span></span>
                 <input type="text" class="input input-sm w-full"
                        placeholder="What does this filter do?"
                        @bind="_description" />
-            </fieldset>
+            </label>
         </div>
 
         @if (!string.IsNullOrEmpty(_error))
         {
-            <div class="alert alert-error text-sm py-2">@_error</div>
+            <LoadError Message="@_error" />
         }
 
         <div class="modal-action">
             <button type="button" class="btn btn-ghost" @onclick="() => OnClosed.InvokeAsync()">Cancel</button>
             <button type="submit" class="btn btn-primary" disabled="@_saving">
-                @(_saving ? "Saving…" : (EditingFilter is null ? "Add Filter" : "Save"))
+                @(_saving ? "Saving…" : (EditingFilter is null ? "Add filter" : "Save"))
             </button>
         </div>
     </form>
@@ -85,8 +89,7 @@
         if (string.IsNullOrWhiteSpace(_value)) { _error = "Value is required."; return; }
 
         _saving = true;
-        _error = "";
-        try
+        _error = await Actions.TryAsync(async () =>
         {
             StackTraceFilterResponse result;
             if (EditingFilter is null)
@@ -101,14 +104,7 @@
                          ?? throw new InvalidOperationException("Filter not found.");
             }
             await OnSaved.InvokeAsync(result);
-        }
-        catch (Exception ex)
-        {
-            _error = ex.Message;
-        }
-        finally
-        {
-            _saving = false;
-        }
+        }, "The filter was not saved. Check the values and try again.") ?? "";
+        _saving = false;
     }
 }

@@ -1,0 +1,33 @@
+@* A button that opens a list of choices. Uses the popover API, so it is never clipped and closes on Escape or an outside click. *@
+<button type="button" class="@TriggerClass" popovertarget="@_id" style="anchor-name: --@_id" disabled="@Disabled"
+        title="@Label" aria-label="@Label">
+    @Trigger
+</button>
+<div popover id="@_id" class="dropdown @(AlignEnd ? "dropdown-end" : "") @(OpenUp ? "dropdown-top" : "") panel shadow-lg p-1.5 min-w-52 max-w-[calc(100vw-2rem)] max-h-80 overflow-y-auto my-1 text-base-content font-normal @PanelClass"
+     style="position-anchor: --@_id">
+    <CascadingValue Value="this" IsFixed="true">
+        @ChildContent
+    </CascadingValue>
+</div>
+
+@code {
+    private readonly string _id = $"menu-{Guid.NewGuid():N}";
+
+    [Parameter, EditorRequired] public RenderFragment Trigger { get; set; } = default!;
+
+    /// <summary>The choices, as <see cref="MenuItem"/> components.</summary>
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+
+    [Parameter] public string TriggerClass { get; set; } = "btn btn-sm";
+    [Parameter] public string PanelClass { get; set; } = "";
+
+    /// <summary>Names the button when its content does not.</summary>
+    [Parameter] public string? Label { get; set; }
+
+    [Parameter] public bool AlignEnd { get; set; }
+    [Parameter] public bool OpenUp { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+
+    /// <summary>Id of the popover, which an item targets to close it.</summary>
+    public string Id => _id;
+}

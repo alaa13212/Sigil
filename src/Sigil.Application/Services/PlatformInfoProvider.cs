@@ -234,6 +234,10 @@ public class PlatformInfoProvider
     public PlatformInfo GetInfo(Platform platform)
         => _platforms.GetValueOrDefault(platform) ?? _platforms[Platform.Other];
 
+    /// <summary>Name to show for a platform, also for one without SDK instructions.</summary>
+    public static string DisplayName(Platform platform)
+        => _platforms.TryGetValue(platform, out var info) ? info.DisplayName : platform.ToString();
+
     public IReadOnlyList<PlatformInfo> GetAll()
         => _platforms.Values.ToList();
 

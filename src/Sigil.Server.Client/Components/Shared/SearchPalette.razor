@@ -1,5 +1,8 @@
 @implements IAsyncDisposable
+@using Sigil.Application.Authorization
+@using Sigil.Application.Models.Auth
 @using Sigil.Application.Models.Search
+@using Sigil.Server.Client.Services
 @using Sigil.Application.Models.Events
 @using System.Text.Json
 @using System.Text.RegularExpressions
@@ -8,137 +11,106 @@
 @inject ISearchService SearchService
 @inject IEventService EventService
 @inject IUserPreferenceService Preferences
+@inject AuthenticationStateProvider AuthStateProvider
+@inject AccessDirectory Access
 
-<ModalBase IsOpen="_isOpen" OnClose="Close" Size="ModalSize.Large" BoxClass="relative flex flex-col px-0 max-md:h-[85vh] md:mb-[10vh] md:h-[clamp(13rem,80vh,80vh)] md:w-11/12">
-    <!-- Search input -->
-    <div class="flex items-baseline gap-2 pb-3 border-b border-base-300 px-4 -mt-1">
-        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 opacity-50 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-        </svg>
-        <input id="search-palette-input" type="text" placeholder="Search issues, releases, tags, pages..."
-               class="flex-1 bg-transparent outline-none text-lg"
+<ModalBase IsOpen="_isOpen" OnClose="Close" Size="ModalSize.Medium" BoxClass="flex flex-col p-0 h-[85dvh] md:h-[min(36rem,80dvh)]">
+    <div class="flex items-center gap-3 px-4 h-14 shrink-0 border-b border-line">
+        <Icon Name="search" Class="size-5 text-muted" />
+        <input id="search-palette-input" type="text" placeholder="Search issues, releases, tags and pages" aria-label="Search"
+               role="combobox" aria-expanded="true" aria-controls="search-results" aria-activedescendant="@(_focusedIndex >= 0 ? $"sr-{_focusedIndex}" : null)"
+               autocomplete="off" spellcheck="false" class="flex-1 min-w-0 h-full bg-transparent outline-none text-base placeholder:text-muted"
                value="@_query" @oninput="OnQueryInput" />
-        @if (!string.IsNullOrEmpty(_query))
-        {
-            <button class="btn btn-xs btn-ghost btn-circle" @onclick="ResetState">×</button>
-        }
-        <span class="flex items-center gap-1 text opacity-70"><kbd class="kbd">↵</kbd> Go</span>
-        <span class="flex items-center gap-1 text opacity-70"><kbd class="kbd">↑</kbd>/<kbd class="kbd">↓</kbd> Select</span>
-        <span class="flex items-center gap-1 text opacity-70"><kbd class="kbd">ESC</kbd> Close</span>
+        <button type="button" class="btn btn-sm btn-ghost md:hidden" @onclick="Close">Close</button>
     </div>
 
-    <!-- Scope toggle (only when on a project page) -->
     @if (_currentProjectId.HasValue)
     {
-        <div class="flex gap-1 py-2 border-b border-base-300 px-4">
-            <button class="btn btn @(_scopeAll ? "" : "btn-primary")" @onclick='() => SetScope(false)'>Current Project</button>
-            <button class="btn btn @(_scopeAll ? "btn-primary" : "")" @onclick='() => SetScope(true)'>All</button>
+        <div class="flex items-center gap-3 px-4 py-2 border-b border-line">
+            <span class="text-muted">Search in</span>
+            <div class="join">
+                <button type="button" class="btn btn-xs join-item @(_scopeAll ? "" : "btn-active")" aria-pressed="@(_scopeAll ? "false" : "true")" @onclick="() => SetScope(false)">This project</button>
+                <button type="button" class="btn btn-xs join-item @(_scopeAll ? "btn-active" : "")" aria-pressed="@(_scopeAll ? "true" : "false")" @onclick="() => SetScope(true)">All projects</button>
+            </div>
         </div>
     }
 
-    <div class="flex-grow overflow-x-hidden overflow-y-auto">
-        <div class="max-h-[90vh] overflow-y-auto">
-            @{ int idx = 0; }
-            @if (_loading)
-            {
-                <div class="flex justify-center py-6"><span class="loading loading-spinner loading-sm"></span></div>
-            }
-            else if (!string.IsNullOrWhiteSpace(_query) && _sections.Count == 0)
-            {
-                <div class="text-sm opacity-50 text-center py-6">No results for "@_query"</div>
-            }
-            else
-            {
-                @foreach (var section in _sections)
+    <div id="search-results" role="listbox" aria-label="Results" class="flex-1 min-h-0 overflow-y-auto p-2">
+        @{ var idx = 0; }
+        @foreach (var section in _sections)
+        {
+            <div class="flex items-center justify-between px-2.5 pt-2 pb-1 text-xs text-muted">
+                <span class="font-medium">@section.Title</span>
+                @if (section.OnClearAll is { } clear)
                 {
-                    var s = section;
-                    <div class="flex items-center px-4 py-1.5">
-                        <span class="text-xs font-semibold opacity-50 uppercase tracking-wide flex-1">@s.Title</span>
-                        @if (s.OnClearAll is not null)
-                        {
-                            <button class="text-xs opacity-40 hover:opacity-70 transition-opacity"
-                                    @onclick="async () => await s.OnClearAll()">Clear all</button>
-                        }
-                    </div>
-                    @foreach (var result in s.Results)
-                    {
-                        SearchResult r = result;
-                        int ni = idx++;
-                        <div id="sr-@ni" class="flex items-center gap-2 px-4 py-2.5 hover:bg-base-300 @FocusClass(ni) @(r.IsRecent ? "group" : "")">
-                            @* Leading badge (recents only — shown outside the link) *@
-                            @if (r.IsRecent)
-                            {
-                                <span class="badge badge-xs badge-ghost opacity-60 shrink-0">@r.Kind</span>
-                            }
-                            <a class="flex-1 min-w-0 flex items-center gap-2" href="@r.Url"
-                               @onclick='() => SaveRecent(r.Label, r.Url, r.Kind)'>
-                                @* Leading icon (issues & pages) *@
-                                @if (!r.IsRecent && r.Kind == "issue")
-                                {
-                                    <SeverityBadge Level="r.Level!.Value" />
-                                }
-                                else if (r.Kind == "page")
-                                {
-                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 opacity-40 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
-                                    </svg>
-                                }
-                                @* Main label *@
-                                <div class="min-w-0 flex-1">
-                                    @if (!r.IsRecent && r.Kind == "issue")
-                                    {
-                                        <div class="text-sm font-medium truncate">
-                                            @if (r.Prefix is not null)
-                                            {
-                                                <span class="opacity-70">@r.Prefix: </span>
-                                            }
-                                            @r.Suffix
-                                        </div>
-                                    }
-                                    else if (!r.IsRecent && r.Kind == "tag")
-                                    {
-                                        <span class="text-sm font-mono flex-1">
-                                            <span class="opacity-60">@r.Prefix:</span>@r.Suffix
-                                        </span>
-                                    }
-                                    else if (!r.IsRecent && r.Kind == "release")
-                                    {
-                                        <span class="text-sm font-mono">@r.Label</span>
-                                    }
-                                    else if (r.IsRecent)
-                                    {
-                                        <span class="text-sm truncate block">@r.Label</span>
-                                    }
-                                    else
-                                    {
-                                        <span class="text-sm">@r.Label</span>
-                                    }
-                                </div>
-                                @* Trailing badges *@
-                                @if (!r.IsRecent && r.Kind == "issue")
-                                {
-                                    <StatusBadge Status="r.Status!.Value" />
-                                }
-                                @if (!r.IsRecent && r.Kind == "tag")
-                                {
-                                    <span class="text-xs opacity-50">@r.Count @(r.Count == 1 ? "issue" : "issues")</span>
-                                    @if (r.ProjectBadge is not null)
-                                    {
-                                        <span class="badge badge-xs badge-ghost">@r.ProjectBadge</span>
-                                    }
-                                }
-                            </a>
-                            @* Remove button (recents only) *@
-                            @if (r.IsRecent)
-                            {
-                                <button class="btn btn-xs btn-ghost btn-circle opacity-0 group-hover:opacity-100 shrink-0 transition-opacity"
-                                        @onclick="() => RemoveRecentAsync(r.SourceRecent!)">×</button>
-                            }
-                        </div>
-                    }
+                    <button type="button" class="cursor-pointer hover:text-base-content" @onclick="clear">Clear</button>
                 }
+            </div>
+            @foreach (var r in section.Results)
+            {
+                var index = idx++;
+                <div id="sr-@index" role="option" aria-selected="@(index == _focusedIndex ? "true" : "false")" @key="@((section.Title, r.Url))"
+                     class="group flex items-center rounded-field scroll-my-10 @(index == _focusedIndex ? "bg-accent/20" : "hover:bg-base-content/6")">
+                    <a class="flex-1 min-w-0 flex items-center gap-2.5 min-h-9 px-2.5 py-1.5" href="@r.Url" @onclick="() => SaveRecent(r.Label, r.Url, r.Kind)">
+                        @if (r.Level is { } level)
+                        {
+                            <SeverityBadge Level="level" />
+                        }
+                        else
+                        {
+                            <Icon Name="@KindIcon(r.Kind)" Class="size-4 text-muted" />
+                        }
+                        <span class="flex-1 min-w-0 truncate @(r.Kind is "tag" or "release" ? "font-mono text-[0.8125rem]" : "")">
+                            @if (r.Prefix is not null)
+                            {
+                                <span class="mr-1 @(r.Kind == "issue" ? "font-medium" : "text-muted")">@r.Prefix:</span>
+                            }
+                            @(r.Suffix ?? r.Label)
+                        </span>
+                        @if (r.ProjectBadge is not null)
+                        {
+                            <span class="text-muted truncate max-w-40">@r.ProjectBadge</span>
+                        }
+                        @if (r.Count is { } count)
+                        {
+                            <span class="text-muted tabular-nums">@count @(count == 1 ? "issue" : "issues")</span>
+                        }
+                        @if (r.Status is { } status)
+                        {
+                            <StatusBadge Status="status" />
+                        }
+                    </a>
+                    @if (r.SourceRecent is { } recent)
+                    {
+                        <button type="button" class="btn btn-ghost btn-xs btn-square mr-1.5" aria-label="Remove from recent" title="Remove from recent" @onclick="() => RemoveRecentAsync(recent)">
+                            <Icon Name="x" Class="size-3.5" />
+                        </button>
+                    }
+                </div>
             }
-        </div>
+        }
+
+        @if (_loading)
+        {
+            <div class="space-y-4 px-2.5 py-4" role="status" aria-label="Searching">
+                <div class="skeleton-line w-2/3"></div>
+                <div class="skeleton-line w-1/2"></div>
+            </div>
+        }
+        else if (_failed)
+        {
+            <p class="px-2.5 py-3 text-error">The search failed. Only pages are listed.</p>
+        }
+        else if (_sections.Count == 0)
+        {
+            <EmptyState Icon="search" Title="@($"Nothing matches “{_query}”")" Description="Issues match on type, message and culprit. Releases and tags match on their name." />
+        }
+    </div>
+
+    <div class="max-md:hidden flex gap-5 px-4 py-2.5 border-t border-line text-xs text-muted">
+        <span><kbd class="kbd kbd-xs">↑</kbd> <kbd class="kbd kbd-xs">↓</kbd> to move</span>
+        <span><kbd class="kbd kbd-xs">Enter</kbd> to open</span>
+        <span><kbd class="kbd kbd-xs">Esc</kbd> to close</span>
     </div>
 </ModalBase>
 
@@ -171,31 +143,45 @@
 
     private static readonly StaticPage[] GlobalPages =
     [
-        new("Home", "/"),
-        new("Organization / Teams", "/teams"),
-        new("Organization / Create Project", "/projects/create"),
-        new("Admin / Users", "/admin/users"),
-        new("Admin / Digestion", "/admin/digestion"),
-        new("Admin / Settings", "/admin/settings"),
-        new("Admin / Settings / Alert Channels", "/admin/settings/alert-channels"),
-        new("Admin / Settings / Source Code", "/admin/settings/source-code"),
-        new("Admin / Settings / Migrations", "/admin/settings/migrations"),
+        new("Projects", "/"),
+        new("Teams", "/teams"),
+        new("Passkeys", "/account/passkeys"),
+        new("API tokens", "/settings/api-tokens"),
     ];
 
-    private static readonly (string Name, string Path)[] ProjectSettingsPages =
+    private static readonly StaticPage[] AdminPages =
     [
-        ("Project Issues", "issues"),
-        ("Project Releases", "releases"),
-        ("Project Events", "events"),
-        ("Project Settings", "settings"),
-        ("Alert Rules", "settings/alerts"),
-        ("Inbound Filters", "settings/filters"),
-        ("Stack Trace Filters", "settings/stack-trace-filters"),
-        ("Auto Tags", "settings/tags"),
-        ("Normalization Rules", "settings/normalization"),
-        ("Rate Limits & Retention", "settings/limits"),
-        ("Source Code", "settings/source-code"),
-        ("Re-ingestion", "settings/reingestion"),
+        new("Create project", "/projects/create"),
+        new("Users", "/admin/users"),
+        new("Invite user", "/admin/users/register"),
+        new("Digestion", "/admin/digestion"),
+        new("Admin settings", "/admin/settings"),
+        new("Admin settings / Metrics access", "/admin/settings/metrics-access"),
+        new("Admin settings / Alert channels", "/admin/settings/alert-channels"),
+        new("Admin settings / Source code", "/admin/settings/source-code"),
+        new("Admin settings / Single sign-on", "/admin/settings/identity-providers"),
+        new("Admin settings / Migrations", "/admin/settings/migrations"),
+    ];
+
+    private static readonly (string Name, string Path)[] ProjectPages =
+    [
+        ("Issues", "issues"),
+        ("Events", "events"),
+        ("Releases", "releases"),
+        ("Recommendations", "issues/recommendations"),
+        ("Settings", "settings"),
+        ("Settings / Limits and retention", "settings/limits"),
+        ("Settings / CORS origins", "settings/cors"),
+        ("Settings / Inbound filters", "settings/filters"),
+        ("Settings / Stack trace filters", "settings/stack-trace-filters"),
+        ("Settings / Normalization", "settings/normalization"),
+        ("Settings / Auto tags", "settings/auto-tags"),
+        ("Settings / Re-ingestion", "settings/reingestion"),
+        ("Settings / Alert rules", "settings/alerts"),
+        ("Settings / Alert history", "settings/alert-history"),
+        ("Settings / Repositories", "settings/source-code"),
+        ("Settings / Source maps", "settings/source-maps"),
+        ("Settings / Issue trackers", "settings/integrations"),
     ];
 
     private static readonly Regex ProjectIdRegex = new(@"^/projects/(\d+)(?:/|$)", RegexOptions.Compiled);
@@ -218,11 +204,19 @@
     private IJSObjectReference? _module;
     private DotNetObjectReference<SearchPalette>? _dotNetRef;
 
-    private string FocusClass(int i) => i == _focusedIndex ? "bg-base-300" : "";
+    private bool _isAdmin;
+    private UserAccess? _access;
+    private bool _failed;
+
+    private IEnumerable<StaticPage> AvailablePages => _isAdmin ? GlobalPages.Concat(AdminPages) : GlobalPages;
+
+    private bool CanOpenProjectPages =>
+        _currentProjectId is { } id && _access?.OnProject(id, SigilPermissions.CanViewProject) == true;
 
     private void BuildSections()
     {
-        _focusedIndex = -1;
+        // While searching, the first hit is ready for Enter
+        _focusedIndex = string.IsNullOrWhiteSpace(_query) ? -1 : 0;
         var sections = new List<SearchResultSection>();
 
         if (string.IsNullOrWhiteSpace(_query))
@@ -232,12 +226,12 @@
                     _recents.Select(r => new SearchResult(r.Label, r.Url, r.Type, IsRecent: true, SourceRecent: r)).ToList(),
                     OnClearAll: ClearAllRecentsAsync));
 
-            if (_currentProjectId.HasValue && !_scopeAll)
-                sections.Add(new SearchResultSection("Project Pages",
-                    ProjectSettingsPages.Select(p => new SearchResult(p.Name, $"/projects/{_currentProjectId.Value}/{p.Path}", "page")).ToList()));
+            if (CanOpenProjectPages && !_scopeAll)
+                sections.Add(new SearchResultSection("This project",
+                    ProjectPages.Select(p => new SearchResult(p.Name, $"/projects/{_currentProjectId}/{p.Path}", "page")).ToList()));
 
             sections.Add(new SearchResultSection("Pages",
-                GlobalPages.Select(p => new SearchResult(p.Name, p.Url, "page")).ToList()));
+                AvailablePages.Select(p => new SearchResult(p.Name, p.Url, "page")).ToList()));
         }
         else
         {
@@ -258,11 +252,11 @@
                     _apiResults.Issues.Select(i =>
                     {
                         var label = string.IsNullOrEmpty(i.ExceptionType)
-                            ? (i.Title ?? "(no title)")
-                            : $"{i.ExceptionType}: {i.Title ?? "(no title)"}";
+                            ? (i.Title ?? "No message")
+                            : $"{i.ExceptionType}: {i.Title ?? "No message"}";
                         return new SearchResult(label, $"/projects/{i.ProjectId}/issues/{i.Id}", "issue",
                             Level: i.Level, Status: i.Status,
-                            Prefix: i.ExceptionType, Suffix: i.Title ?? "(no title)");
+                            Prefix: i.ExceptionType, Suffix: i.Title ?? "No message");
                     }).ToList()));
 
             if (_apiResults?.Releases.Count > 0)
@@ -296,6 +290,7 @@
     {
         if (firstRender)
         {
+            _isAdmin = (await AuthStateProvider.GetAuthenticationStateAsync()).User.IsInRole("Admin");
             Navigation.LocationChanged += OnLocationChanged;
             ParseProjectIdFromUri(Navigation.Uri);
 
@@ -347,6 +342,8 @@
     [JSInvokable]
     public void HandleKeyNavigation(int direction)
     {
+        if (_navItems.Count == 0) return;
+
         _focusedIndex = Math.Clamp(_focusedIndex + direction, 0, _navItems.Count - 1);
         _ = ScrollFocusedIntoViewAsync();
         InvokeAsync(StateHasChanged);
@@ -358,7 +355,11 @@
         if (_focusedIndex >= 0 && _focusedIndex < _navItems.Count)
         {
             var (url, label, kind) = _navItems[_focusedIndex];
-            InvokeAsync(() => SaveRecent(label, url, kind));
+            InvokeAsync(async () =>
+            {
+                Navigation.NavigateTo(url);
+                await SaveRecent(label, url, kind);
+            });
         }
     }
 
@@ -397,24 +398,19 @@
     {
         _isOpen = !_isOpen;
         if (_isOpen)
+        {
             _ = FocusInputAsync();
+            _ = LoadAccessAsync();
+        }
         else
             ResetState();
         InvokeAsync(StateHasChanged);
     }
 
-    [JSInvokable]
-    public void ClosePalette()
-    {
-        if (_isOpen)
-        {
-            _isOpen = false;
-            InvokeAsync(StateHasChanged);
-        }
-    }
-
     private void ResetState()
     {
+        _loading = false;
+        _failed = false;
         _query = string.Empty;
         _apiResults = null;
         _eventResult = null;
@@ -426,6 +422,14 @@
     {
         if (_module is not null)
             await _module.InvokeVoidAsync("focusInput", "search-palette-input");
+    }
+
+    /// <summary>Reads what the user can open each time, as a role may have changed since the palette was last used.</summary>
+    private async Task LoadAccessAsync()
+    {
+        _access = await Access.GetAsync();
+        BuildSections();
+        StateHasChanged();
     }
 
     private void Close()
@@ -453,16 +457,14 @@
 
         if (string.IsNullOrWhiteSpace(_query))
         {
-            _apiResults = null;
-            _eventResult = null;
-            _pageResults = [];
-            BuildSections();
+            ResetState();
             return;
         }
 
         _apiResults = null;
         _eventResult = null;
         _pageResults = EventIdQuery.IsMatch(_query.Trim()) ? [] : MatchStaticPages(_query);
+        _loading = true;
         BuildSections();
 
         _debounce = new System.Timers.Timer(250);
@@ -481,21 +483,23 @@
     private List<StaticPage> MatchStaticPages(string q)
     {
         var results = new List<StaticPage>();
-        foreach (var pg in GlobalPages)
+        foreach (var pg in AvailablePages)
             if (pg.Name.Contains(q, StringComparison.OrdinalIgnoreCase))
                 results.Add(pg);
 
-        if (_currentProjectId.HasValue)
-            foreach (var (name, path) in ProjectSettingsPages)
+        if (CanOpenProjectPages)
+            foreach (var (name, path) in ProjectPages)
                 if (name.Contains(q, StringComparison.OrdinalIgnoreCase))
-                    results.Add(new StaticPage(name, $"/projects/{_currentProjectId.Value}/{path}"));
+                    results.Add(new StaticPage(name, $"/projects/{_currentProjectId}/{path}"));
 
         return results;
     }
 
     private async Task DoSearchAsync()
     {
+        var query = _query;
         _loading = true;
+        _failed = false;
         StateHasChanged();
 
         try
@@ -505,23 +509,31 @@
             {
                 _apiResults = null;
                 _pageResults = [];
-                _eventResult = await LoadEventAsync(long.Parse(eventMatch.Groups[1].Value));
+                var found = long.TryParse(eventMatch.Groups[1].Value, out var eventId) ? await LoadEventAsync(eventId) : null;
+                if (query != _query) return;
+                _eventResult = found;
+                _loading = false;
+                BuildSections();
                 return;
             }
 
             _eventResult = null;
             int? projectId = (_scopeAll || !_currentProjectId.HasValue) ? null : _currentProjectId;
-            _apiResults = await SearchService.SearchAsync(_query, projectId);
+            var results = await SearchService.SearchAsync(query, projectId);
+
+            // A slow answer to an earlier query must not replace what the user typed since
+            if (query != _query) return;
+            _apiResults = results;
         }
-        catch
+        catch (HttpRequestException)
         {
+            if (query != _query) return;
             _apiResults = null;
+            _failed = true;
         }
-        finally
-        {
-            _loading = false;
-            BuildSections();
-        }
+
+        _loading = false;
+        BuildSections();
     }
 
     private async Task<EventDetailResponse?> LoadEventAsync(long eventId)
@@ -547,4 +559,12 @@
         }
         _dotNetRef?.Dispose();
     }
+
+    private static string KindIcon(string kind) => kind switch
+    {
+        "issue" => "circle-dot",
+        "release" => "package",
+        "tag" => "tags",
+        _ => "arrow-up-right",
+    };
 }

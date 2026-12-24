@@ -35,7 +35,7 @@ internal class StackTraceFilterService(SigilDbContext dbContext, IStackTraceFilt
 
     public async Task<StackTraceFilterResponse?> UpdateFilterAsync(int projectId, int filterId, UpdateStackTraceFilterRequest request)
     {
-        var filter = await dbContext.StackTraceFilters.AsTracking().FirstOrDefaultAsync(f => f.Id == filterId);
+        var filter = await dbContext.StackTraceFilters.AsTracking().FirstOrDefaultAsync(f => f.Id == filterId && f.ProjectId == projectId);
         if (filter is null) return null;
 
         filter.Field = request.Field;
@@ -52,10 +52,10 @@ internal class StackTraceFilterService(SigilDbContext dbContext, IStackTraceFilt
 
     public async Task<bool> DeleteFilterAsync(int projectId, int filterId)
     {
-        var filter = await dbContext.StackTraceFilters.FirstOrDefaultAsync(f => f.Id == filterId);
+        var filter = await dbContext.StackTraceFilters.FirstOrDefaultAsync(f => f.Id == filterId && f.ProjectId == projectId);
         if (filter is null) return false;
 
-        await dbContext.StackTraceFilters.Where(f => f.Id == filterId).ExecuteDeleteAsync();
+        await dbContext.StackTraceFilters.Where(f => f.Id == filterId && f.ProjectId == projectId).ExecuteDeleteAsync();
         cache.Invalidate(filter.ProjectId);
         return true;
     }

@@ -1,94 +1,107 @@
 @using Sigil.Application.Models.IssueTrackers
+@using Sigil.Server.Client.Services
 @inject IIssueTrackerService IssueTrackerService
+@inject ActionRunner Actions
 
-<ModalBase IsOpen="IsOpen" Title="@(Config == null ? "Add Integration" : "Edit Integration")" Size="ModalSize.Medium" OnClose="OnClose">
+<ModalBase IsOpen="IsOpen" Title="@(Config == null ? "Add issue tracker" : $"Edit the {Config.TrackerType} tracker")" Size="ModalSize.Medium" OnClose="OnClose">
+    <form @onsubmit="Submit" @onsubmit:preventDefault>
     <div class="space-y-4">
+        @if (Config is not null)
+        {
+            <p class="text-muted">Enter every value again. Saved credentials are not shown, and what you save replaces all of them.</p>
+        }
         @if (Config == null)
         {
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Tracker</legend>
+            <label class="fieldset">
+                <span class="fieldset-legend">Tracker</span>
                 <select class="select select-sm w-full" @bind="_trackerType">
                     @foreach (var t in Enum.GetValues<TrackerType>())
                     {
                         <option value="@t">@t</option>
                     }
                 </select>
-            </fieldset>
+            </label>
         }
 
         @if (_trackerType == TrackerType.GitHub)
         {
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Repository Owner</legend>
+            <label class="fieldset">
+                <span class="fieldset-legend">Repository owner</span>
                 <input class="input input-sm w-full" @bind="_owner" placeholder="e.g. my-org" />
-            </fieldset>
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Repository Name</legend>
+            </label>
+            <label class="fieldset">
+                <span class="fieldset-legend">Repository name</span>
                 <input class="input input-sm w-full" @bind="_repo" placeholder="e.g. my-app" />
-            </fieldset>
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Personal Access Token</legend>
-                <input class="input input-sm w-full" type="password" @bind="_pat" placeholder="ghp_..." />
-                <label class="fieldset-label">Requires <code>repo</code> scope</label>
-            </fieldset>
+            </label>
+            <div class="fieldset">
+                <label class="grid gap-1.5">
+                    <span class="fieldset-legend">Personal access token</span>
+                    <input class="input input-sm w-full" type="password" @bind="_pat" placeholder="ghp_..." />
+                </label>
+                <p class="text-muted text-[0.8125rem]">Requires <code>repo</code> scope</p>
+            </div>
         }
         else if (_trackerType == TrackerType.Jira)
         {
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Jira Base URL</legend>
+            <label class="fieldset">
+                <span class="fieldset-legend">Jira base URL</span>
                 <input class="input input-sm w-full" @bind="_baseUrl" placeholder="https://yourcompany.atlassian.net" />
-            </fieldset>
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Email</legend>
+            </label>
+            <label class="fieldset">
+                <span class="fieldset-legend">Email</span>
                 <input class="input input-sm w-full" @bind="_email" placeholder="your@email.com" />
-            </fieldset>
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">API Token</legend>
-                <input class="input input-sm w-full" type="password" @bind="_apiToken" />
-                <label class="fieldset-label">Generate at <a href="https://id.atlassian.com/manage-profile/security/api-tokens" target="_blank" class="link">Atlassian Account Settings</a></label>
-            </fieldset>
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Project Key</legend>
+            </label>
+            <div class="fieldset">
+                <label class="grid gap-1.5">
+                    <span class="fieldset-legend">API token</span>
+                    <input class="input input-sm w-full" type="password" @bind="_apiToken" />
+                </label>
+                <p class="text-muted text-[0.8125rem]">Generate at <a href="https://id.atlassian.com/manage-profile/security/api-tokens" target="_blank" rel="noopener" class="underline underline-offset-4">Atlassian Account Settings</a></p>
+            </div>
+            <label class="fieldset">
+                <span class="fieldset-legend">Project key</span>
                 <input class="input input-sm w-full" @bind="_projectKey" placeholder="e.g. PROJ" />
-            </fieldset>
+            </label>
         }
         else if (_trackerType == TrackerType.Linear)
         {
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">API Key</legend>
-                <input class="input input-sm w-full" type="password" @bind="_apiKey" placeholder="lin_api_..." />
-                <label class="fieldset-label">Generate at <a href="https://linear.app/settings/api" target="_blank" class="link">Linear Settings → API</a></label>
-            </fieldset>
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Team ID</legend>
+            <div class="fieldset">
+                <label class="grid gap-1.5">
+                    <span class="fieldset-legend">API key</span>
+                    <input class="input input-sm w-full" type="password" @bind="_apiKey" placeholder="lin_api_..." />
+                </label>
+                <p class="text-muted text-[0.8125rem]">Generate at <a href="https://linear.app/settings/api" target="_blank" rel="noopener" class="underline underline-offset-4">Linear Settings → API</a></p>
+            </div>
+            <label class="fieldset">
+                <span class="fieldset-legend">Team ID</span>
                 <input class="input input-sm w-full" @bind="_teamId" placeholder="Team GID from Linear" />
-            </fieldset>
+            </label>
         }
         else if (_trackerType == TrackerType.Asana)
         {
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Personal Access Token</legend>
-                <input class="input input-sm w-full" type="password" @bind="_pat" placeholder="1/..." />
-                <label class="fieldset-label">Generate at <a href="https://app.asana.com/0/developer-console" target="_blank" class="link">Asana Developer Console</a></label>
-            </fieldset>
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Project GID</legend>
+            <div class="fieldset">
+                <label class="grid gap-1.5">
+                    <span class="fieldset-legend">Personal access token</span>
+                    <input class="input input-sm w-full" type="password" @bind="_pat" placeholder="1/..." />
+                </label>
+                <p class="text-muted text-[0.8125rem]">Generate at <a href="https://app.asana.com/0/developer-console" target="_blank" rel="noopener" class="underline underline-offset-4">Asana Developer Console</a></p>
+            </div>
+            <label class="fieldset">
+                <span class="fieldset-legend">Project GID</span>
                 <input class="input input-sm w-full" @bind="_projectGid" placeholder="Asana project GID" />
-            </fieldset>
+            </label>
         }
 
         @if (!string.IsNullOrEmpty(_errorMessage))
         {
-            <div class="alert alert-error text-sm">@_errorMessage</div>
+            <LoadError Message="@_errorMessage" />
         }
     </div>
     <div class="modal-action">
-        <button class="btn btn-ghost" @onclick="OnClose" disabled="@_submitting">Cancel</button>
-        <button class="btn btn-primary" @onclick="Submit" disabled="@_submitting">
-            @if (_submitting) { <span class="loading loading-spinner loading-sm"></span> }
-            @(Config == null ? "Add" : "Save")
-        </button>
+        <button type="button" class="btn btn-ghost" @onclick="OnClose">Cancel</button>
+        <button type="submit" class="btn btn-primary" disabled="@_submitting">@(_submitting ? "Saving…" : Config == null ? "Add tracker" : "Save")</button>
     </div>
+    </form>
 </ModalBase>
 
 @code {
@@ -104,32 +117,47 @@
     private bool _submitting;
     private string? _errorMessage;
 
+    protected override void OnParametersSet()
+    {
+        if (Config is not null)
+            _trackerType = Config.TrackerType;
+    }
+
     private async Task Submit()
     {
+        if (MissingValue() is { } missing)
+        {
+            _errorMessage = $"Enter the {missing}.";
+            return;
+        }
+
         _submitting = true;
-        _errorMessage = null;
-        try
+        _errorMessage = await Actions.TryAsync(async () =>
         {
             var configJson = BuildConfigJson();
             if (Config == null)
-            {
                 await IssueTrackerService.AddConfigAsync(ProjectId, new CreateTrackerConfigRequest(_trackerType, configJson));
-            }
-            else
-            {
-                await IssueTrackerService.UpdateConfigAsync(ProjectId, Config.Id, new UpdateTrackerConfigRequest(configJson, null, null));
-            }
+            else if (!await IssueTrackerService.UpdateConfigAsync(ProjectId, Config.Id, new UpdateTrackerConfigRequest(configJson, null, null)))
+                throw new InvalidOperationException("The tracker was not saved. It may have been deleted meanwhile.");
+
             ResetForm();
             await OnSaved.InvokeAsync();
-        }
-        catch (Exception ex)
+        }, "The tracker was not saved. Check the values and try again.");
+        _submitting = false;
+    }
+
+    /// <summary>Name of the first empty field, or <c>null</c> when the form is complete.</summary>
+    private string? MissingValue()
+    {
+        (string Name, string Value)[] fields = _trackerType switch
         {
-            _errorMessage = ex.Message;
-        }
-        finally
-        {
-            _submitting = false;
-        }
+            TrackerType.GitHub => [("repository owner", _owner), ("repository name", _repo), ("personal access token", _pat)],
+            TrackerType.Jira   => [("Jira base URL", _baseUrl), ("email", _email), ("API token", _apiToken), ("project key", _projectKey)],
+            TrackerType.Linear => [("API key", _apiKey), ("team ID", _teamId)],
+            TrackerType.Asana  => [("personal access token", _pat), ("project GID", _projectGid)],
+            _                  => []
+        };
+        return fields.FirstOrDefault(f => string.IsNullOrWhiteSpace(f.Value)).Name;
     }
 
     private string BuildConfigJson() => _trackerType switch

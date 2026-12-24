@@ -1,0 +1,38 @@
+@* Text of any length that starts out short. *@
+<div class="min-w-0">
+    <div class="whitespace-pre-wrap break-words @(_open ? "" : ClampClass)">@ChildContent</div>
+    @if (Lines(Text, PhoneLineLength) > PhoneLines)
+    {
+        <button type="button" class="mt-1 font-sans text-[0.8125rem] underline underline-offset-4 cursor-pointer hover:text-base-content @(Lines(Text, WideLineLength) > WideLines ? "" : "sm:hidden")"
+                aria-expanded="@(_open ? "true" : "false")" @onclick="() => _open = !_open">@(_open ? "Show less" : "Show full message")</button>
+    }
+</div>
+
+@code {
+    // Characters that surely fit a line. The button may appear a little early, but never too late.
+    private const int PhoneLineLength = 44;
+    private const int WideLineLength = 90;
+
+    private const int PhoneLines = 3;
+    private const int WideLines = 4;
+    private const string ClampClass = "line-clamp-3 sm:line-clamp-4";
+
+    /// <summary>The text itself, to judge its length by.</summary>
+    [Parameter, EditorRequired] public string Text { get; set; } = "";
+
+    /// <summary>The text as it is shown.</summary>
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = default!;
+
+    private bool _open;
+    private string _shownText = "";
+
+    protected override void OnParametersSet()
+    {
+        if (_shownText == Text) return;
+        _shownText = Text;
+        _open = false;
+    }
+
+    private static int Lines(string text, int lineLength) =>
+        text.Split('\n').Sum(line => Math.Max(1, (int)Math.Ceiling(line.Length / (double)lineLength)));
+}

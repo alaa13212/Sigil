@@ -1,0 +1,39 @@
+@using Sigil.Application.Services
+@inject PlatformInfoProvider PlatformInfoProvider
+
+@{
+    var info = PlatformInfoProvider.GetInfo(Platform);
+}
+<ol class="space-y-4">
+    <li>
+        @Heading(1, "Install the SDK", info.InstallCommand)
+        <CodeSnippet Label="Install command" Class="@CodeClass"><code>@info.InstallCommand</code></CodeSnippet>
+    </li>
+    <li>
+        @{
+            var snippet = PlatformInfoProvider.FormatSnippet(Platform, Dsn);
+        }
+        @Heading(2, "Initialize it when your application starts", snippet)
+        <CodeSnippet Label="Setup code" Class="@CodeClass"><code>@snippet</code></CodeSnippet>
+    </li>
+</ol>
+@if (info.DocumentationUrl is not null)
+{
+    <a href="@info.DocumentationUrl" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 mt-4 underline underline-offset-4">
+        SDK documentation<Icon Name="external-link" Class="size-3.5" />
+    </a>
+}
+
+@code {
+    private const string CodeClass = "bg-base-300 border border-line px-3 py-2.5 rounded-field text-[0.8125rem]";
+
+    [Parameter, EditorRequired] public Platform Platform { get; set; }
+    [Parameter, EditorRequired] public string Dsn { get; set; } = "";
+
+    private static RenderFragment Heading(int number, string title, string snippet) =>
+        @<div class="flex items-center gap-2 mb-1.5">
+            <span class="grid place-items-center size-5 shrink-0 rounded-full bg-base-content/10 text-xs font-semibold tabular-nums" aria-hidden="true">@number</span>
+            <span class="font-medium mr-auto">@title</span>
+            <CopyButton Text="@snippet" Label="Copy" />
+        </div>;
+}

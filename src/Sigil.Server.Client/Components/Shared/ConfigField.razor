@@ -1,28 +1,21 @@
-@* Inline editable config field: shows current value with a Save button *@
+@* One setting with its own save button, which stays inactive until the value differs from the saved one. *@
 
-<fieldset class="fieldset">
-    <legend class="fieldset-legend">@Label</legend>
-    <form class="join w-full" @onsubmit="HandleSave" @onsubmit:preventDefault>
-        <input type="@InputType" class="input join-item flex-1" @bind="_editValue"
-               placeholder="@(GlobalDefault is not null ? $"Default: {GlobalDefault}" : Placeholder)" />
-        <button type="submit" class="btn join-item" disabled="@Saving">
-            @(Saving ? "Saving..." : "Save")
-        </button>
-    </form>
-    @if (!string.IsNullOrEmpty(Description) || GlobalDefault is not null)
+<form class="fieldset" @onsubmit="HandleSave" @onsubmit:preventDefault>
+    <label class="fieldset-legend" for="@_id">@Label</label>
+    <div class="flex gap-2">
+        <input id="@_id" type="@InputType" class="input flex-1 min-w-0" @bind="_editValue" @bind:event="oninput"
+               aria-describedby="@($"{_id}-help")" placeholder="@(GlobalDefault is not null ? $"Default: {GlobalDefault}" : Placeholder)" />
+        <button type="submit" class="btn" disabled="@(Saving || !IsChanged)">@(Saving ? "Saving…" : "Save")</button>
+    </div>
+    @if (!string.IsNullOrEmpty(Description))
     {
-        <p class="fieldset-label opacity-60 text-xs">
-            @Description
-            @if (GlobalDefault is not null)
-            {
-                @if (!string.IsNullOrEmpty(Description)) { <span> — </span> }
-                <span>Global default: <strong>@GlobalDefault</strong></span>
-            }
-        </p>
+        <p id="@($"{_id}-help")" class="text-muted text-[0.8125rem]">@Description</p>
     }
-</fieldset>
+</form>
 
 @code {
+    private readonly string _id = $"setting-{Guid.NewGuid():N}";
+
     [Parameter, EditorRequired] public string Label { get; set; } = "";
     [Parameter] public string? Description { get; set; }
     [Parameter] public string? Value { get; set; }
@@ -34,14 +27,15 @@
 
     private string? _editValue;
 
+    private bool IsChanged => (Normalize(_editValue) ?? "") != (Value ?? "");
+
     protected override void OnParametersSet()
     {
         // Only initialize from Value on first render (when _editValue is null)
         _editValue ??= Value;
     }
 
-    private async Task HandleSave()
-    {
-        await OnSave.InvokeAsync(string.IsNullOrWhiteSpace(_editValue) ? null : _editValue);
-    }
+    private Task HandleSave() => OnSave.InvokeAsync(Normalize(_editValue));
+
+    private static string? Normalize(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 }
