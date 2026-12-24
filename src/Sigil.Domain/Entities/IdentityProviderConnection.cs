@@ -41,6 +41,9 @@ public class IdentityProviderConnection
 
     public bool IsEnabled { get; set; } = true;
 
+    /// <summary>People signing in through a trusted connection get access without administrator approval.</summary>
+    public bool IsTrusted { get; set; }
+
     [MaxLength(200)]
     public string EmailClaimType { get; set; } = "email";
 

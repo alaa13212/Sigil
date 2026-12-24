@@ -42,6 +42,10 @@
                             <div class="flex flex-wrap items-center gap-2">
                                 <span class="font-medium">@connection.Name</span>
                                 <span class="tint" style="@(connection.IsEnabled ? "--tint: var(--color-success)" : "")">@(connection.IsEnabled ? "Enabled" : "Disabled")</span>
+                                @if (connection.IsTrusted)
+                                {
+                                    <span class="tint" title="People who sign in through this connection need no approval">Trusted</span>
+                                }
                                 @if (connection.ProviderType == IdentityProviderType.Saml && !connection.HasMetadata)
                                 {
                                     <span class="tint" style="--tint: var(--color-warning)">No metadata</span>
@@ -82,7 +86,7 @@
     @if (!loading && !loadFailed)
     {
         <section>
-            <SectionHeader Title="Access requests" Description="People who signed in through a connection for the first time and wait for approval." />
+            <SectionHeader Title="Access requests" Description="People who signed in through a connection for the first time and wait for approval. Trusted connections skip this step." />
 
             @if (pendingUsers.Count == 0)
             {
@@ -272,6 +276,14 @@
                 Offer this connection on the sign-in page
             </label>
 
+            <div class="fieldset">
+                <label class="flex items-center gap-2 cursor-pointer text-sm">
+                    <input type="checkbox" class="checkbox checkbox-sm" @bind="formTrusted" aria-describedby="trusted-hint" />
+                    Trust this provider and skip approval
+                </label>
+                <p id="trusted-hint" class="label whitespace-normal">Everyone the provider signs in gets access right away. If their email already has a Sigil account, they sign in to it with all of its current access.</p>
+            </div>
+
             @if (!string.IsNullOrEmpty(formError))
             {
                 <div class="alert alert-error" role="alert">@formError</div>
@@ -320,6 +332,7 @@
     private string formGroupsClaim = "groups";
     private string formDefaultTeam = "";
     private bool formEnabled = true;
+    private bool formTrusted;
     private List<GroupMappingForm> formMappings = [];
     private string formError = "";
     private bool formSaving;
@@ -363,6 +376,7 @@
         formGroupsClaim = "groups";
         formDefaultTeam = "";
         formEnabled = true;
+        formTrusted = false;
         formMappings = [];
         formError = "";
         showModal = true;
@@ -385,6 +399,7 @@
         formGroupsClaim = connection.GroupsClaimType;
         formDefaultTeam = connection.DefaultTeamName ?? "";
         formEnabled = connection.IsEnabled;
+        formTrusted = connection.IsTrusted;
         formMappings = connection.GroupMappings
             .Select(m => new GroupMappingForm
             {
@@ -443,7 +458,8 @@
             formMappings
                 .Where(m => !string.IsNullOrWhiteSpace(m.GroupName))
                 .Select(m => new IdentityProviderGroupMappingRequest(m.GroupName, m.TeamName, m.Role, m.GrantsGlobalAdmin))
-                .ToList());
+                .ToList(),
+            formTrusted);
 
         formSaving = true;
         formError = "";

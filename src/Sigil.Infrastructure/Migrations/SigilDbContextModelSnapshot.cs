@@ -696,6 +696,9 @@ namespace Sigil.infrastructure.Migrations
                     b.Property<bool>("IsEnabled")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("IsTrusted")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Issuer")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");

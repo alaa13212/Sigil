@@ -23,7 +23,8 @@ public record IdentityProviderConnectionRequest(
     string? NameClaimType = null,
     string? GroupsClaimType = null,
     string? DefaultTeamName = null,
-    List<IdentityProviderGroupMappingRequest>? GroupMappings = null);
+    List<IdentityProviderGroupMappingRequest>? GroupMappings = null,
+    bool IsTrusted = false);
 
 public record IdentityProviderGroupMappingResponse(
     Guid Id,
@@ -47,6 +48,7 @@ public record IdentityProviderConnectionResponse(
     DateTime? RefreshedAt,
     string? RefreshError,
     bool IsEnabled,
+    bool IsTrusted,
     string EmailClaimType,
     string NameClaimType,
     string GroupsClaimType,

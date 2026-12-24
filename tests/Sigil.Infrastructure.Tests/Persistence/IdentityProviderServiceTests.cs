@@ -124,6 +124,24 @@ public class IdentityProviderServiceTests(TestDatabaseFixture fixture)
         await service.DeleteConnectionAsync(created.Id);
     }
 
+    [Fact]
+    public async Task IsTrusted_IsOffByDefaultAndCanBeChanged()
+    {
+        var service = CreateService();
+        var request = CreateRequest($"saml_{Guid.NewGuid():N}");
+
+        var created = await service.CreateConnectionAsync(request);
+        created.IsTrusted.Should().BeFalse();
+
+        await service.UpdateConnectionAsync(created.Id, request with { IsTrusted = true });
+        (await service.GetConnectionAsync(created.Id))!.IsTrusted.Should().BeTrue();
+
+        await service.UpdateConnectionAsync(created.Id, request with { IsTrusted = false });
+        (await service.GetConnectionAsync(created.Id))!.IsTrusted.Should().BeFalse();
+
+        await service.DeleteConnectionAsync(created.Id);
+    }
+
     private static IdentityProviderConnectionRequest CreateOidcRequest(string? secret, string issuer = "https://93.184.216.34") => new(
         $"oidc_{Guid.NewGuid():N}",
         IdentityProviderType.Oidc,
