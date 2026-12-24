@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Sigil.Application.Interfaces;
+using Sigil.Application.Models.Issues;
 using Sigil.Application.Models.Search;
 using Sigil.Domain;
 using Sigil.Domain.Entities;
@@ -37,7 +38,7 @@ internal class SearchService(SigilDbContext dbContext) : ISearchService
             .OrderByRelevance(query)
             .Take(5)
             .Select(i => new IssueSearchResult(
-                i.Id, i.ProjectId, i.Title, i.ExceptionType,
+                i.Id, i.ProjectId, IssueTitle.Display(i.Title, i.SuggestedEventMessage), i.ExceptionType,
                 i.Status, i.MergeSet != null ? i.MergeSet.Level : i.Level))
             .ToListAsync();
     }

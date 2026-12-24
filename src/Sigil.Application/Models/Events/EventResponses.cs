@@ -13,7 +13,26 @@ public record EventSummary(
     string? Culprit = null,
     string? Logger = null,
     Platform Platform = Platform.Other,
-    int? IssueId = null);
+    int? IssueId = null,
+    EventTraits? Traits = null);
+
+/// <summary>What tells one event of an issue from another. A value the SDK did not send is <c>null</c>.</summary>
+/// <param name="User">Email, name, id or address, whichever is known first.</param>
+/// <param name="Request">Method and path of the HTTP request.</param>
+/// <param name="Browser">Browser with its version.</param>
+/// <param name="Device">Phone, tablet or computer the application ran on.</param>
+/// <param name="System">Operating system with its version.</param>
+/// <param name="Transaction">What the application was doing: a screen of a mobile app, a job, or a route.</param>
+/// <param name="Server">Host the application ran on.</param>
+public record EventTraits(
+    string? User,
+    string? Environment,
+    string? Request,
+    string? Browser,
+    string? Device = null,
+    string? System = null,
+    string? Transaction = null,
+    string? Server = null);
 
 public record EventDetailResponse(
     long Id,
@@ -42,7 +61,17 @@ public record EventRequestResponse(
     string? Url,
     string? QueryString,
     List<TagSummary> Headers,
-    string? Body);
+    string? Body)
+{
+    /// <summary>Method and path, or <c>null</c> without a URL. The host rarely differs between the events of a project.</summary>
+    public string? Line()
+    {
+        if (Url is null) return null;
+
+        var path = Uri.TryCreate(Url, UriKind.Absolute, out var uri) && uri.Scheme.StartsWith("http") ? uri.AbsolutePath : Url;
+        return $"{Method} {path}".Trim();
+    }
+}
 
 /// <summary>A named group of values the SDK reports about its surroundings, such as "os" or "browser".</summary>
 public record EventContextResponse(string Name, List<TagSummary> Values);

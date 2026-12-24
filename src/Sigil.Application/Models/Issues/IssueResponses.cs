@@ -22,6 +22,7 @@ public record IssueSummary(
     ISet<string>? SystemTagKeys = null,
     bool IsUnviewed = false);
 
+/// <param name="TitlePattern">What the messages of the group have in common, when they differ in some values.</param>
 public record IssueDetailResponse(
     int Id,
     int ProjectId,
@@ -44,7 +45,8 @@ public record IssueDetailResponse(
     string? FirstRelease,
     string? LastRelease,
     MergeSetResponse? MergeSet = null,
-    List<ExternalIssueLinkResponse>? ExternalLinks = null);
+    List<ExternalIssueLinkResponse>? ExternalLinks = null,
+    string? TitlePattern = null);
 
 /// <summary>How many issues match a listing in each status, ignoring the status the listing is filtered by.</summary>
 public record IssueStatusCounts(Dictionary<IssueStatus, int> ByStatus)

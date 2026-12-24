@@ -187,6 +187,26 @@ public class SharedLinkServiceTests(TestDatabaseFixture fixture)
     }
 
     [Fact]
+    public async Task GetSharedEvents_LeavesOutWhoAndWhatTheEventsConcern()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var user = await TestHelper.CreateUserAsync(ctx);
+        var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        var eventService = Substitute.For<IEventService>();
+        var summary = new EventSummary(1, "e1", "boom", Severity.Error, DateTime.UtcNow, null,
+            Traits: new EventTraits("jo@example.com", "production", "GET /account", "Firefox 144"));
+        eventService.GetEventSummariesAsync(issue.Id, Arg.Any<EventQueryParams>())
+            .Returns(new PagedResponse<EventSummary>([summary], 1, 1, 20));
+        var service = new SharedLinkService(ctx, Substitute.For<IIssueService>(), eventService, StubDateTime());
+        var link = await service.CreateLinkAsync(issue.Id, user.Id, "https://sigil.test");
+
+        var result = await service.GetSharedEventsAsync(link.Token, 1, 20);
+
+        result!.Items.Should().ContainSingle().Which.Traits.Should().BeNull();
+    }
+
+    [Fact]
     public async Task GetSharedEvents_ExpiredToken_ReturnsNull()
     {
         await using var ctx = Ctx();

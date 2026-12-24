@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Sigil.Application.Interfaces;
+using Sigil.Application.Models.Issues;
 using Sigil.Application.Models.IssueTrackers;
 using Sigil.Domain.Entities;
 using Sigil.Domain.Enums;
@@ -90,14 +91,15 @@ internal class IssueTrackerService(
             .FirstOrDefaultAsync(i => i.Id == issueId)
             ?? throw new InvalidOperationException($"Issue {issueId} not found.");
 
+        var title = IssueTitle.WithoutPlaceholders(issue.Title);
         var issueUrl = $"{(appConfigService.HostUrl ?? "").TrimEnd('/')}/projects/{issue.ProjectId}/issues/{issueId}";
 
         var client = GetClient(trackerConfig.TrackerType);
         var config = new TrackerConfig(trackerConfig.TrackerType, tokenEncryption.Decrypt(trackerConfig.EncryptedConfig));
 
         var request = new CreateExternalIssueRequest(
-            issue.Title ?? $"Issue #{issueId}",
-            $"Issue reported in Sigil: {issue.Title}",
+            title ?? $"Issue #{issueId}",
+            $"Issue reported in Sigil: {title}",
             issueUrl);
 
         var result = await client.CreateIssueAsync(config, request);

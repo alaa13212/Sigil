@@ -9,11 +9,15 @@
 
 <PageTitle>Events — Sigil</PageTitle>
 
-<PageHeader Title="Events" Count="_events?.TotalCount" ProjectId="ProjectId" />
+@* The one date range of the page: it applies to the chart and to the listing. *@
+<PageHeader Title="Events" Count="_events?.TotalCount" ProjectId="ProjectId">
+    <DateRangePicker Since="Query.Since" Until="Query.Until" RangeChanged="OnRangeChanged" />
+</PageHeader>
 
-<EventActivityPanel Data="_activity" Failed="_activityFailed" Retry="LoadActivityAsync" View="ChartView" ViewChanged="OnChartViewChanged" />
+<EventActivityPanel Data="_activity" Failed="_activityFailed" Retry="LoadActivityAsync" View="ChartView" ViewChanged="OnChartViewChanged"
+                    ShowRange="false" Subject="All project events" />
 
-<EventTable ProjectId="ProjectId" Query="Query" Events="_events"
+<EventTable ProjectId="ProjectId" ShowRange="false" Query="Query" Events="_events"
             Loading="_loading" Error="@_error" Retry="LoadAsync" QueryChanged="ApplyQuery" />
 
 @code {
@@ -27,7 +31,6 @@
     [SupplyParameterFromQuery(Name = EventQueryState.LevelKey)] public string? LevelQuery { get; set; }
     [SupplyParameterFromQuery(Name = EventQueryState.SinceKey)] public string? SinceQuery { get; set; }
     [SupplyParameterFromQuery(Name = EventQueryState.UntilKey)] public string? UntilQuery { get; set; }
-    [SupplyParameterFromQuery(Name = ChartQueryState.RangeKey)] public int? RangeParam { get; set; }
     [SupplyParameterFromQuery(Name = ChartQueryState.BucketsKey)] public string? BucketsQuery { get; set; }
     [SupplyParameterFromQuery(Name = ChartQueryState.ChartKey)] public string? ChartModeQuery { get; set; }
 
@@ -44,7 +47,6 @@
     }
 
     private const int PageSize = 50;
-    private const int DefaultActivityRangeDays = 7;
 
     private PagedResponse<EventSummary>? _events;
     private TimeSeries? _activity;
@@ -55,7 +57,7 @@
     private string _lastChartState = "";
 
     private TimeSeriesChartView ChartView => new(
-        RangeParam ?? DefaultActivityRangeDays,
+        TimeSeriesChartView.DefaultRangeDays,
         BucketsParam ?? TimeSeriesChartView.Default.Granularity,
         ChartModeParam ?? TimeSeriesChartView.Default.Mode);
 
@@ -73,7 +75,7 @@
             await LoadAsync();
         }
 
-        var chartState = ChartQueryState.Apply(baseUri, ChartView).Query;
+        var chartState = $"{ChartQueryState.Apply(baseUri, ChartView, ownsRange: false).Query} {SinceQuery} {UntilQuery}";
         if (chartState != _lastChartState || _activity is null)
         {
             _lastChartState = chartState;
@@ -104,7 +106,7 @@
     {
         try
         {
-            _activity = await EventService.GetProjectEventSeriesAsync(ProjectId, ChartView.RangeDays, ChartView.Granularity);
+            _activity = await EventService.GetProjectEventSeriesAsync(ProjectId, new DateRange(Query.Since, Query.Until), ChartView.Granularity);
             _activityFailed = false;
         }
         catch (Exception ex) when (ex is HttpRequestException or ArgumentException)
@@ -114,7 +116,10 @@
     }
 
     private void OnChartViewChanged(TimeSeriesChartView view) =>
-        NavigationManager.NavigateTo(ChartQueryState.Apply(new Uri(NavigationManager.Uri), view).PathAndQuery, replace: true);
+        NavigationManager.NavigateTo(ChartQueryState.Apply(new Uri(NavigationManager.Uri), view, ownsRange: false).PathAndQuery, replace: true);
+
+    private void OnRangeChanged(DateRange range) =>
+        ApplyQuery(Query with { Since = range.Since, Until = range.Until, Page = 1 });
 
     private void ApplyQuery(EventQueryParams next)
     {

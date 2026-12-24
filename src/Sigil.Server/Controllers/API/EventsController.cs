@@ -5,6 +5,7 @@ using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.Common;
 using Sigil.Application.Models.Events;
+using Sigil.Application.Models.Shared;
 using Sigil.Domain.Enums;
 using Sigil.Server.Framework;
 
@@ -91,6 +92,46 @@ public class EventsController(
             return NotFound();
 
         return Ok(await eventService.GetProjectEventSeriesAsync(projectId, Math.Clamp(days, 1, 90), granularity));
+    }
+
+    /// <summary>Activity over the same range a listing is filtered by. Without a range it starts at the first event.</summary>
+    [Authorize(Policy = SigilPermissions.CanViewProject)]
+    [HttpGet("api/projects/{projectId:int}/events/series")]
+    public async Task<IActionResult> ProjectSeries(
+        int projectId,
+        [FromQuery] DateTimeOffset? since,
+        [FromQuery] DateTimeOffset? until,
+        [FromQuery] TimeSeriesGranularity granularity = TimeSeriesGranularity.Auto)
+    {
+        if (await projectEntityAccess.GetProjectByIdAsync(projectId) is null)
+            return NotFound();
+
+        try
+        {
+            return Ok(await eventService.GetProjectEventSeriesAsync(projectId, new DateRange(since, until), granularity));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+    }
+
+    /// <inheritdoc cref="ProjectSeries"/>
+    [HttpGet("api/issues/{issueId:int}/events/series")]
+    public async Task<IActionResult> IssueSeries(
+        int issueId,
+        [FromQuery] DateTimeOffset? since,
+        [FromQuery] DateTimeOffset? until,
+        [FromQuery] TimeSeriesGranularity granularity = TimeSeriesGranularity.Auto)
+    {
+        try
+        {
+            return Ok(await eventService.GetIssueEventSeriesAsync(issueId, new DateRange(since, until), granularity));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
     }
 
     private static EventQueryParams BuildQuery(

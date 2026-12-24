@@ -49,8 +49,8 @@
         }
         else
         {
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">User</legend>
+            <label class="fieldset">
+                <span class="fieldset-legend">User</span>
                 <select class="select w-full" @bind="_selectedUserId">
                     <option value="">Choose a user</option>
                     @foreach (var user in Candidates)
@@ -58,11 +58,11 @@
                         <option value="@user.Id">@(user.DisplayName ?? user.Email)</option>
                     }
                 </select>
-            </fieldset>
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Role</legend>
+            </label>
+            <label class="fieldset">
+                <span class="fieldset-legend">Role</span>
                 <EnumSelect TEnum="TeamRole" @bind-Value="_selectedRole" Class="select w-full" />
-            </fieldset>
+            </label>
         }
         <div class="modal-action">
             <button type="button" class="btn" @onclick="() => _showAdd = false">Cancel</button>

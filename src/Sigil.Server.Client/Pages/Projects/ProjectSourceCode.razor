@@ -53,30 +53,30 @@
             }
             else
             {
-                <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Provider</legend>
+                <label class="fieldset">
+                    <span class="fieldset-legend">Provider</span>
                     <select class="select select-sm w-full" @bind="formProviderId">
                         @foreach (var p in providers)
                         {
                             <option value="@p.Id">@p.Name (@p.Type)</option>
                         }
                     </select>
-                </fieldset>
+                </label>
 
-                <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Repository owner</legend>
+                <label class="fieldset">
+                    <span class="fieldset-legend">Repository owner</span>
                     <input class="input input-sm w-full font-mono" @bind="formOwner" placeholder="e.g. myorg" />
-                </fieldset>
+                </label>
 
-                <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Repository name</legend>
+                <label class="fieldset">
+                    <span class="fieldset-legend">Repository name</span>
                     <input class="input input-sm w-full font-mono" @bind="formName" placeholder="e.g. myrepo" />
-                </fieldset>
+                </label>
 
-                <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Default branch (optional)</legend>
+                <label class="fieldset">
+                    <span class="fieldset-legend">Default branch (optional)</span>
                     <input class="input input-sm w-full font-mono" @bind="formBranch" placeholder="master" />
-                </fieldset>
+                </label>
             }
 
             @if (!string.IsNullOrEmpty(formError))

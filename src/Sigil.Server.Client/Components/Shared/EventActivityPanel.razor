@@ -13,7 +13,7 @@
     else
     {
         <TimeSeriesChart Data="Data" Height="140" RangeDays="View.RangeDays" Granularity="View.Granularity"
-                         Mode="View.Mode" ViewChanged="ViewChanged" />
+                         Mode="View.Mode" ViewChanged="ViewChanged" ShowRange="ShowRange" Subject="@Subject" />
     }
 </section>
 
@@ -24,4 +24,10 @@
     [Parameter] public EventCallback Retry { get; set; }
     [Parameter, EditorRequired] public TimeSeriesChartView View { get; set; } = default!;
     [Parameter] public EventCallback<TimeSeriesChartView> ViewChanged { get; set; }
+
+    /// <inheritdoc cref="TimeSeriesChart.ShowRange"/>
+    [Parameter] public bool ShowRange { get; set; } = true;
+
+    /// <inheritdoc cref="TimeSeriesChart.Subject"/>
+    [Parameter] public string? Subject { get; set; }
 }

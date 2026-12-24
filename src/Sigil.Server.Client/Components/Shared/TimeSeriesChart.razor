@@ -4,15 +4,24 @@
 
 <div class="space-y-2">
     <div class="flex flex-wrap items-center gap-2">
-        <span class="text-[0.8125rem] text-muted mr-auto">@TimeSeriesCaption.Describe(Data)</span>
-        <div class="join" role="group" aria-label="Range">
-            @foreach (var preset in RangePresets)
+        <span class="text-[0.8125rem] text-muted mr-auto">
+            @if (!string.IsNullOrEmpty(Subject))
             {
-                <button type="button" class="join-item btn btn-xs @(RangeDays == preset.Days ? "btn-primary" : "")"
-                        aria-pressed="@(RangeDays == preset.Days ? "true" : "false")"
-                        @onclick="() => ApplyRange(preset.Days)">@preset.Label</button>
+                <span class="font-medium text-base-content mr-1">@Subject</span>
             }
-        </div>
+            @TimeSeriesCaption.Describe(Data)
+        </span>
+        @if (ShowRange)
+        {
+            <div class="join" role="group" aria-label="Range">
+                @foreach (var preset in RangePresets)
+                {
+                    <button type="button" class="join-item btn btn-xs @(RangeDays == preset.Days ? "btn-primary" : "")"
+                            aria-pressed="@(RangeDays == preset.Days ? "true" : "false")"
+                            @onclick="() => ApplyRange(preset.Days)">@preset.Label</button>
+                }
+            </div>
+        }
         <select class="select select-xs w-24" aria-label="Bucket size" value="@Granularity" @onchange="OnGranularityChanged">
             @foreach (var granularity in Enum.GetValues<TimeSeriesGranularity>())
             {
@@ -115,6 +124,12 @@
 
     /// <summary>Window length in days the header presets select.</summary>
     [Parameter] public int RangeDays { get; set; } = TimeSeriesChartView.DefaultRangeDays;
+
+    /// <summary>Offers the range presets. Off when the page has a date range of its own that the chart follows.</summary>
+    [Parameter] public bool ShowRange { get; set; } = true;
+
+    /// <summary>What is counted, when the page does not make it plain.</summary>
+    [Parameter] public string? Subject { get; set; }
 
     /// <summary>Bucket width override; <see cref="TimeSeriesGranularity.Auto"/> follows the range.</summary>
     [Parameter] public TimeSeriesGranularity Granularity { get; set; } = TimeSeriesGranularity.Auto;

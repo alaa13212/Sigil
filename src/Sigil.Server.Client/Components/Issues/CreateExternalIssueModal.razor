@@ -6,14 +6,14 @@
     @if (TrackerConfig != null)
     {
         <div class="space-y-4">
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Title</legend>
+            <label class="fieldset">
+                <span class="fieldset-legend">Title</span>
                 <input class="input input-sm w-full" @bind="_title" placeholder="Issue title" />
-            </fieldset>
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Description</legend>
+            </label>
+            <label class="fieldset">
+                <span class="fieldset-legend">Description</span>
                 <textarea class="textarea textarea-sm w-full h-24" @bind="_description" placeholder="Describe the issue..."></textarea>
-            </fieldset>
+            </label>
             @if (!string.IsNullOrEmpty(_errorMessage))
             {
                 <div class="alert alert-error text-sm">@_errorMessage</div>

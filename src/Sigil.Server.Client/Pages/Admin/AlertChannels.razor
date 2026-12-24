@@ -48,23 +48,23 @@
                Title="@(editingChannel is null ? "New channel" : "Edit channel")"
                Size="ModalSize.Small">
         <form class="space-y-4" @onsubmit="SaveChannel" @onsubmit:preventDefault>
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Name</legend>
+            <label class="fieldset">
+                <span class="fieldset-legend">Name</span>
                 <input class="input w-full" @bind="formName" placeholder="e.g. #alerts-prod" />
-            </fieldset>
+            </label>
 
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Type</legend>
+            <label class="fieldset">
+                <span class="fieldset-legend">Type</span>
                 <EnumSelect TEnum="AlertChannelType" @bind-Value="formType" Class="select w-full" />
-            </fieldset>
+            </label>
 
             @if (formType == AlertChannelType.Slack)
             {
-                <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Slack webhook URL</legend>
+                <label class="fieldset">
+                    <span class="fieldset-legend">Slack webhook URL</span>
                     <input class="input w-full font-mono text-sm" @bind="formSlackUrl"
                            placeholder="https://hooks.slack.com/services/..." />
-                </fieldset>
+                </label>
 
                 <details class="collapse collapse-arrow bg-base-300 rounded-box">
                     <summary class="collapse-title text-sm font-medium">How to get a Slack Webhook URL</summary>
@@ -81,16 +81,16 @@
             }
             else if (formType == AlertChannelType.Webhook)
             {
-                <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Webhook URL</legend>
+                <label class="fieldset">
+                    <span class="fieldset-legend">Webhook URL</span>
                     <input class="input w-full font-mono text-sm" @bind="formWebhookUrl"
                            placeholder="https://example.com/webhook" />
-                </fieldset>
-                <fieldset class="fieldset">
-                    <legend class="fieldset-legend">HMAC secret (optional)</legend>
+                </label>
+                <label class="fieldset">
+                    <span class="fieldset-legend">HMAC secret (optional)</span>
                     <input class="input w-full font-mono text-sm" @bind="formWebhookSecret"
                            placeholder="Optional signing secret" />
-                </fieldset>
+                </label>
 
                 <details class="collapse collapse-arrow bg-base-300 rounded-box">
                     <summary class="collapse-title text-sm font-medium">Webhook payload format</summary>

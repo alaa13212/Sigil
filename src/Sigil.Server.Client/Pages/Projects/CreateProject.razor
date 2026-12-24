@@ -14,18 +14,18 @@
 
     <div class="card bg-base-100">
         <form class="card-body p-5 space-y-4" @onsubmit="Submit" @onsubmit:preventDefault>
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Project name</legend>
+            <label class="fieldset">
+                <span class="fieldset-legend">Project name</span>
                 <input type="text" class="input w-full" placeholder="Checkout API" autofocus @bind="name" />
-            </fieldset>
+            </label>
 
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Platform</legend>
+            <label class="fieldset">
+                <span class="fieldset-legend">Platform</span>
                 <EnumSelect TEnum="Platform" @bind-Value="platform" LabelSelector="Sigil.Application.Services.PlatformInfoProvider.DisplayName" Class="select w-full" />
-            </fieldset>
+            </label>
 
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Team (optional)</legend>
+            <label class="fieldset">
+                <span class="fieldset-legend">Team (optional)</span>
                 <select class="select w-full" @bind="selectedTeamId">
                     <option value="">No team</option>
                     @if (Teams is not null)
@@ -36,7 +36,7 @@
                         }
                     }
                 </select>
-            </fieldset>
+            </label>
 
             @if (!string.IsNullOrEmpty(error))
             {

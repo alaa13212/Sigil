@@ -101,6 +101,7 @@ All four are per-project, rule-based, and applied during digestion.
 - Notice of new activity while the list is open, applied when you choose
 - Sort by last seen, first seen, occurrence count, or priority
 - Activity sparkline and affected user count per issue row
+- Titles show the message of a representative event instead of its normalized form; the issue page also shows the pattern that groups them
 - Bulk triage: select several issues to resolve, ignore, reopen, assign or prioritize them at once, with undo for status changes
 - "Needs attention" on the overview: open issues across your projects, by most active, new, regressed or assigned to you
 
@@ -108,6 +109,7 @@ All four are per-project, rule-based, and applied during digestion.
 - Representative event with inline stack trace viewer (in-app frame highlighting)
 - Event summary (request, environment, release, user, browser, system, runtime), and copying the event as Markdown
 - Event timeline with navigation between events
+- List of all events that shows what differs between them: request, user, browser, environment and release
 - Breadcrumbs viewer: vertical timeline showing the trail of actions before the error, relative timestamps, expandable data
 - Status actions: resolve, resolve in the next release, ignore, reopen
 - Previous and next issue of the filtered list, without going back to it

@@ -36,7 +36,7 @@
 
     private IEnumerable<Fact> Facts()
     {
-        if (RequestLine() is { } request)
+        if (EventDetail.Request?.Line() is { } request)
             yield return new Fact("Request", request);
         if (!string.IsNullOrEmpty(EventDetail.Environment))
             yield return new Fact("Environment", EventDetail.Environment, "environment");
@@ -44,6 +44,8 @@
             yield return new Fact("Release", EventDetail.Release, "release");
         if (EventDetail.User is { } user && FirstFilled(user.Email, user.Username, user.Identifier, user.IpAddress) is { } name)
             yield return new Fact("User", name);
+        if (Device() is { } device)
+            yield return new Fact("Device", device);
         if (Context("browser") is { } browser)
             yield return new Fact("Browser", browser);
         if ((Context("os") ?? Context("client_os")) is { } os)
@@ -51,13 +53,10 @@
         yield return new Fact("Runtime", Context("runtime") ?? PlatformInfoProvider.DisplayName(EventDetail.Platform));
     }
 
-    /// <summary>Method and path. The host rarely differs between the events of a project.</summary>
-    private string? RequestLine()
+    private string? Device()
     {
-        if (EventDetail.Request is not { Url: { } url } request) return null;
-
-        var path = Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme.StartsWith("http") ? uri.AbsolutePath : url;
-        return $"{request.Method} {path}".Trim();
+        var values = EventDetail.Contexts?.FirstOrDefault(c => c.Name == "device")?.Values;
+        return values is null ? null : DeviceName.From(key => values.FirstOrDefault(v => v.Key == key)?.Value);
     }
 
     private string? Context(string name)

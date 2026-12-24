@@ -20,6 +20,7 @@ internal static class IssueTextQueries
                 EF.Property<NpgsqlTsVector>(i, "SearchVector").Matches(EF.Functions.ToTsQuery("simple", prefix)) ||
                 (i.ExceptionType != null && EF.Functions.ILike(i.ExceptionType, pattern, SearchService.LikeEscape)) ||
                 (i.Title != null && EF.Functions.ILike(i.Title, pattern, SearchService.LikeEscape)) ||
+                (i.SuggestedEventMessage != null && EF.Functions.ILike(i.SuggestedEventMessage, pattern, SearchService.LikeEscape)) ||
                 (i.Culprit != null && EF.Functions.ILike(i.Culprit, pattern, SearchService.LikeEscape)));
         }
 

@@ -1,4 +1,6 @@
+@using Sigil.Application.Models.Shared
 @inject IIssueService IssueService
+@inject IEventService EventService
 
 <section class="panel px-4 py-3" aria-label="Event activity">
     @if (_error)
@@ -10,12 +12,21 @@
     }
     else if (_histogram is null)
     {
-        <div class="h-35 grid items-end" role="status" aria-label="Loading"><div class="skeleton-line h-20!"></div></div>
+        <div class="h-8 sm:h-35 grid items-end overflow-hidden" role="status" aria-label="Loading"><div class="skeleton-line h-20!"></div></div>
     }
     else
     {
-        <TimeSeriesChart Data="_histogram" Height="104" RangeDays="View.RangeDays" Granularity="View.Granularity"
-                         Mode="View.Mode" ViewChanged="ViewChanged" />
+        @* A phone shows one line, so the stack trace stays near the top; the full chart is a tap away. *@
+        <button type="button" class="sm:hidden flex items-center gap-3 w-full min-h-8 text-left cursor-pointer" aria-expanded="@(_expanded ? "true" : "false")"
+                @onclick="() => _expanded = !_expanded">
+            <span class="shrink-0"><span class="font-medium tabular-nums">@Total.ToString("N0")</span> <span class="text-muted">@(Total == 1 ? "event" : "events") @Period</span></span>
+            <Sparkline Data="_histogram" Class="@($"flex-1 min-w-0 h-6 text-accent {(_expanded ? "invisible" : "")}")" />
+            <Icon Name="@(_expanded ? "chevron-up" : "chevron-down")" Class="size-4 shrink-0 text-muted" />
+        </button>
+        <div class="@(_expanded ? "max-sm:mt-3" : "max-sm:hidden")">
+            <TimeSeriesChart Data="_histogram" Height="104" RangeDays="View.RangeDays" Granularity="View.Granularity"
+                             Mode="View.Mode" ViewChanged="ViewChanged" ShowRange="Range is null" />
+        </div>
     }
 </section>
 
@@ -24,13 +35,23 @@
     [Parameter, EditorRequired] public TimeSeriesChartView View { get; set; } = default!;
     [Parameter] public EventCallback<TimeSeriesChartView> ViewChanged { get; set; }
 
+    /// <summary>Date range of the listing below, which the chart then follows in place of its own presets.</summary>
+    [Parameter] public DateRange? Range { get; set; }
+
     private TimeSeries? _histogram;
     private bool _error;
-    private (int IssueId, int RangeDays, TimeSeriesGranularity Granularity)? _loadedKey;
+    private bool _expanded;
+    private (int IssueId, int RangeDays, TimeSeriesGranularity Granularity, DateRange? Range)? _loadedKey;
+
+    private int Total => _histogram?.Points.Sum(p => p.Count) ?? 0;
+
+    private string Period => Range is null
+        ? View.RangeDays == 1 ? "in 24 hours" : $"in {View.RangeDays} days"
+        : Range.IsEmpty ? "in total" : "in this range";
 
     protected override async Task OnParametersSetAsync()
     {
-        var key = (IssueId, View.RangeDays, View.Granularity);
+        var key = (IssueId, View.RangeDays, View.Granularity, Range);
         if (_loadedKey == key) return;
 
         if (_loadedKey?.IssueId != IssueId)
@@ -43,7 +64,9 @@
     {
         try
         {
-            _histogram = await IssueService.GetHistogramAsync(IssueId, View.RangeDays, View.Granularity);
+            _histogram = Range is null
+                ? await IssueService.GetHistogramAsync(IssueId, View.RangeDays, View.Granularity)
+                : await EventService.GetIssueEventSeriesAsync(IssueId, Range, View.Granularity);
             _error = false;
         }
         catch (Exception ex) when (ex is HttpRequestException or ArgumentException)

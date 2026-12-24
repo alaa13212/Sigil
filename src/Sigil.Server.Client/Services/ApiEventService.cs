@@ -32,6 +32,21 @@ public class ApiEventService(HttpClient http) : IEventService
             ?? TimeSeries.Empty;
     }
 
+    public Task<TimeSeries> GetProjectEventSeriesAsync(int projectId, DateRange range, TimeSeriesGranularity granularity = TimeSeriesGranularity.Auto) =>
+        GetSeriesAsync($"api/projects/{projectId}/events/series", range, granularity);
+
+    public Task<TimeSeries> GetIssueEventSeriesAsync(int issueId, DateRange range, TimeSeriesGranularity granularity = TimeSeriesGranularity.Auto) =>
+        GetSeriesAsync($"api/issues/{issueId}/events/series", range, granularity);
+
+    private async Task<TimeSeries> GetSeriesAsync(string path, DateRange range, TimeSeriesGranularity granularity)
+    {
+        var qs = HttpUtility.ParseQueryString(string.Empty);
+        if (range.Since is { } since) qs["since"] = UtcDateRangeInput.ToQueryValue(since);
+        if (range.Until is { } until) qs["until"] = UtcDateRangeInput.ToQueryValue(until);
+        qs["granularity"] = granularity.ToString();
+        return await http.GetFromJsonAsync<TimeSeries>($"{path}?{qs}") ?? TimeSeries.Empty;
+    }
+
     public async Task<TimeSeries> GetDashboardEventSeriesAsync(int days = 7, TimeSeriesGranularity granularity = TimeSeriesGranularity.Auto)
     {
         return await http.GetFromJsonAsync<TimeSeries>(

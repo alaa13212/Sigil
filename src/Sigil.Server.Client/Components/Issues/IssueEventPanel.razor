@@ -3,31 +3,32 @@
 @inject IEventService EventService
 @inject NavigationManager NavigationManager
 
-<div class="space-y-4 transition-opacity @(Navigating ? "opacity-60" : "")" aria-busy="@(Navigating ? "true" : "false")">
-    <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+<div class="flex flex-col gap-3 sm:gap-4 transition-opacity @(Navigating ? "opacity-60" : "")" aria-busy="@(Navigating ? "true" : "false")">
+    <div class="flex flex-wrap items-center gap-x-2 sm:gap-x-3 gap-y-2">
         <div class="join">
-            <button type="button" class="btn btn-sm join-item" data-shortcut="[" disabled="@(Navigation?.PreviousEventId is null || Navigating)"
+            <button type="button" class="btn btn-sm join-item" data-shortcut="[" aria-label="Older event" disabled="@(Navigation?.PreviousEventId is null || Navigating)"
                     @onclick="() => OnNavigateEvent.InvokeAsync(Navigation!.PreviousEventId!.Value)">
-                <Icon Name="chevron-left" />Older
+                <Icon Name="chevron-left" /><span class="max-sm:hidden">Older</span>
             </button>
-            <button type="button" class="btn btn-sm join-item" data-shortcut="]" disabled="@(Navigation?.NextEventId is null || Navigating)"
+            <button type="button" class="btn btn-sm join-item" data-shortcut="]" aria-label="Newer event" disabled="@(Navigation?.NextEventId is null || Navigating)"
                     @onclick="() => OnNavigateEvent.InvokeAsync(Navigation!.NextEventId!.Value)">
-                Newer<Icon Name="chevron-right" />
+                <span class="max-sm:hidden">Newer</span><Icon Name="chevron-right" />
             </button>
         </div>
-        <SeverityBadge Level="EventDetail.Level" />
+        <span class="max-sm:hidden"><SeverityBadge Level="EventDetail.Level" /></span>
         <span title="@EventDetail.Timestamp.ToString("yyyy-MM-dd HH:mm:ss UTC")">
             <RelativeTime Value="EventDetail.Timestamp" />
-            <span class="text-muted max-sm:hidden">@EventDetail.Timestamp.ToString("MMM d, HH:mm:ss") UTC</span>
+            <span class="text-muted max-2xl:hidden">@EventDetail.Timestamp.ToString("MMM d, HH:mm:ss") UTC</span>
         </span>
-        <span class="inline-flex items-center gap-1 min-w-0 text-muted">
+        <span class="inline-flex max-sm:hidden items-center gap-1 min-w-0 text-muted">
             <code class="text-xs" title="@EventDetail.EventId">@EventDetail.EventId[..Math.Min(8, EventDetail.EventId.Length)]</code>
             <CopyButton Text="@EventDetail.EventId" Label="Copy event ID" IconOnly="true" Class="btn btn-ghost btn-xs btn-square" />
         </span>
-        <CopyButton Class="btn btn-sm btn-ghost ml-auto" Label="Copy event" Title="Copy this event as Markdown, for a ticket or a chat" LoadText="() => EventService.GetEventMarkdownAsync(EventDetail.Id)" />
+        <CopyButton Class="btn btn-sm btn-ghost ml-auto max-sm:hidden" Label="Copy event" Title="@CopyHint" LoadText="LoadMarkdownAsync" />
+        <CopyButton Class="btn btn-sm btn-ghost btn-square ml-auto sm:hidden" Label="Copy event" Title="@CopyHint" IconOnly="true" LoadText="LoadMarkdownAsync" />
         <div class="join" role="group" aria-label="Event view">
             <button type="button" class="btn btn-sm join-item @(_showRaw ? "" : "btn-active")" aria-pressed="@(_showRaw ? "false" : "true")" @onclick="() => ShowRaw(false)">Formatted</button>
-            <button type="button" class="btn btn-sm join-item @(_showRaw ? "btn-active" : "")" aria-pressed="@(_showRaw ? "true" : "false")" @onclick="() => ShowRaw(true)">Raw JSON</button>
+            <button type="button" class="btn btn-sm join-item @(_showRaw ? "btn-active" : "")" aria-pressed="@(_showRaw ? "true" : "false")" @onclick="() => ShowRaw(true)"><span>Raw<span class="max-sm:hidden"> JSON</span></span></button>
         </div>
     </div>
 
@@ -37,7 +38,8 @@
     }
     else
     {
-        <EventHighlights EventDetail="EventDetail" ProjectId="ProjectId" />
+        @* Next to the trace there is room for the facts first; on a phone they would push it off the screen *@
+        <div class="max-sm:order-1"><EventHighlights EventDetail="EventDetail" ProjectId="ProjectId" /></div>
 
         <section class="panel p-4">
             <div class="font-mono text-[0.8125rem] break-words">
@@ -62,6 +64,7 @@
             }
         </section>
 
+        <div class="max-sm:order-2 space-y-4">
         @if (EventDetail.Exceptions is { Count: > 1 })
         {
             foreach (var ex in EventDetail.Exceptions.Where(e => !e.IsPrimary))
@@ -91,6 +94,7 @@
         }
 
         <EventContextCards EventDetail="EventDetail" ProjectId="ProjectId"/>
+        </div>
     }
 </div>
 
@@ -119,6 +123,9 @@
     private bool _showRaw => EventTabParam == RawTab;
 
     private const string RawTab = "Raw";
+    private const string CopyHint = "Copy this event as Markdown, for a ticket or a chat";
+
+    private Task<string?> LoadMarkdownAsync() => EventService.GetEventMarkdownAsync(EventDetail.Id);
 
     private void ShowRaw(bool raw) =>
         NavigationManager.NavigateTo(NavigationManager.GetUriWithQueryParameter("etab", raw ? RawTab : null), replace: true);

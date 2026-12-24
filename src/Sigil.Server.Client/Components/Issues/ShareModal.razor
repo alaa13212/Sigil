@@ -6,14 +6,14 @@
         @if (_shareLink is null)
         {
             <p class="text-muted mb-4">Anyone with the link can read this issue and its events without signing in, until the link expires.</p>
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Link expires after</legend>
+            <label class="fieldset">
+                <span class="fieldset-legend">Link expires after</span>
                 <select class="select w-full" @bind="_durationHours">
                     <option value="1">1 hour</option>
                     <option value="24">24 hours</option>
                     <option value="168">7 days</option>
                 </select>
-            </fieldset>
+            </label>
             @if (_error is not null)
             {
                 <div class="alert alert-error mt-3">@_error</div>

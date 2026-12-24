@@ -115,10 +115,10 @@
                     <h1 class="text-xl font-semibold">Public address</h1>
                     <p class="text-muted">Set the public URL where Sigil will be accessible. This is used to generate DSN strings for your SDKs.</p>
 
-                    <fieldset class="fieldset">
-                        <legend class="fieldset-legend">Host URL</legend>
+                    <label class="fieldset">
+                        <span class="fieldset-legend">Host URL</span>
                         <input type="url" class="input w-full" placeholder="https://sigil.example.com" @bind="hostUrl" />
-                    </fieldset>
+                    </label>
 
                     <div class="flex justify-between">
                         <button class="btn btn-ghost" @onclick="() => GoTo(2)">Back</button>
@@ -132,26 +132,28 @@
                 <form class="space-y-4" @onsubmit="ValidateAdmin">
                     <h1 class="text-xl font-semibold">Create your administrator account</h1>
 
-                    <fieldset class="fieldset">
-                        <legend class="fieldset-legend">Display name</legend>
+                    <label class="fieldset">
+                        <span class="fieldset-legend">Display name</span>
                         <input type="text" class="input w-full" autocomplete="name" @bind="adminDisplayName" />
-                    </fieldset>
+                    </label>
 
-                    <fieldset class="fieldset">
-                        <legend class="fieldset-legend">Email</legend>
+                    <label class="fieldset">
+                        <span class="fieldset-legend">Email</span>
                         <input type="email" class="input w-full" placeholder="you@example.com" autocomplete="username" @bind="adminEmail" />
-                    </fieldset>
+                    </label>
 
-                    <fieldset class="fieldset">
-                        <legend class="fieldset-legend">Password</legend>
-                        <input type="password" class="input w-full" autocomplete="new-password" @bind="adminPassword" />
+                    <div class="fieldset">
+                        <label class="grid gap-1.5">
+                            <span class="fieldset-legend">Password</span>
+                            <input type="password" class="input w-full" autocomplete="new-password" @bind="adminPassword" />
+                        </label>
                         <p class="text-muted text-[0.8125rem]">At least 8 characters, with upper and lower case letters, a digit and a symbol.</p>
-                    </fieldset>
+                    </div>
 
-                    <fieldset class="fieldset">
-                        <legend class="fieldset-legend">Confirm password</legend>
+                    <label class="fieldset">
+                        <span class="fieldset-legend">Confirm password</span>
                         <input type="password" class="input w-full" autocomplete="new-password" @bind="adminPasswordConfirm" />
-                    </fieldset>
+                    </label>
 
                     @if (!string.IsNullOrEmpty(adminError))
                     {
@@ -170,20 +172,20 @@
                 <form class="space-y-4" @onsubmit="RunSetup">
                     <h1 class="text-xl font-semibold">Create your first project</h1>
 
-                    <fieldset class="fieldset">
-                        <legend class="fieldset-legend">Team name</legend>
+                    <label class="fieldset">
+                        <span class="fieldset-legend">Team name</span>
                         <input type="text" class="input w-full" @bind="teamName" />
-                    </fieldset>
+                    </label>
 
-                    <fieldset class="fieldset">
-                        <legend class="fieldset-legend">Project name</legend>
+                    <label class="fieldset">
+                        <span class="fieldset-legend">Project name</span>
                         <input type="text" class="input w-full" placeholder="My App" @bind="projectName" />
-                    </fieldset>
+                    </label>
 
-                    <fieldset class="fieldset">
-                        <legend class="fieldset-legend">Platform</legend>
+                    <label class="fieldset">
+                        <span class="fieldset-legend">Platform</span>
                         <EnumSelect TEnum="Platform" @bind-Value="projectPlatform" LabelSelector="PlatformInfoProvider.DisplayName" Class="select w-full" />
-                    </fieldset>
+                    </label>
 
                     @if (setupErrors.Count > 0)
                     {
@@ -216,14 +218,14 @@
 
                     @if (!string.IsNullOrEmpty(dsn))
                     {
-                        <fieldset class="fieldset">
-                            <legend class="fieldset-legend">Your DSN</legend>
+                        <div class="fieldset">
+                            <label class="fieldset-legend" for="setup-dsn">Your DSN</label>
                             <div class="join w-full">
-                                <input type="text" class="input join-item flex-1 font-mono text-sm" value="@dsn" readonly/>
+                                <input id="setup-dsn" type="text" class="input join-item flex-1 font-mono text-sm" value="@dsn" readonly/>
                                 <CopyButton Text="@dsn" Class="btn join-item"/>
                             </div>
                             <p class="label">Use this in your Sentry SDK configuration</p>
-                        </fieldset>
+                        </div>
 
                         var setupPlatformInfo = PlatformInfoProvider.GetInfo(projectPlatform);
                         <div class="collapse collapse-arrow bg-base-200">

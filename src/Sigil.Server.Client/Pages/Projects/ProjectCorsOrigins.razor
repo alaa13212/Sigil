@@ -20,18 +20,20 @@ else
 
         <div class="card bg-base-100">
             <div class="card-body p-5 space-y-3">
-                <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Allowed origins</legend>
-                    <textarea class="textarea textarea-sm w-full font-mono"
-                              rows="6"
-                              placeholder="@("https://app.example.com\nhttps://admin.example.com")"
-                              @bind="_origins"></textarea>
+                <div class="fieldset">
+                    <label class="grid gap-1.5">
+                        <span class="fieldset-legend">Allowed origins</span>
+                        <textarea class="textarea textarea-sm w-full font-mono"
+                                  rows="6"
+                                  placeholder="@("https://app.example.com\nhttps://admin.example.com")"
+                                  @bind="_origins"></textarea>
+                    </label>
                     <p class="fieldset-label text-xs block">
                         One origin per line, written as <code>scheme://host[:port]</code> using <code>http</code>
                         or <code>https</code>. Use <code>*</code> to allow every origin. Requests without an
                         <code>Origin</code> header, such as server-side SDKs, native apps and curl, are never blocked.
                     </p>
-                </fieldset>
+                </div>
 
                 @if (!string.IsNullOrEmpty(_error))
                 {

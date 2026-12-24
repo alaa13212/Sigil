@@ -44,25 +44,25 @@ else
             <div class="card-body p-5 space-y-3">
                 <h2 class="font-semibold">Keys</h2>
 
-                <fieldset class="fieldset">
-                    <legend class="fieldset-legend">API key</legend>
+                <div class="fieldset">
+                    <label class="fieldset-legend" for="project-api-key">API key</label>
                     <div class="join w-full">
-                        <input type="text" class="input join-item flex-1 font-mono text-sm"
+                        <input id="project-api-key" type="text" class="input join-item flex-1 min-w-0 font-mono text-sm"
                                value="@Project.ApiKey" readonly />
-                        <CopyButton Text="@Project.ApiKey" Class="btn join-item btn-ghost" />
+                        <CopyButton Text="@Project.ApiKey" Title="Copy API key" Class="btn join-item btn-ghost" />
                     </div>
-                </fieldset>
+                </div>
 
                 @if (!string.IsNullOrEmpty(Project.Dsn))
                 {
-                    <fieldset class="fieldset">
-                        <legend class="fieldset-legend">DSN</legend>
+                    <div class="fieldset">
+                        <label class="fieldset-legend" for="project-dsn">DSN</label>
                         <div class="join w-full">
-                            <input type="text" class="input join-item flex-1 font-mono text-sm"
+                            <input id="project-dsn" type="text" class="input join-item flex-1 min-w-0 font-mono text-sm"
                                    value="@Project.Dsn" readonly />
-                            <CopyButton Text="@Project.Dsn" Class="btn join-item btn-ghost" />
+                            <CopyButton Text="@Project.Dsn" Title="Copy DSN" Class="btn join-item btn-ghost" />
                         </div>
-                    </fieldset>
+                    </div>
                 }
 
                 <div class="flex flex-wrap items-center gap-x-4 gap-y-2 pt-4 border-t border-line">

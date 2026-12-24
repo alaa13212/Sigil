@@ -49,6 +49,23 @@ public class IssueSearchGrammarTests(TestDatabaseFixture fixture)
         return value;
     }
 
+    // ── Titles ───────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task GetSummaries_TitleWithPlaceholders_ShowsAndFindsTheMessageOfTheExampleEvent()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var issue = await TestHelper.CreateIssueAsync(ctx, project.Id, "Order {int} was rejected");
+        issue.SuggestedEventMessage = "Order 812 was rejected";
+        await TestHelper.CreateIssueAsync(ctx, project.Id, "Something else");
+        await ctx.SaveChangesAsync();
+
+        var result = await Create(ctx).GetIssueSummariesAsync(project.Id, new IssueQueryParams { Search = "Order 812" });
+
+        result.Items.Should().ContainSingle().Which.Title.Should().Be("Order 812 was rejected");
+    }
+
     // ── release: ─────────────────────────────────────────────────────────────
 
     [Fact]

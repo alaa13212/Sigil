@@ -21,12 +21,13 @@ public static class ChartQueryState
     /// Returns <paramref name="uri"/> with <paramref name="view"/> in its query string. Parameters the
     /// chart does not own are kept, and a selection equal to the default is left out of the URL.
     /// </summary>
-    public static Uri Apply(Uri uri, TimeSeriesChartView view)
+    /// <param name="ownsRange">False for a chart that follows the page's date range, which has no window of its own to store.</param>
+    public static Uri Apply(Uri uri, TimeSeriesChartView view, bool ownsRange = true)
     {
         var builder = new UriBuilder(uri);
         var query = HttpUtility.ParseQueryString(builder.Query);
 
-        Set(query, RangeKey, view.RangeDays.ToString(CultureInfo.InvariantCulture));
+        Set(query, RangeKey, ownsRange ? view.RangeDays.ToString(CultureInfo.InvariantCulture) : null);
         Set(query, BucketsKey, view.Granularity == TimeSeriesGranularity.Auto
             ? null
             : view.Granularity.ToString());

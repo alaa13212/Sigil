@@ -30,6 +30,7 @@ internal class IssueInboxService(SigilDbContext dbContext, IProjectAccessService
             i.ProjectId,
             ProjectName = i.Project!.Name,
             i.Title,
+            i.SuggestedEventMessage,
             i.ExceptionType,
             i.Culprit,
             Level = i.MergeSet != null ? i.MergeSet.Level : i.Level,
@@ -52,7 +53,8 @@ internal class IssueInboxService(SigilDbContext dbContext, IProjectAccessService
         var items = await rows.Take(limit).ToListAsync();
 
         return new IssueInboxResponse(
-            items.Select(r => new IssueInboxItem(r.Id, r.ProjectId, r.ProjectName, r.Title, r.ExceptionType, r.Culprit,
+            items.Select(r => new IssueInboxItem(r.Id, r.ProjectId, r.ProjectName,
+                IssueTitle.Display(r.Title, r.SuggestedEventMessage), r.ExceptionType, r.Culprit,
                 r.Level, r.FirstSeen, r.LastSeen, r.OccurrenceCount, r.RecentEvents)).ToList(),
             counts);
     }

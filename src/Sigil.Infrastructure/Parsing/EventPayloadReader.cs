@@ -32,6 +32,30 @@ internal static class EventPayloadReader
         return result is { Method: null, Url: null, QueryString: null, Headers.Count: 0, Body: null } ? null : result;
     }
 
+    /// <summary>Name and version from one of the contexts, such as "Firefox 144".</summary>
+    private static string? ReadProduct(JsonElement root, string contextName)
+    {
+        if (!TryGetObject(root, "contexts", out var contexts)
+            || !TryGetObject(contexts, contextName, out var context)
+            || Text(context, "name") is not { } name)
+            return null;
+
+        return $"{name} {Text(context, "version")}".Trim();
+    }
+
+    /// <summary>What the payload says about the circumstances of an event. The user and environment are stored apart from it.</summary>
+    public static EventTraits ReadTraits(JsonElement root) => new(
+        User: null,
+        Environment: null,
+        Request: ReadRequest(root)?.Line(),
+        Browser: ReadProduct(root, "browser"),
+        Device: TryGetObject(root, "contexts", out var contexts) && TryGetObject(contexts, "device", out var device)
+            ? DeviceName.From(key => Text(device, key))
+            : null,
+        System: ReadProduct(root, "os") ?? ReadProduct(root, "client_os"),
+        Transaction: root.ValueKind == JsonValueKind.Object ? Text(root, "transaction") : null,
+        Server: root.ValueKind == JsonValueKind.Object ? Text(root, "server_name") : null);
+
     public static List<EventContextResponse> ReadContexts(JsonElement root)
     {
         if (!TryGetObject(root, "contexts", out var contexts)) return [];

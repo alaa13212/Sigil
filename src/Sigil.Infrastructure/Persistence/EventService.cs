@@ -6,6 +6,7 @@ using Sigil.Application.Models;
 using Sigil.Application.Models.Common;
 using Sigil.Application.Models.Events;
 using Sigil.Application.Models.Issues;
+using Sigil.Application.Models.Shared;
 using Sigil.Domain.Entities;
 using Sigil.Domain.Enums;
 using Sigil.Domain.Extensions;
@@ -119,6 +120,57 @@ internal class EventService(SigilDbContext dbContext, ICompressionService compre
         return TimeSeriesAggregator.Build(points, from, to, granularity);
     }
 
+    public Task<TimeSeries> GetProjectEventSeriesAsync(int projectId, DateRange range, TimeSeriesGranularity granularity = TimeSeriesGranularity.Auto) =>
+        ReadSeriesAsync(dbContext.EventBuckets.Where(b => b.Issue!.ProjectId == projectId), range, granularity);
+
+    public async Task<TimeSeries> GetIssueEventSeriesAsync(int issueId, DateRange range, TimeSeriesGranularity granularity = TimeSeriesGranularity.Auto)
+    {
+        var visible = await projectAccess.GetVisibleProjectIdsAsync();
+        return await ReadSeriesAsync(
+            dbContext.EventBuckets.Where(b => b.IssueId == issueId && visible.Contains(b.Issue!.ProjectId)), range, granularity);
+    }
+
+    /// <summary>Bars a chart can hold. A narrower bucket width than that allows is replaced by the automatic one.</summary>
+    private const int MaxSeriesPoints = 24 * 90;
+
+    private async Task<TimeSeries> ReadSeriesAsync(IQueryable<EventBucket> buckets, DateRange range, TimeSeriesGranularity granularity)
+    {
+        ValidateDateRange(range.Since, range.Until);
+
+        var now = new DateTimeOffset(DateTime.SpecifyKind(dateTime.UtcNow, DateTimeKind.Utc), TimeSpan.Zero);
+        var to = range.Until is { } until && until < now ? until : now;
+        var from = range.Since ?? await FirstBucketAsync(buckets, to);
+        if (from > to) return TimeSeries.Empty;
+
+        var resolved = TimeSeriesAggregator.ResolveGranularity(granularity, to - from);
+
+        // Buckets are stored per hour, so the one the range starts in is counted whole
+        from = TimeSeriesAggregator.AlignTo(from, TimeSeriesGranularity.Hour);
+
+        if ((to - from) / TimeSeriesAggregator.IntervalFor(resolved) > MaxSeriesPoints)
+            resolved = TimeSeriesAggregator.ResolveGranularity(TimeSeriesGranularity.Auto, to - from);
+
+        var fromUtc = from.UtcDateTime;
+        var toUtc = to.UtcDateTime;
+        var points = await EventBucketQuery.ReadAsync(
+            buckets.Where(b => b.BucketStart >= fromUtc && b.BucketStart <= toUtc), TimeSeriesAggregator.IntervalFor(resolved));
+
+        return TimeSeriesAggregator.Build(points, from, to, resolved);
+    }
+
+    /// <summary>Start of an open range: the first event, but between a day and a year before <paramref name="to"/>.</summary>
+    private static async Task<DateTimeOffset> FirstBucketAsync(IQueryable<EventBucket> buckets, DateTimeOffset to)
+    {
+        var toUtc = to.UtcDateTime;
+        var first = await buckets.Where(b => b.BucketStart <= toUtc).MinAsync(b => (DateTime?)b.BucketStart);
+        var latest = to.AddDays(-1);
+        var earliest = to.AddDays(-MaxDateRangeDays);
+        if (first is null) return latest;
+
+        var start = new DateTimeOffset(DateTime.SpecifyKind(first.Value, DateTimeKind.Utc), TimeSpan.Zero);
+        return start > latest ? latest : start < earliest ? earliest : start;
+    }
+
     public async Task<TimeSeries> GetDashboardEventSeriesAsync(int days = 7, TimeSeriesGranularity granularity = TimeSeriesGranularity.Auto)
     {
         var visible = await projectAccess.GetVisibleProjectIdsAsync();
@@ -175,29 +227,57 @@ internal class EventService(SigilDbContext dbContext, ICompressionService compre
     }
 
     private async Task<PagedResponse<EventSummary>> QueryEventSummariesAsync(
-        IQueryable<CapturedEvent> source, EventQueryParams query)
+        IQueryable<CapturedEvent> source, EventQueryParams query, bool withTraits = false)
     {
         var filtered = ApplyFilters(source, query);
         int totalCount = await filtered.CountAsync();
 
-        var items = await ApplyOrder(filtered, query)
-            .Include(e => e.Release)
+        IQueryable<CapturedEvent> ordered = ApplyOrder(filtered, query).Include(e => e.Release);
+        if (withTraits)
+            ordered = ordered.Include(e => e.User).Include(e => e.Tags.Where(t => t.TagKey!.Key == EnvironmentTag));
+
+        var items = await ordered
             .Skip((query.Page - 1) * query.PageSize)
             .Take(query.PageSize)
             .ToListAsync();
 
         var summaries = items.Select(e => new EventSummary(
             e.Id, e.EventId, e.Message, e.Level, e.Timestamp, e.Release?.RawName,
-            e.ExceptionType, e.Culprit, e.Logger, e.Platform, e.IssueId)).ToList();
+            e.ExceptionType, e.Culprit, e.Logger, e.Platform, e.IssueId,
+            withTraits ? ReadTraits(e) : null)).ToList();
 
         return new PagedResponse<EventSummary>(summaries, totalCount, query.Page, query.PageSize);
+    }
+
+    private const string EnvironmentTag = "environment";
+
+    private EventTraits ReadTraits(CapturedEvent e)
+    {
+        var user = new[] { e.User?.Email, e.User?.Username, e.User?.Identifier, e.User?.IpAddress }.FirstOrDefault(v => !string.IsNullOrEmpty(v));
+        return ReadPayloadTraits(e.RawCompressedJson) with { User = user, Environment = e.Tags.FirstOrDefault()?.Value };
+    }
+
+    private EventTraits ReadPayloadTraits(byte[]? compressed)
+    {
+        var none = new EventTraits(null, null, null, null);
+        if (compressed is not { Length: > 0 }) return none;
+
+        try
+        {
+            using var doc = JsonDocument.Parse(compressionService.DecompressToString(compressed));
+            return EventPayloadReader.ReadTraits(doc.RootElement);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidDataException)
+        {
+            return none; // the row is still worth listing
+        }
     }
 
     private const int MaxDateRangeDays = 365;
 
     private static IQueryable<CapturedEvent> ApplyFilters(IQueryable<CapturedEvent> source, EventQueryParams query)
     {
-        ValidateDateRange(query);
+        ValidateDateRange(query.Since, query.Until);
 
         var q = source;
 
@@ -275,16 +355,16 @@ internal class EventService(SigilDbContext dbContext, ICompressionService compre
     private static string Escape(string value) =>
         value.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
 
-    private static void ValidateDateRange(EventQueryParams query)
+    private static void ValidateDateRange(DateTimeOffset? rangeStart, DateTimeOffset? rangeEnd)
     {
-        if (query.Since is not { } since || query.Until is not { } until)
+        if (rangeStart is not { } since || rangeEnd is not { } until)
             return;
 
         if (since > until)
-            throw new ArgumentException("Since must be the same instant as or earlier than Until.", nameof(query));
+            throw new ArgumentException("Since must be the same instant as or earlier than Until.");
 
         if (until - since > TimeSpan.FromDays(MaxDateRangeDays))
-            throw new ArgumentException($"The date range cannot span more than {MaxDateRangeDays} days.", nameof(query));
+            throw new ArgumentException($"The date range cannot span more than {MaxDateRangeDays} days.");
     }
 
     public async Task<byte[]?> GetRawEventJsonAsync(long eventId)
@@ -473,7 +553,7 @@ internal class EventService(SigilDbContext dbContext, ICompressionService compre
 
     public async Task<PagedResponse<EventSummary>> GetEventSummariesAsync(int issueId, EventQueryParams query)
     {
-        return await QueryEventSummariesAsync(dbContext.Events.Where(e => e.IssueId == issueId), query);
+        return await QueryEventSummariesAsync(dbContext.Events.Where(e => e.IssueId == issueId), query, withTraits: true);
     }
 
     public async Task<EventDetailResponse?> GetEventDetailAsync(long eventId)

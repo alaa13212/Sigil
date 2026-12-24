@@ -55,7 +55,7 @@ internal class BookmarkService(SigilDbContext dbContext, IDateTime dateTime, IIs
             .ToListAsync();
 
         return bookmarkedIssues.Select(i => new IssueSummary(
-            i.Id, i.Title, i.ExceptionType, i.Culprit,
+            i.Id, IssueTitle.Display(i.Title, i.SuggestedEventMessage), i.ExceptionType, i.Culprit,
             i.Status, i.Priority,
             i.MergeSet?.Level ?? i.Level,
             i.MergeSet?.FirstSeen ?? i.FirstSeen,

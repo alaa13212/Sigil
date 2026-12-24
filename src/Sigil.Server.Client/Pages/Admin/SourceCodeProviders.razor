@@ -53,14 +53,14 @@
         {
             <form class="space-y-4" @onsubmit="RunTest" @onsubmit:preventDefault>
                 <p class="text-muted">Enter a repository you have access to for testing the connection.</p>
-                <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Repository owner</legend>
+                <label class="fieldset">
+                    <span class="fieldset-legend">Repository owner</span>
                     <input class="input input-sm w-full font-mono" @bind="testOwner" placeholder="e.g. myorg" />
-                </fieldset>
-                <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Repository name</legend>
+                </label>
+                <label class="fieldset">
+                    <span class="fieldset-legend">Repository name</span>
                     <input class="input input-sm w-full font-mono" @bind="testRepo" placeholder="e.g. myrepo" />
-                </fieldset>
+                </label>
                 @if (!string.IsNullOrEmpty(formError))
                 {
                     <div class="alert alert-error text-sm">@formError</div>
@@ -76,28 +76,32 @@
         else
         {
             <form class="space-y-4" @onsubmit="SaveProvider" @onsubmit:preventDefault>
-                <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Name</legend>
+                <label class="fieldset">
+                    <span class="fieldset-legend">Name</span>
                     <input class="input input-sm w-full" @bind="formName" placeholder="e.g. My GitHub Org" />
-                </fieldset>
+                </label>
 
-                <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Provider type</legend>
+                <label class="fieldset">
+                    <span class="fieldset-legend">Provider type</span>
                     <EnumSelect TEnum="ProviderType" @bind-Value="formType" Class="select select-sm w-full" />
-                </fieldset>
+                </label>
 
-                <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Base URL</legend>
-                    <input class="input input-sm w-full font-mono" @bind="formBaseUrl"
-                           placeholder="@GetBaseUrlPlaceholder(formType)" />
-                    <label class="fieldset-label">Use the default for cloud or your self-hosted instance URL.</label>
-                </fieldset>
+                <div class="fieldset">
+                    <label class="grid gap-1.5">
+                        <span class="fieldset-legend">Base URL</span>
+                        <input class="input input-sm w-full font-mono" @bind="formBaseUrl"
+                               placeholder="@GetBaseUrlPlaceholder(formType)" />
+                    </label>
+                    <p class="fieldset-label">Use the default for cloud or your self-hosted instance URL.</p>
+                </div>
 
-                <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Personal access token</legend>
-                    <input type="password" class="input input-sm w-full font-mono" @bind="formToken" placeholder="ghp_..." />
+                <div class="fieldset">
+                    <label class="grid gap-1.5">
+                        <span class="fieldset-legend">Personal access token</span>
+                        <input type="password" class="input input-sm w-full font-mono" @bind="formToken" placeholder="ghp_..." />
+                    </label>
                     <p class="text-muted text-[0.8125rem]">Stored encrypted.</p>
-                </fieldset>
+                </div>
 
                 <details class="collapse collapse-arrow bg-base-300 rounded-box">
                     <summary class="collapse-title text-sm font-medium">How to generate a token</summary>

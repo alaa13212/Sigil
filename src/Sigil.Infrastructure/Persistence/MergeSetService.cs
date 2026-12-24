@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Sigil.Application.Interfaces;
+using Sigil.Application.Models.Issues;
 using Sigil.Application.Models.MergeSets;
 using Sigil.Domain.Entities;
 using Sigil.Domain.Enums;
@@ -184,7 +185,7 @@ internal class MergeSetService(
     {
         var members = issues
             .Select(i => new MergeSetMember(
-                i.Id, i.Title, i.ExceptionType, i.Fingerprint,
+                i.Id, IssueTitle.Display(i.Title, i.SuggestedEventMessage), i.ExceptionType, i.Fingerprint,
                 i.OccurrenceCount, i.FirstSeen, i.LastSeen,
                 i.Id == mergeSet.PrimaryIssueId))
             .ToList();

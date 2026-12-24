@@ -600,7 +600,7 @@ internal class IssueService(
             var isUnviewed = query.ViewerUserId.HasValue &&
                              (!lastViewedByIssue.TryGetValue(i.Id, out var lv) || lv is null || lv < i.LastChangedAt);
             return new IssueSummary(
-                i.Id, i.Title, i.ExceptionType, i.Culprit,
+                i.Id, IssueTitle.Display(i.Title, i.SuggestedEventMessage), i.ExceptionType, i.Culprit,
                 i.Status, i.Priority,
                 ms?.Level ?? i.Level,
                 ms?.FirstSeen ?? i.FirstSeen,
@@ -661,7 +661,7 @@ internal class IssueService(
             var members = await dbContext.Issues
                 .Where(mi => mi.MergeSetId == issue.MergeSet.Id)
                 .Select(mi => new MergeSetMember(
-                    mi.Id, mi.Title, mi.ExceptionType, mi.Fingerprint,
+                    mi.Id, IssueTitle.Display(mi.Title, mi.SuggestedEventMessage), mi.ExceptionType, mi.Fingerprint,
                     mi.OccurrenceCount, mi.FirstSeen, mi.LastSeen,
                     mi.Id == primaryIssueId))
                 .ToListAsync();
@@ -675,7 +675,7 @@ internal class IssueService(
             .ToListAsync();
 
         return new IssueDetailResponse(
-            issue.Id, issue.ProjectId, issue.Title, issue.ExceptionType, issue.Culprit,
+            issue.Id, issue.ProjectId, IssueTitle.Display(issue.Title, issue.SuggestedEventMessage), issue.ExceptionType, issue.Culprit,
             issue.Fingerprint, issue.Status, issue.Priority, issue.MergeSet?.Level ?? issue.Level,
             issue.MergeSet?.FirstSeen ?? issue.FirstSeen, issue.MergeSet?.LastSeen ?? issue.LastSeen,
             issue.MergeSet?.OccurrenceCount ?? issue.OccurrenceCount,
@@ -684,7 +684,8 @@ internal class IssueService(
             tagGroups, suggestedEvent,
             releaseInfo?.FirstRelease, releaseInfo?.LastRelease,
             mergeSetResponse,
-            externalLinks);
+            externalLinks,
+            IssueTitle.Pattern(issue.Title));
     }
 
     public async Task<List<IssueSummary>> GetSimilarIssuesAsync(int issueId)
@@ -709,7 +710,7 @@ internal class IssueService(
             .ToListAsync();
 
         return similar.Select(i => new IssueSummary(
-            i.Id, i.Title, i.ExceptionType, i.Culprit,
+            i.Id, IssueTitle.Display(i.Title, i.SuggestedEventMessage), i.ExceptionType, i.Culprit,
             i.Status, i.Priority, i.Level,
             i.FirstSeen, i.LastSeen, i.OccurrenceCount,
             i.AssignedTo?.DisplayName)).ToList();

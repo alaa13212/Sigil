@@ -47,10 +47,10 @@
                     Scrapers send this as <code>Authorization: Bearer &lt;token&gt;</code> or <code>?token=&lt;token&gt;</code>.
                     Compared in constant time.
                 </p>
-                <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Token</legend>
+                <div class="fieldset">
+                    <label class="fieldset-legend" for="metrics-token">Token</label>
                     <form class="join w-full" @onsubmit="SaveToken" @onsubmit:preventDefault>
-                        <input type="@(revealToken ? "text" : "password")" class="input join-item flex-1 font-mono"
+                        <input id="metrics-token" type="@(revealToken ? "text" : "password")" class="input join-item flex-1 font-mono"
                                @bind="tokenInput" autocomplete="off" spellcheck="false"
                                placeholder="e.g. a long random string" />
                         <button type="button" class="btn join-item" @onclick="() => revealToken = !revealToken">
@@ -72,7 +72,7 @@
                             <button type="button" class="btn btn-ghost btn-xs text-error" @onclick="ClearToken">Clear token</button>
                         }
                     </div>
-                </fieldset>
+                </div>
             </div>
         </div>
 

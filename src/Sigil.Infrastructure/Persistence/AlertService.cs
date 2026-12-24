@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models;
 using Sigil.Application.Models.Alerts;
+using Sigil.Application.Models.Issues;
 using Sigil.Domain.Entities;
 using Sigil.Domain.Enums;
 
@@ -191,7 +192,7 @@ internal class AlertService(
             h.AlertRuleId,
             h.AlertRule?.Name ?? "",
             h.IssueId,
-            h.Issue?.Title,
+            IssueTitle.Display(h.Issue?.Title, h.Issue?.SuggestedEventMessage),
             h.FiredAt,
             h.Status,
             h.ErrorMessage)).ToList();

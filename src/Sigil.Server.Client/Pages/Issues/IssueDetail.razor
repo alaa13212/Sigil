@@ -63,6 +63,10 @@ else
             {
                 <p class="break-words">@issue.Title</p>
             }
+            @if (!string.IsNullOrEmpty(issue.TitlePattern))
+            {
+                <p class="text-[0.8125rem] break-words">Groups every message like <code class="text-xs">@issue.TitlePattern</code></p>
+            }
             @if (!string.IsNullOrEmpty(issue.Culprit))
             {
                 <p class="font-mono text-[0.8125rem] break-all">@issue.Culprit</p>
@@ -103,13 +107,25 @@ else
                     title="@(isBookmarked ? "Remove bookmark" : "Bookmark this issue")" @onclick="ToggleBookmark">
                 <Icon Name="star" Filled="isBookmarked" Class="@(isBookmarked ? "size-4 text-warning" : "size-4")" />
             </button>
-            <button type="button" class="btn btn-sm" @onclick="() => showShareModal = true"><Icon Name="share-2" />Share</button>
+            <button type="button" class="btn btn-sm max-sm:hidden" @onclick="() => showShareModal = true"><Icon Name="share-2" />Share</button>
             <AuthorizeView Roles="Admin">
-                <button type="button" class="btn btn-sm" disabled="@reingesting" @onclick="ReingestAsync"
+                <button type="button" class="btn btn-sm max-sm:hidden" disabled="@reingesting" @onclick="ReingestAsync"
                         title="Process every event of this issue again with the current rules">
                     <Icon Name="refresh-cw" />Re-ingest
                 </button>
             </AuthorizeView>
+            <Menu TriggerClass="btn btn-sm btn-square sm:hidden" Label="More actions" AlignEnd="true">
+                <Trigger><Icon Name="ellipsis" /></Trigger>
+                <ChildContent>
+                    <MenuItem Icon="share-2" OnClick="() => showShareModal = true">Share</MenuItem>
+                    <AuthorizeView Roles="Admin">
+                        @if (!reingesting)
+                        {
+                            <MenuItem Icon="refresh-cw" OnClick="ReingestAsync">Re-ingest</MenuItem>
+                        }
+                    </AuthorizeView>
+                </ChildContent>
+            </Menu>
         </div>
     </div>
 
@@ -124,9 +140,10 @@ else
 
     <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_18rem] gap-6 items-start">
         <div class="min-w-0">
-            <IssueActivityChart IssueId="IssueId" View="ChartView" ViewChanged="OnChartViewChanged" />
+            <IssueActivityChart IssueId="IssueId" View="ChartView" ViewChanged="OnChartViewChanged"
+                                Range="@(_activeTab == Tab.Events ? new DateRange(EventsQuery.Since, EventsQuery.Until) : null)" />
 
-            <TabBar TTab="Tab" Tabs="_visibleTabs" ActiveTab="_activeTab" TabLabel="GetTabLabel" Class="mt-5 mb-4" />
+            <TabBar TTab="Tab" Tabs="_visibleTabs" ActiveTab="_activeTab" TabLabel="GetTabLabel" Class="mt-3 sm:mt-5 mb-3 sm:mb-4" />
 
             @if (_activeTab == Tab.EventDetails && eventDetail is not null)
             {

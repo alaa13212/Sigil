@@ -5,76 +5,84 @@
     <div class="space-y-4">
         @if (Config == null)
         {
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Tracker</legend>
+            <label class="fieldset">
+                <span class="fieldset-legend">Tracker</span>
                 <select class="select select-sm w-full" @bind="_trackerType">
                     @foreach (var t in Enum.GetValues<TrackerType>())
                     {
                         <option value="@t">@t</option>
                     }
                 </select>
-            </fieldset>
+            </label>
         }
 
         @if (_trackerType == TrackerType.GitHub)
         {
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Repository owner</legend>
+            <label class="fieldset">
+                <span class="fieldset-legend">Repository owner</span>
                 <input class="input input-sm w-full" @bind="_owner" placeholder="e.g. my-org" />
-            </fieldset>
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Repository name</legend>
+            </label>
+            <label class="fieldset">
+                <span class="fieldset-legend">Repository name</span>
                 <input class="input input-sm w-full" @bind="_repo" placeholder="e.g. my-app" />
-            </fieldset>
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Personal access token</legend>
-                <input class="input input-sm w-full" type="password" @bind="_pat" placeholder="ghp_..." />
-                <label class="fieldset-label">Requires <code>repo</code> scope</label>
-            </fieldset>
+            </label>
+            <div class="fieldset">
+                <label class="grid gap-1.5">
+                    <span class="fieldset-legend">Personal access token</span>
+                    <input class="input input-sm w-full" type="password" @bind="_pat" placeholder="ghp_..." />
+                </label>
+                <p class="fieldset-label">Requires <code>repo</code> scope</p>
+            </div>
         }
         else if (_trackerType == TrackerType.Jira)
         {
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Jira base URL</legend>
+            <label class="fieldset">
+                <span class="fieldset-legend">Jira base URL</span>
                 <input class="input input-sm w-full" @bind="_baseUrl" placeholder="https://yourcompany.atlassian.net" />
-            </fieldset>
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Email</legend>
+            </label>
+            <label class="fieldset">
+                <span class="fieldset-legend">Email</span>
                 <input class="input input-sm w-full" @bind="_email" placeholder="your@email.com" />
-            </fieldset>
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">API token</legend>
-                <input class="input input-sm w-full" type="password" @bind="_apiToken" />
-                <label class="fieldset-label">Generate at <a href="https://id.atlassian.com/manage-profile/security/api-tokens" target="_blank" class="link">Atlassian Account Settings</a></label>
-            </fieldset>
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Project key</legend>
+            </label>
+            <div class="fieldset">
+                <label class="grid gap-1.5">
+                    <span class="fieldset-legend">API token</span>
+                    <input class="input input-sm w-full" type="password" @bind="_apiToken" />
+                </label>
+                <p class="fieldset-label">Generate at <a href="https://id.atlassian.com/manage-profile/security/api-tokens" target="_blank" class="link">Atlassian Account Settings</a></p>
+            </div>
+            <label class="fieldset">
+                <span class="fieldset-legend">Project key</span>
                 <input class="input input-sm w-full" @bind="_projectKey" placeholder="e.g. PROJ" />
-            </fieldset>
+            </label>
         }
         else if (_trackerType == TrackerType.Linear)
         {
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">API key</legend>
-                <input class="input input-sm w-full" type="password" @bind="_apiKey" placeholder="lin_api_..." />
-                <label class="fieldset-label">Generate at <a href="https://linear.app/settings/api" target="_blank" class="link">Linear Settings → API</a></label>
-            </fieldset>
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Team ID</legend>
+            <div class="fieldset">
+                <label class="grid gap-1.5">
+                    <span class="fieldset-legend">API key</span>
+                    <input class="input input-sm w-full" type="password" @bind="_apiKey" placeholder="lin_api_..." />
+                </label>
+                <p class="fieldset-label">Generate at <a href="https://linear.app/settings/api" target="_blank" class="link">Linear Settings → API</a></p>
+            </div>
+            <label class="fieldset">
+                <span class="fieldset-legend">Team ID</span>
                 <input class="input input-sm w-full" @bind="_teamId" placeholder="Team GID from Linear" />
-            </fieldset>
+            </label>
         }
         else if (_trackerType == TrackerType.Asana)
         {
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Personal access token</legend>
-                <input class="input input-sm w-full" type="password" @bind="_pat" placeholder="1/..." />
-                <label class="fieldset-label">Generate at <a href="https://app.asana.com/0/developer-console" target="_blank" class="link">Asana Developer Console</a></label>
-            </fieldset>
-            <fieldset class="fieldset">
-                <legend class="fieldset-legend">Project GID</legend>
+            <div class="fieldset">
+                <label class="grid gap-1.5">
+                    <span class="fieldset-legend">Personal access token</span>
+                    <input class="input input-sm w-full" type="password" @bind="_pat" placeholder="1/..." />
+                </label>
+                <p class="fieldset-label">Generate at <a href="https://app.asana.com/0/developer-console" target="_blank" class="link">Asana Developer Console</a></p>
+            </div>
+            <label class="fieldset">
+                <span class="fieldset-legend">Project GID</span>
                 <input class="input input-sm w-full" @bind="_projectGid" placeholder="Asana project GID" />
-            </fieldset>
+            </label>
         }
 
         @if (!string.IsNullOrEmpty(_errorMessage))

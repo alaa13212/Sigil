@@ -40,19 +40,19 @@
             else
             {
                 <form @onsubmit="Save" @onsubmit:preventDefault>
-                <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Rule name</legend>
+                <label class="fieldset">
+                    <span class="fieldset-legend">Rule name</span>
                     <input class="input w-full" @bind="form.Name" placeholder="e.g. Notify on new errors" />
-                </fieldset>
+                </label>
 
                 <div class="grid grid-cols-2 gap-3">
-                    <fieldset class="fieldset">
-                        <legend class="fieldset-legend">Trigger</legend>
+                    <label class="fieldset">
+                        <span class="fieldset-legend">Trigger</span>
                         <EnumSelect TEnum="AlertTrigger" @bind-Value="form.Trigger" Class="select w-full" LabelSelector="FormatTrigger" />
-                    </fieldset>
+                    </label>
 
-                    <fieldset class="fieldset">
-                        <legend class="fieldset-legend">Channel</legend>
+                    <label class="fieldset">
+                        <span class="fieldset-legend">Channel</span>
                         <select class="select w-full" @bind="form.SelectedChannelId">
                             @foreach (var ch in Channels)
                             {
@@ -60,30 +60,30 @@
                             }
                             <option value="-1">Create a new channel…</option>
                         </select>
-                    </fieldset>
+                    </label>
                 </div>
 
                 @if (form.SelectedChannelId == -1)
                 {
                     <div class="border border-base-300 rounded-lg p-3 space-y-3 bg-base-200/50">
                         <p class="font-semibold">New channel</p>
-                        <fieldset class="fieldset">
-                            <legend class="fieldset-legend">Channel name</legend>
+                        <label class="fieldset">
+                            <span class="fieldset-legend">Channel name</span>
                             <input class="input w-full" @bind="form.NewChannelName" placeholder="e.g. #alerts-prod" />
-                        </fieldset>
+                        </label>
 
-                        <fieldset class="fieldset">
-                            <legend class="fieldset-legend">Type</legend>
+                        <label class="fieldset">
+                            <span class="fieldset-legend">Type</span>
                             <EnumSelect TEnum="AlertChannelType" @bind-Value="form.NewAlertChannelType" Class="select w-full" />
-                        </fieldset>
+                        </label>
 
                         @if (form.NewAlertChannelType == AlertChannelType.Slack)
                         {
-                            <fieldset class="fieldset">
-                                <legend class="fieldset-legend">Slack webhook URL</legend>
+                            <label class="fieldset">
+                                <span class="fieldset-legend">Slack webhook URL</span>
                                 <input class="input w-full font-mono text-sm" @bind="form.SlackWebhookUrl"
                                        placeholder="https://hooks.slack.com/services/..." />
-                            </fieldset>
+                            </label>
 
                             <details class="collapse collapse-arrow bg-base-300 rounded-box">
                                 <summary class="collapse-title text-sm font-medium">How to get a Slack Webhook URL</summary>
@@ -100,16 +100,16 @@
                         }
                         else if (form.NewAlertChannelType == AlertChannelType.Webhook)
                         {
-                            <fieldset class="fieldset">
-                                <legend class="fieldset-legend">Webhook URL</legend>
+                            <label class="fieldset">
+                                <span class="fieldset-legend">Webhook URL</span>
                                 <input class="input w-full font-mono text-sm" @bind="form.WebhookUrl"
                                        placeholder="https://example.com/webhook" />
-                            </fieldset>
-                            <fieldset class="fieldset">
-                                <legend class="fieldset-legend">HMAC secret (optional)</legend>
+                            </label>
+                            <label class="fieldset">
+                                <span class="fieldset-legend">HMAC secret (optional)</span>
                                 <input class="input w-full font-mono text-sm" @bind="form.WebhookSecret"
                                        placeholder="Optional signing secret" />
-                            </fieldset>
+                            </label>
 
                             <details class="collapse collapse-arrow bg-base-300 rounded-box">
                                 <summary class="collapse-title text-sm font-medium">Webhook payload format</summary>
@@ -135,20 +135,20 @@
                 @if (form.Trigger == AlertTrigger.ThresholdExceeded)
                 {
                     <div class="grid grid-cols-2 gap-3">
-                        <fieldset class="fieldset">
-                            <legend class="fieldset-legend">Event count</legend>
+                        <label class="fieldset">
+                            <span class="fieldset-legend">Event count</span>
                             <input type="number" class="input w-full" @bind="form.ThresholdCount" min="1" placeholder="e.g. 100" />
-                        </fieldset>
-                        <fieldset class="fieldset">
-                            <legend class="fieldset-legend">Time window (minutes)</legend>
+                        </label>
+                        <label class="fieldset">
+                            <span class="fieldset-legend">Time window (minutes)</span>
                             <input type="number" class="input w-full" @bind="form.ThresholdWindowMinutes" min="1" placeholder="e.g. 60" />
-                        </fieldset>
+                        </label>
                     </div>
                 }
 
                 <div class="grid grid-cols-2 gap-3">
-                    <fieldset class="fieldset">
-                        <legend class="fieldset-legend">Min severity (optional)</legend>
+                    <label class="fieldset">
+                        <span class="fieldset-legend">Min severity (optional)</span>
                         <select class="select w-full" @bind="form.MinSeverityStr">
                             <option value="">Any</option>
                             @foreach (Severity s in Enum.GetValues<Severity>())
@@ -156,11 +156,11 @@
                                 <option value="@s">@s</option>
                             }
                         </select>
-                    </fieldset>
-                    <fieldset class="fieldset">
-                        <legend class="fieldset-legend">Cooldown (minutes)</legend>
+                    </label>
+                    <label class="fieldset">
+                        <span class="fieldset-legend">Cooldown (minutes)</span>
                         <input type="number" class="input w-full" @bind="form.CooldownMinutes" min="0" />
-                    </fieldset>
+                    </label>
                 </div>
 
                 <label class="flex items-center gap-2 cursor-pointer">

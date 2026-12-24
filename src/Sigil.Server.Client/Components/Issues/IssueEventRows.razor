@@ -1,0 +1,128 @@
+@* Events of one issue. They share a type, a message and usually a culprit, so the rows show what tells them apart. *@
+@using Sigil.Application.Models.Events
+
+@if (_shared.Count > 0)
+{
+    <p class="mb-2 text-muted break-words">
+        The same on every event listed:
+        @for (var i = 0; i < _shared.Count; i++)
+        {
+            var fact = _shared[i];
+            <span>@fact.Label.ToLowerInvariant() <span class="text-base-content">@fact.Value</span>@(i < _shared.Count - 1 ? ", " : ".")</span>
+        }
+    </p>
+}
+
+<div class="panel overflow-hidden transition-opacity @(Loading ? "opacity-60" : "")" aria-busy="@(Loading ? "true" : "false")">
+    <table class="table table-sm table-fixed">
+        <colgroup>
+            <col class="w-24" />
+            <col />
+            @for (var i = 0; i < _columns.Count; i++)
+            {
+                <col class="@_columns[i].Width @Visibility[i]" />
+            }
+        </colgroup>
+        <thead>
+            <tr>
+                <th>Time</th>
+                <th>@_main.Label</th>
+                @for (var i = 0; i < _columns.Count; i++)
+                {
+                    <th class="@Visibility[i]">@_columns[i].Label</th>
+                }
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var evt in Events)
+            {
+                <tr class="relative hover:bg-base-content/4" data-row>
+                    <td class="whitespace-nowrap align-top">
+                        <a href="@EventUrl(evt)" class="stretched-link" title="@($"{evt.Timestamp:yyyy-MM-dd HH:mm:ss} UTC")" data-row-link><RelativeTime Value="evt.Timestamp" /></a>
+                    </td>
+                    <td class="align-top">
+                        <div class="truncate @(_main.Mono ? "font-mono text-[0.8125rem]" : "")" title="@_main.Read(evt)">@(_main.Read(evt) ?? "—")</div>
+                        @if (_showMessage && !string.IsNullOrEmpty(evt.Message))
+                        {
+                            <div class="truncate text-xs text-muted" title="@evt.Message">@evt.Message</div>
+                        }
+                        @if (Summary(evt) is { Length: > 0 } summary)
+                        {
+                            <div class="sm:hidden truncate text-xs text-muted">@summary</div>
+                        }
+                    </td>
+                    @for (var i = 0; i < _columns.Count; i++)
+                    {
+                        var column = _columns[i];
+                        <td class="truncate align-top @Visibility[i] @(column.Mono ? "font-mono text-xs text-muted" : "")" title="@column.Read(evt)">@(column.Read(evt) ?? "—")</td>
+                    }
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    private sealed record Column(string Label, Func<EventSummary, string?> Read, string Width = "", bool Mono = false);
+
+    [Parameter, EditorRequired] public IReadOnlyList<EventSummary> Events { get; set; } = [];
+    [Parameter, EditorRequired] public Func<EventSummary, string> EventUrl { get; set; } = default!;
+    [Parameter] public bool Loading { get; set; }
+
+    private static readonly Column Request = new("Request", e => e.Traits?.Request, Mono: true);
+    private static readonly Column Transaction = new("Transaction", e => e.Traits?.Transaction, "w-44", Mono: true);
+    private static readonly Column Message = new("Message", e => e.Message);
+    private static readonly Column EventId = new("Event ID", e => e.EventId, Mono: true);
+
+    private static readonly Column User = new("User", e => e.Traits?.User, "w-44");
+    private static readonly Column Browser = new("Browser", e => e.Traits?.Browser, "w-32");
+    private static readonly Column Device = new("Device", e => e.Traits?.Device, "w-40");
+    private static readonly Column OperatingSystem = new("System", e => e.Traits?.System, "w-32");
+    private static readonly Column Environment = new("Environment", e => e.Traits?.Environment, "w-28");
+    private static readonly Column Server = new("Server", e => e.Traits?.Server, "w-36", Mono: true);
+    private static readonly Column Release = new("Release", e => e.Release, "w-48", Mono: true);
+
+    // Most telling first. An application on the user's own device varies by hardware, a web application by browser.
+    private static readonly Column[] DeviceTraits = [User, Device, OperatingSystem, Release, Transaction, Environment, Server];
+    private static readonly Column[] WebTraits = [User, Browser, Environment, Release, OperatingSystem, Transaction, Server];
+
+    /// <summary>The last columns give way first as the table narrows. Its length is the most columns shown.</summary>
+    private static readonly string[] Visibility = ["max-sm:hidden", "max-md:hidden", "max-xl:hidden", "max-2xl:hidden"];
+
+    private Column _main = EventId;
+    private bool _showMessage;
+    private List<Column> _columns = [];
+    private List<(string Label, string Value)> _shared = [];
+
+    protected override void OnParametersSet()
+    {
+        var messagesDiffer = Differs(Message);
+        var onDevice = !Events.Any(HasRequestOrBrowser) && Events.Any(e => e.Traits?.Device is not null);
+        var traits = onDevice ? DeviceTraits : WebTraits;
+
+        // A value repeated on every row is said once above the table. One event has nothing to repeat.
+        _shared = Events.Count < 2 ? [] : traits.Prepend(Request)
+            .Where(c => !Differs(c) && !string.IsNullOrEmpty(c.Read(Events[0])))
+            .Select(c => (c.Label, c.Read(Events[0])!))
+            .ToList();
+
+        bool Shown(Column column) => Events.Count == 1 ? !string.IsNullOrEmpty(column.Read(Events[0])) : Differs(column);
+
+        // Without a better lead the first trait takes the wide column: an event ID says nothing to the reader
+        var shown = traits.Where(Shown).ToList();
+        _main = Shown(Request) ? Request
+            : shown.Contains(Transaction) ? Transaction
+            : messagesDiffer ? Message
+            : shown.FirstOrDefault() ?? EventId;
+        _showMessage = messagesDiffer && _main != Message;
+        _columns = shown.Where(c => c != _main).Take(Visibility.Length).ToList();
+    }
+
+    private static bool HasRequestOrBrowser(EventSummary evt) => evt.Traits is { Request: not null } or { Browser: not null };
+
+    private bool Differs(Column column) => Events.Select(column.Read).Distinct().Skip(1).Any();
+
+    /// <summary>The columns a phone has no room for, on a line below the first.</summary>
+    private string Summary(EventSummary evt) =>
+        string.Join(", ", _columns.Select(c => c.Read(evt)).Where(v => !string.IsNullOrEmpty(v)));
+}

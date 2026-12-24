@@ -53,7 +53,9 @@ internal class SharedLinkService(SigilDbContext dbContext, IIssueService issueSe
     {
         var link = await ValidateTokenAsync(token);
         if (link is null) return null;
-        return await eventService.GetEventSummariesAsync(link.IssueId, new EventQueryParams { Page = page, PageSize = pageSize });
+
+        var events = await eventService.GetEventSummariesAsync(link.IssueId, new EventQueryParams { Page = page, PageSize = pageSize });
+        return events with { Items = events.Items.Select(e => e with { Traits = null }).ToList() };
     }
 
     public async Task<IssueEventDetailResponse?> GetSharedEventDetailAsync(Guid token, long eventId)

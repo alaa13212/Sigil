@@ -36,7 +36,10 @@
             <option value="@SortKey(option)">@option.Label</option>
         }
     </select>
-    <DateRangePicker Since="Query.Since" Until="Query.Until" RangeChanged="OnRangeChanged" />
+    @if (ShowRange)
+    {
+        <DateRangePicker Since="Query.Since" Until="Query.Until" RangeChanged="OnRangeChanged" />
+    }
     </div>
 </div>
 
@@ -71,64 +74,71 @@ else if (Events.Items.Count == 0)
 }
 else
 {
-    <div class="panel overflow-hidden transition-opacity @(Loading ? "opacity-60" : "")" aria-busy="@(Loading ? "true" : "false")">
-        <table class="table table-sm table-fixed">
-            <colgroup>
-                <col class="w-24" />
-                <col class="w-24 max-sm:hidden" />
-                <col />
-                <col class="w-44 @LoggerClass" />
-                <col class="w-36 max-md:hidden" />
-                <col class="w-28 max-xl:hidden" />
-            </colgroup>
-            <thead>
-                <tr>
-                    <SortableHeader Label="Time" Active="@(Query.SortBy == EventSortBy.Timestamp)"
-                                    Descending="@Query.SortDescending" OnClick="@(() => ToggleSort(EventSortBy.Timestamp))" />
-                    <SortableHeader Label="Severity" Class="max-sm:hidden" Active="@(Query.SortBy == EventSortBy.Level)"
-                                    Descending="@Query.SortDescending" OnClick="@(() => ToggleSort(EventSortBy.Level))" />
-                    <th>Event</th>
-                    <th class="@LoggerClass">Logger</th>
-                    <th class="max-md:hidden">Release</th>
-                    <th class="max-xl:hidden">Event ID</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var evt in Events.Items)
-                {
-                    <tr class="relative hover:bg-base-content/4" data-row>
-                        <td class="whitespace-nowrap">
-                            <a href="@EventUrl(evt)" class="stretched-link" title="@AbsoluteTime(evt.Timestamp)" data-row-link><RelativeTime Value="evt.Timestamp" /></a>
-                        </td>
-                        <td class="max-sm:hidden"><SeverityBadge Level="evt.Level" /></td>
-                        <td>
-                            <div class="truncate" title="@evt.Message">
-                                @if (!string.IsNullOrEmpty(evt.ExceptionType))
-                                {
-                                    <span class="font-semibold mr-1">@evt.ExceptionType</span>
-                                }
-                                @if (!string.IsNullOrEmpty(evt.Message))
-                                {
-                                    @evt.Message
-                                }
-                                else if (string.IsNullOrEmpty(evt.ExceptionType))
-                                {
-                                    <span class="italic text-muted">No message</span>
-                                }
-                            </div>
-                            @if (!string.IsNullOrEmpty(evt.Culprit))
-                            {
-                                <div class="truncate text-xs text-muted" title="@evt.Culprit">@evt.Culprit</div>
-                            }
-                        </td>
-                        <td class="truncate text-muted @LoggerClass" title="@evt.Logger">@(evt.Logger ?? "—")</td>
-                        <td class="truncate font-mono text-xs text-muted max-md:hidden" title="@evt.Release">@(evt.Release ?? "—")</td>
-                        <td class="truncate font-mono text-xs text-muted max-xl:hidden" title="@evt.EventId">@evt.EventId</td>
+    @if (IssueId is not null)
+    {
+        <IssueEventRows Events="Events.Items" Loading="Loading" EventUrl="EventUrl" />
+    }
+    else
+    {
+        <div class="panel overflow-hidden transition-opacity @(Loading ? "opacity-60" : "")" aria-busy="@(Loading ? "true" : "false")">
+            <table class="table table-sm table-fixed">
+                <colgroup>
+                    <col class="w-24" />
+                    <col class="w-24 max-sm:hidden" />
+                    <col />
+                    <col class="w-44 max-lg:hidden" />
+                    <col class="w-36 max-md:hidden" />
+                    <col class="w-28 max-xl:hidden" />
+                </colgroup>
+                <thead>
+                    <tr>
+                        <SortableHeader Label="Time" Active="@(Query.SortBy == EventSortBy.Timestamp)"
+                                        Descending="@Query.SortDescending" OnClick="@(() => ToggleSort(EventSortBy.Timestamp))" />
+                        <SortableHeader Label="Severity" Class="max-sm:hidden" Active="@(Query.SortBy == EventSortBy.Level)"
+                                        Descending="@Query.SortDescending" OnClick="@(() => ToggleSort(EventSortBy.Level))" />
+                        <th>Event</th>
+                        <th class="max-lg:hidden">Logger</th>
+                        <th class="max-md:hidden">Release</th>
+                        <th class="max-xl:hidden">Event ID</th>
                     </tr>
-                }
-            </tbody>
-        </table>
-    </div>
+                </thead>
+                <tbody>
+                    @foreach (var evt in Events.Items)
+                    {
+                        <tr class="relative hover:bg-base-content/4" data-row>
+                            <td class="whitespace-nowrap">
+                                <a href="@EventUrl(evt)" class="stretched-link" title="@AbsoluteTime(evt.Timestamp)" data-row-link><RelativeTime Value="evt.Timestamp" /></a>
+                            </td>
+                            <td class="max-sm:hidden"><SeverityBadge Level="evt.Level" /></td>
+                            <td>
+                                <div class="truncate" title="@evt.Message">
+                                    @if (!string.IsNullOrEmpty(evt.ExceptionType))
+                                    {
+                                        <span class="font-semibold mr-1">@evt.ExceptionType</span>
+                                    }
+                                    @if (!string.IsNullOrEmpty(evt.Message))
+                                    {
+                                        @evt.Message
+                                    }
+                                    else if (string.IsNullOrEmpty(evt.ExceptionType))
+                                    {
+                                        <span class="italic text-muted">No message</span>
+                                    }
+                                </div>
+                                @if (!string.IsNullOrEmpty(evt.Culprit))
+                                {
+                                    <div class="truncate text-xs text-muted" title="@evt.Culprit">@evt.Culprit</div>
+                                }
+                            </td>
+                            <td class="truncate text-muted max-lg:hidden" title="@evt.Logger">@(evt.Logger ?? "—")</td>
+                            <td class="truncate font-mono text-xs text-muted max-md:hidden" title="@evt.Release">@(evt.Release ?? "—")</td>
+                            <td class="truncate font-mono text-xs text-muted max-xl:hidden" title="@evt.EventId">@evt.EventId</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
 
     <Pagination Page="Query.Page" TotalCount="Events.TotalCount" PageSize="Query.PageSize" />
 }
@@ -138,6 +148,9 @@ else
 
     /// <summary>Issue the listing is scoped to, or <c>null</c> for the whole project.</summary>
     [Parameter] public int? IssueId { get; set; }
+
+    /// <summary>Offers the date range among the filters. Off when the page sets it for more than this listing.</summary>
+    [Parameter] public bool ShowRange { get; set; } = true;
 
     [Parameter, EditorRequired] public EventQueryParams Query { get; set; } = new();
 
@@ -156,9 +169,6 @@ else
         ("Event ID ascending", EventSortBy.EventId, false),
         ("Event ID descending", EventSortBy.EventId, true),
     ];
-
-    /// <summary>One issue rarely has events from more than one logger, and its table is narrower.</summary>
-    private string LoggerClass => IssueId is null ? "max-lg:hidden" : "hidden";
 
     private List<ReleaseHealthSummary> _releases = [];
     private bool _releasesLoaded;
