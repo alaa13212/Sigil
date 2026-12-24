@@ -17,6 +17,7 @@ public static class RolePermissions
         SigilPermissions.CanDeleteProject => role is TeamRole.Owner,
         SigilPermissions.CanViewTeam      => role is not null,
         SigilPermissions.CanManageTeam    => role is TeamRole.Admin or TeamRole.Owner,
+        SigilPermissions.CanManageTeamOwners => role is TeamRole.Owner,
         _                                 => false
     };
 }

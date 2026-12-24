@@ -27,13 +27,14 @@ public class UserAccessTests
     }
 
     [Theory]
-    [InlineData(TeamRole.Member, false)]
-    [InlineData(TeamRole.Admin, true)]
-    [InlineData(TeamRole.Owner, true)]
-    public void OnTeam_FollowsTheRoleInTheTeam(TeamRole role, bool manages)
+    [InlineData(TeamRole.Member, false, false)]
+    [InlineData(TeamRole.Admin, true, false)]
+    [InlineData(TeamRole.Owner, true, true)]
+    public void OnTeam_FollowsTheRoleInTheTeam(TeamRole role, bool manages, bool managesOwners)
     {
         With(role).OnTeam(Mine, SigilPermissions.CanViewTeam).Should().BeTrue();
         With(role).OnTeam(Mine, SigilPermissions.CanManageTeam).Should().Be(manages);
+        With(role).OnTeam(Mine, SigilPermissions.CanManageTeamOwners).Should().Be(managesOwners);
     }
 
     [Fact]

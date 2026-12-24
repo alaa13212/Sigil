@@ -14,7 +14,7 @@ namespace Sigil.Server.Controllers.API;
 [ApiController]
 [Route("api/teams")]
 [Authorize]
-public class TeamsController(ITeamService teamService, UserManager<User> userManager, IUserAccessService userAccess) : SigilController
+public class TeamsController(ITeamService teamService, ITeamRoleService teamRoles, UserManager<User> userManager, IUserAccessService userAccess) : SigilController
 {
     /// <summary>The caller's teams, or every team for an administrator.</summary>
     [AnySignedInUser("Lists the caller's own teams.")]
@@ -79,6 +79,8 @@ public class TeamsController(ITeamService teamService, UserManager<User> userMan
     [HttpPost("{teamId:int}/members")]
     public async Task<IActionResult> AddMember(int teamId, [FromBody] AddTeamMemberRequest request)
     {
+        if (request.Role is TeamRole.Owner && !await CanManageOwnersAsync(teamId)) return Forbid();
+
         var added = await teamService.AddMemberAsync(teamId, request.UserId, request.Role);
         return added ? Ok() : BadRequest(new { errors = new[] { "Could not add member. User may already be a member." } });
     }
@@ -87,6 +89,8 @@ public class TeamsController(ITeamService teamService, UserManager<User> userMan
     [HttpDelete("{teamId:int}/members/{userId:guid}")]
     public async Task<IActionResult> RemoveMember(int teamId, Guid userId)
     {
+        if (await IsOwnerAsync(teamId, userId) && !await CanManageOwnersAsync(teamId)) return Forbid();
+
         var removed = await teamService.RemoveMemberAsync(teamId, userId);
         return removed ? NoContent() : NotFound();
     }
@@ -95,9 +99,16 @@ public class TeamsController(ITeamService teamService, UserManager<User> userMan
     [HttpPut("{teamId:int}/members/{userId:guid}")]
     public async Task<IActionResult> UpdateMemberRole(int teamId, Guid userId, [FromBody] UpdateMemberRoleRequest request)
     {
+        if ((request.Role is TeamRole.Owner || await IsOwnerAsync(teamId, userId)) && !await CanManageOwnersAsync(teamId)) return Forbid();
+
         var updated = await teamService.UpdateMemberRoleAsync(teamId, userId, request.Role);
         return updated ? Ok() : NotFound();
     }
+
+    private async Task<bool> IsOwnerAsync(int teamId, Guid userId) => await teamRoles.GetUserRoleForTeamAsync(userId, teamId) is TeamRole.Owner;
+
+    /// <summary>Only owners decide who is one. Otherwise an admin of the team could take it over.</summary>
+    private async Task<bool> CanManageOwnersAsync(int teamId) => (await userAccess.GetAccessAsync()).OnTeam(teamId, SigilPermissions.CanManageTeamOwners);
 }
 
 public record UpdateMemberRoleRequest(TeamRole Role);
