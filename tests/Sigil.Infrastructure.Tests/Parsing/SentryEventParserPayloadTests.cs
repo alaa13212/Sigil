@@ -250,4 +250,35 @@ public class SentryEventParserPayloadTests
     {
         (await ParseAsync(LoggedWith(Handler, Logger))).Stacktrace.Select(f => f.Function).Should().Equal("Log", "Handle");
     }
+
+    [Theory]
+    [InlineData("first line\nsecond line")]
+    [InlineData("première ligne\r\nligne 2\n")]
+    [InlineData("")]
+    public async Task Parse_EventNextToAnAttachment_ReadsTheEvent(string content)
+    {
+        const string payload = """{"event_id":"9ec79c33ec9942ab8353589fcb2e04dc","timestamp":"2026-07-01T12:00:00Z","platform":"csharp"}""";
+        string attachment = $$"""{"type":"attachment","length":{{System.Text.Encoding.UTF8.GetByteCount(content)}}}""" + $"\n{content}\n";
+        string item = $$"""{"type":"event","length":{{payload.Length}}}""" + $"\n{payload}\n";
+        var parser = new SentryEventParser([], SnakeCaseOptions);
+
+        var before = await parser.Parse(MakeContext(), "{}\n" + attachment + item, DateTime.UtcNow);
+        var after = await parser.Parse(MakeContext(), "{}\n" + item + attachment, DateTime.UtcNow);
+
+        before.Should().ContainSingle().Which.RawJson.Should().Be(payload);
+        after.Should().ContainSingle().Which.RawJson.Should().Be(payload);
+    }
+
+    [Theory]
+    [InlineData(@"a\u0000b", "ab")]
+    [InlineData(@"\u0000\u0000", "")]
+    [InlineData(@"a\\\u0000b", @"a\b")]
+    [InlineData(@"a\\u0000b", @"a\u0000b")]
+    public async Task Parse_ZeroCharacters_AreRemoved(string json, string expected)
+    {
+        var parsed = await ParseAsync($$""","tags":{"key":"{{json}}"}""");
+
+        parsed.Tags!["key"].Should().Be(expected);
+        parsed.RawJson.Should().NotContain("\0");
+    }
 }

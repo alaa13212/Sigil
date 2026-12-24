@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Sigil.Application.Interfaces;
@@ -447,7 +448,7 @@ public class MetricsQueryServiceTests(TestDatabaseFixture fixture)
 
         long backlogBefore = (await service.GetSnapshotAsync()).DigestionBacklog;
 
-        var service2 = new RawEnvelopeService(db, new FixedDateTime(_now), metrics);
+        var service2 = new RawEnvelopeService(db, new FixedDateTime(_now), metrics, NullLogger<RawEnvelopeService>.Instance);
         await service2.StoreAsync(project.Id, ClientReportEnvelope(), _now.AddMinutes(-30));
 
         var discarded = await db.RawEnvelopes
@@ -471,7 +472,7 @@ public class MetricsQueryServiceTests(TestDatabaseFixture fixture)
         var project = await SeedProjectAsync("metrics-discarded-count-project");
         var (db, service, metrics) = CreateService();
 
-        var service2 = new RawEnvelopeService(db, new FixedDateTime(_now), metrics);
+        var service2 = new RawEnvelopeService(db, new FixedDateTime(_now), metrics, NullLogger<RawEnvelopeService>.Instance);
         await service2.StoreAsync(project.Id, ClientReportEnvelope(), _now);
         await service2.StoreAsync(project.Id, ClientReportEnvelope(), _now);
         await service2.StoreAsync(project.Id, TransactionEnvelope(), _now);

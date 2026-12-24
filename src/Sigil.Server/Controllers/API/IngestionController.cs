@@ -1,6 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Interfaces;
-using Sigil.Domain.Extensions;
+using Sigil.Application.Services;
 using Sigil.Domain.Ingestion;
 using Sigil.Domain.Interfaces;
 using Sigil.Server.Controllers.Filters;
@@ -20,7 +20,10 @@ public class IngestionController(IEventIngestionWorker ingestionWorker, IRateLim
         if (!rateLimiter.TryAcquire(projectId, projectLimit))
             return TooManyRequests(TimeSpan.FromSeconds(60));
 
-        string rawEnvelope = await Request.Body.ReadAsStringAsync();
+        using var body = new MemoryStream();
+        await Request.Body.CopyToAsync(body);
+        string rawEnvelope = EnvelopeText.Decode(body.GetBuffer().AsSpan(0, (int)body.Length));
+
         if(ingestionWorker.TryEnqueue(new IngestionJobItem(projectId, rawEnvelope, DateTime.UtcNow)))
             return Accepted();
 

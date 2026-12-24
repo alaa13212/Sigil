@@ -20,10 +20,10 @@ internal class EventIngestionWorker(
         using var scope = services.CreateScope();
         var rawEnvelopeService = scope.ServiceProvider.GetRequiredService<IRawEnvelopeService>();
 
-        await rawEnvelopeService.BulkStoreAsync(
+        int stored = await rawEnvelopeService.BulkStoreAsync(
             batch.Select(item => (item.ProjectId, item.RawEnvelope, item.ReceivedAt)));
 
-        metrics.RecordEventsIngested(batch.Count);
+        metrics.RecordEventsIngested(stored);
         foreach (var item in batch)
             metrics.RecordLastIngestion(item.ReceivedAt);
 

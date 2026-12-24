@@ -1,12 +1,13 @@
-using System.Diagnostics.CodeAnalysis;
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Npgsql;
 using Sigil.Application.Interfaces;
 using Sigil.Domain.Entities;
+using Sigil.Infrastructure.Parsing;
 
 namespace Sigil.Infrastructure.Persistence;
 
-internal class RawEnvelopeService(SigilDbContext context, IDateTime dateTime, ISigilMetrics metrics) : IRawEnvelopeService
+internal class RawEnvelopeService(SigilDbContext context, IDateTime dateTime, ISigilMetrics metrics, ILogger<RawEnvelopeService> logger) : IRawEnvelopeService
 {
     public async Task StoreAsync(int projectId, string rawData, DateTime receivedAt)
     {
@@ -14,12 +15,48 @@ internal class RawEnvelopeService(SigilDbContext context, IDateTime dateTime, IS
         await context.SaveChangesAsync();
     }
 
-    public async Task BulkStoreAsync(IEnumerable<(int ProjectId, string RawData, DateTime ReceivedAt)> items)
+    public async Task<int> BulkStoreAsync(IEnumerable<(int ProjectId, string RawData, DateTime ReceivedAt)> items)
     {
-        var entities = items.Select(i => NewEnvelope(i.ProjectId, i.RawData, i.ReceivedAt));
-        context.RawEnvelopes.AddRange(entities);
-        await context.SaveChangesAsync();
+        var envelopes = items.Select(i => NewEnvelope(i.ProjectId, i.RawData, i.ReceivedAt)).ToList();
+        context.RawEnvelopes.AddRange(envelopes);
+
+        try
+        {
+            await context.SaveChangesAsync();
+            return envelopes.Count;
+        }
+        catch (DbUpdateException ex) when (IsRefused(ex))
+        {
+            logger.LogWarning(ex, "Storing {Count} envelopes together failed, storing them one by one", envelopes.Count);
+            context.ChangeTracker.Clear();
+        }
+
+        int stored = 0;
+        foreach (var envelope in envelopes)
+        {
+            try
+            {
+                context.RawEnvelopes.Add(envelope);
+                await context.SaveChangesAsync();
+                stored++;
+            }
+            catch (DbUpdateException ex) when (IsRefused(ex))
+            {
+                logger.LogError(ex, "Dropped an envelope of project {ProjectId} that cannot be stored", envelope.ProjectId);
+            }
+            finally
+            {
+                context.ChangeTracker.Clear();
+            }
+        }
+
+        metrics.RecordEventsDropped(envelopes.Count - stored);
+        return stored;
     }
+
+    /// <summary>Whether the database refused the data itself, rather than being unavailable.</summary>
+    private static bool IsRefused(DbUpdateException exception) =>
+        exception.InnerException is PostgresException { IsTransient: false };
 
     public async Task<List<RawEnvelope>> FetchUnprocessedAsync(int batchSize)
     {
@@ -150,18 +187,18 @@ internal static class EnvelopeItemTypes
         int position = 0;
 
         // The first line holds the envelope header, the lines after it alternate item header and payload.
-        if (!TryReadLine(rawEnvelope, ref position, out _))
+        if (!EnvelopeReader.TryReadLine(rawEnvelope, ref position, out _))
             return null;
 
         string? unsupported = null;
         bool hasSupported = false;
 
-        while (TryReadLine(rawEnvelope, ref position, out string? itemHeaderLine))
+        while (EnvelopeReader.TryReadLine(rawEnvelope, ref position, out string? itemHeaderLine))
         {
-            if (!TryReadItemHeader(itemHeaderLine, out string? type, out int? length))
+            if (!EnvelopeReader.TryReadItemHeader(itemHeaderLine, out string? type, out int? length))
                 return null;
 
-            if (!TrySkipPayload(rawEnvelope, ref position, length))
+            if (!EnvelopeReader.TrySkipPayload(rawEnvelope, ref position, length))
                 return null;
 
             if (IsSupported(type))
@@ -194,112 +231,4 @@ internal static class EnvelopeItemTypes
 
     private static bool IsSupported(string type) =>
         Supported.Contains(type.Trim().ToLowerInvariant());
-
-    /// <summary>Reads the next line and moves the position past it.</summary>
-    private static bool TryReadLine(string envelope, ref int position, [NotNullWhen(true)] out string? line)
-    {
-        if (position >= envelope.Length)
-        {
-            line = null;
-            return false;
-        }
-
-        int end = envelope.IndexOf('\n', position);
-        if (end < 0)
-        {
-            line = envelope[position..];
-            position = envelope.Length;
-            return true;
-        }
-
-        int lineEnd = end > position && envelope[end - 1] == '\r' ? end - 1 : end;
-        line = envelope[position..lineEnd];
-        position = end + 1;
-        return true;
-    }
-
-    /// <summary>Reads the item type and the optional payload length from an item header.</summary>
-    private static bool TryReadItemHeader(string itemHeaderLine, out string type, out int? length)
-    {
-        type = string.Empty;
-        length = null;
-
-        try
-        {
-            using var document = JsonDocument.Parse(itemHeaderLine);
-            if (document.RootElement.ValueKind != JsonValueKind.Object)
-                return false;
-
-            if (!document.RootElement.TryGetProperty("type", out JsonElement typeElement))
-                return false;
-
-            if (typeElement.ValueKind != JsonValueKind.String)
-                return false;
-
-            type = typeElement.GetString() ?? string.Empty;
-
-            if (document.RootElement.TryGetProperty("length", out JsonElement lengthElement))
-            {
-                if (lengthElement.ValueKind != JsonValueKind.Number || !lengthElement.TryGetInt32(out int parsedLength))
-                    return false;
-
-                if (parsedLength < 0)
-                    return false;
-
-                length = parsedLength;
-            }
-
-            return true;
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
-    }
-
-    /// <summary>Moves the position past the payload of an item.</summary>
-    private static bool TrySkipPayload(string envelope, ref int position, int? length)
-    {
-        if (length is null)
-            return TryReadLine(envelope, ref position, out _);
-
-        int end = position;
-        int bytes = 0;
-
-        while (end < envelope.Length && bytes < length.Value)
-        {
-            bytes += Utf8Size(envelope, end);
-            end++;
-        }
-
-        if (bytes != length.Value)
-            return false;
-
-        // The payload is followed by a line break.
-        if (end < envelope.Length && envelope[end] == '\r')
-            end++;
-
-        if (end < envelope.Length && envelope[end] == '\n')
-            end++;
-
-        position = end;
-        return true;
-    }
-
-    /// <summary>Number of UTF-8 bytes the character at the position occupies.</summary>
-    private static int Utf8Size(string text, int position)
-    {
-        char current = text[position];
-
-        if (char.IsHighSurrogate(current) && position + 1 < text.Length && char.IsLowSurrogate(text[position + 1]))
-            return 4;
-
-        if (current < 0x80)
-            return 1;
-
-        if (current < 0x800)
-            return 2;
-
-        return 3;
-    }
 }
