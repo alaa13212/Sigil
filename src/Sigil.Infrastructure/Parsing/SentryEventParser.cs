@@ -10,24 +10,24 @@ namespace Sigil.Infrastructure.Parsing;
 
 internal class SentryEventParser(IEnumerable<IEventEnricher> enrichers, JsonSerializerOptions jsonSerializerOptions) : IEventParser
 {
-    public async Task<List<ParsedEvent>> Parse(EventParsingContext context, string rawEnvelope, DateTime receivedAt)
+    public Task<List<ParsedEvent>> Parse(EventParsingContext context, string rawEnvelope, DateTime receivedAt)
     {
-        using var reader = new StringReader(rawEnvelope);
-        string envelopeHeaderLine = (await reader.ReadLineAsync())!;
+        int position = 0;
+        EnvelopeReader.TryReadLine(rawEnvelope, ref position, out string? envelopeHeaderLine);
 
         // Envelope header is not needed
-        _ = JsonSerializer.Deserialize<SentryEnvelopeHeader>(envelopeHeaderLine, jsonSerializerOptions);
+        _ = JsonSerializer.Deserialize<SentryEnvelopeHeader>(envelopeHeaderLine!, jsonSerializerOptions);
 
         List<ParsedEvent> events = [];
-        while (await reader.ReadLineAsync() is { } itemHeaderLine)
+        while (EnvelopeReader.TryReadLine(rawEnvelope, ref position, out string? itemHeaderLine))
         {
             var itemHeader = JsonSerializer.Deserialize<SentryEnvelopeItemHeader>(itemHeaderLine, jsonSerializerOptions)!;
-            string payloadLine = (await reader.ReadLineAsync())!;
+            string payload = ReadPayload(rawEnvelope, ref position, itemHeader.Length);
 
             if (itemHeader.Type == "event")
             {
-                var eventData = JsonSerializer.Deserialize<SentryEvent>(payloadLine, jsonSerializerOptions)!;
-                ParsedEvent parsedEvent = ConvertToParsedEvent(eventData, payloadLine);
+                var eventData = JsonSerializer.Deserialize<SentryEvent>(payload, jsonSerializerOptions)!;
+                ParsedEvent parsedEvent = ConvertToParsedEvent(eventData, payload);
                 parsedEvent.ReceivedAt = receivedAt;
 
                 foreach (var enricher in enrichers)
@@ -37,7 +37,18 @@ internal class SentryEventParser(IEnumerable<IEventEnricher> enrichers, JsonSeri
             }
         }
 
-        return events;
+        return Task.FromResult(events);
+    }
+
+    /// <summary>Reads the payload of an item by its declared length, or as one line when it has none or a wrong one.</summary>
+    private static string ReadPayload(string rawEnvelope, ref int position, int? length)
+    {
+        int start = position;
+        if (length is not null && EnvelopeReader.TrySkipPayload(rawEnvelope, ref position, length))
+            return rawEnvelope[start..position].TrimEnd('\r', '\n');
+
+        EnvelopeReader.TryReadLine(rawEnvelope, ref position, out string? line);
+        return line!;
     }
 
     private ParsedEvent ConvertToParsedEvent(SentryEvent eventData, string rawJson)

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Sigil.Application.Interfaces;
 using Sigil.Domain.Entities;
@@ -19,7 +20,7 @@ public class RawEnvelopeServiceTests(TestDatabaseFixture fixture)
         return dt;
     }
 
-    private static RawEnvelopeService Create(SigilDbContext ctx) => new(ctx, StubDateTime(), new FakeSigilMetrics());
+    private static RawEnvelopeService Create(SigilDbContext ctx) => new(ctx, StubDateTime(), new FakeSigilMetrics(), NullLogger<RawEnvelopeService>.Instance);
 
     private async Task<RawEnvelope> InsertEnvelopeAsync(SigilDbContext ctx, int projectId,
         string rawData = "{}", DateTime? receivedAt = null, string? error = null, DateTime? processedAt = null)
@@ -204,5 +205,25 @@ public class RawEnvelopeServiceTests(TestDatabaseFixture fixture)
         var updated2 = await verify.RawEnvelopes.FindAsync(e2.Id);
         updated1!.Error.Should().BeNull("e1 was retried");
         updated2!.Error.Should().Be("err2", "e2 was not retried");
+    }
+
+    [Fact]
+    public async Task BulkStore_DropsOnlyTheEnvelopeTheDatabaseRefuses()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var now = DateTime.UtcNow;
+
+        int stored = await Create(ctx).BulkStoreAsync(
+        [
+            (project.Id, "{\"before\":1}", now),
+            (project.Id, "{\"bad\":\"\0\"}", now),
+            (project.Id, "{\"after\":1}", now),
+        ]);
+
+        stored.Should().Be(2);
+        await using var verify = Ctx();
+        var saved = await verify.RawEnvelopes.Where(e => e.ProjectId == project.Id).Select(e => e.RawData).ToListAsync();
+        saved.Should().BeEquivalentTo("{\"before\":1}", "{\"after\":1}");
     }
 }

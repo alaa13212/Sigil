@@ -43,7 +43,8 @@ public class EnvelopeAuthorizeAttribute : Attribute, IAsyncAuthorizationFilter
             if (keyMatch.Success)
                 return keyMatch.Groups[1].Value;
         }
-        
-        return null;
+
+        // The JavaScript SDKs send the key in the query string, which spares browsers a CORS preflight
+        return request.Query["sentry_key"].FirstOrDefault();
     }
 }
