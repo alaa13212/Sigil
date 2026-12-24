@@ -1,10 +1,10 @@
 @page "/login"
 @using Sigil.Application.Models.Auth
-@using Sigil.Application.Models.Saml
+@using Sigil.Application.Models.IdentityProvider
 @layout SetupLayout
 @attribute [AllowAnonymous]
 @inject IAuthService AuthService
-@inject ISamlConnectionService SamlConnectionService
+@inject IIdentityProviderService IdentityProviderService
 @inject NavigationManager Navigation
 
 <PageTitle>Sign In — Sigil</PageTitle>
@@ -38,14 +38,14 @@
             <div class="divider">OR</div>
             <PasskeyLoginButton ReturnUrl="@ReturnUrl" />
 
-            @if (samlConnections.Count > 0)
+            @if (identityProviders.Count > 0)
             {
                 <div class="divider">OR</div>
                 <div class="space-y-2">
-                    @foreach (var connection in samlConnections)
+                    @foreach (var connection in identityProviders)
                     {
                         <button type="button" class="btn btn-outline w-full"
-                                @onclick="() => SignInWithSaml(connection)">
+                                @onclick="() => SignInWith(connection)">
                             Sign in with @((connection.DisplayName ?? connection.Name))
                         </button>
                     }
@@ -60,7 +60,7 @@
     [SupplyParameterFromQuery] public string? Error { get; set; }
     [SupplyParameterFromForm] private LoginRequest? Model { get; set; }
     private string? errorMessage;
-    private List<SamlLoginOptionResponse> samlConnections = [];
+    private List<IdentityProviderLoginOptionResponse> identityProviders = [];
 
     protected override async Task OnInitializedAsync()
     {
@@ -71,18 +71,18 @@
 
         try
         {
-            samlConnections = await SamlConnectionService.GetEnabledConnectionsAsync();
+            identityProviders = await IdentityProviderService.GetEnabledConnectionsAsync();
         }
         catch
         {
-            samlConnections = [];
+            identityProviders = [];
         }
     }
 
-    private void SignInWithSaml(SamlLoginOptionResponse connection)
+    private void SignInWith(IdentityProviderLoginOptionResponse connection)
     {
         string target = !string.IsNullOrEmpty(ReturnUrl) && ReturnUrl.StartsWith('/') ? ReturnUrl : "/";
-        Navigation.NavigateTo($"/saml/login/{connection.Id}?returnUrl={Uri.EscapeDataString(target)}", forceLoad: true);
+        Navigation.NavigateTo($"{IdentityProviderDefaults.LoginPath}/{connection.Id}?returnUrl={Uri.EscapeDataString(target)}", forceLoad: true);
     }
 
     private async Task LoginUser()

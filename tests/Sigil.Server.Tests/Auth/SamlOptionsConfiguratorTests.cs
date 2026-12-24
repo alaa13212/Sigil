@@ -1,8 +1,13 @@
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.Extensions.Options;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Sigil.Application.Interfaces;
+using Sigil.Server.Auth.IdentityProviders;
+using Sigil.Server.Auth.Oidc;
 using Sigil.Server.Auth.Saml;
 using Sustainsys.Saml2.AspNetCore2;
 
@@ -15,10 +20,11 @@ public class SamlOptionsConfiguratorTests
         var configService = Substitute.For<IAppConfigService>();
         configService.HostUrl.Returns(hostUrl);
 
-        var registry = new SamlConnectionRegistry(
+        var registry = new IdentityProviderRegistry(
             Substitute.For<IServiceScopeFactory>(),
             new Saml2OptionsCache(),
-            NullLogger<SamlConnectionRegistry>.Instance);
+            new OidcSchemeManager(Substitute.For<IAuthenticationSchemeProvider>(), new OptionsCache<OpenIdConnectOptions>()),
+            NullLogger<IdentityProviderRegistry>.Instance);
 
         return new SamlOptionsConfigurator(
             registry,
@@ -37,7 +43,7 @@ public class SamlOptionsConfiguratorTests
 
         options.SPOptions.ModulePath.Should().Be("/saml/sp");
         options.SPOptions.EntityId.Id.Should().Be("https://sigil.example.com/saml/sp");
-        options.SignInScheme.Should().Be("Saml2External");
+        options.SignInScheme.Should().Be("IdentityProvider.External");
     }
 
     [Fact]

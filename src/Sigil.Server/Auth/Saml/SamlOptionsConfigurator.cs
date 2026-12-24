@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 using Sigil.Application.Interfaces;
+using Sigil.Server.Auth.IdentityProviders;
 using Sustainsys.Saml2;
 using Sustainsys.Saml2.AspNetCore2;
 using Sustainsys.Saml2.Configuration;
@@ -9,7 +10,7 @@ using Sustainsys.Saml2.Metadata;
 namespace Sigil.Server.Auth.Saml;
 
 internal sealed class SamlOptionsConfigurator(
-    SamlConnectionRegistry registry,
+    IdentityProviderRegistry registry,
     IAppConfigService configService,
     IHttpContextAccessor httpContextAccessor,
     ILogger<SamlOptionsConfigurator> logger) : IConfigureNamedOptions<Saml2Options>
@@ -20,7 +21,7 @@ internal sealed class SamlOptionsConfigurator(
     {
         if (name != SamlConstants.Scheme) return;
 
-        options.SignInScheme = SamlConstants.ExternalScheme;
+        options.SignInScheme = IdentityProviderSchemes.External;
         options.SignOutScheme = IdentityConstants.ApplicationScheme;
         options.SPOptions.ModulePath = SamlConstants.ModulePath;
         options.SPOptions.EntityId = new EntityId(GetEntityId());
@@ -32,7 +33,7 @@ internal sealed class SamlOptionsConfigurator(
             options.IdentityProviders.Remove(existing.EntityId);
         }
 
-        foreach (var connection in registry.Current.Connections)
+        foreach (var connection in registry.Current.SamlConnections)
         {
             try
             {

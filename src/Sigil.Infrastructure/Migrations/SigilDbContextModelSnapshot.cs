@@ -655,6 +655,149 @@ namespace Sigil.infrastructure.Migrations
                     b.ToTable("ExternalIssueLinks");
                 });
 
+            modelBuilder.Entity("Sigil.Domain.Entities.IdentityProviderConnection", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ClientId")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DefaultTeamName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("DisplayName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("EmailClaimType")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("EncryptedClientSecret")
+                        .HasColumnType("text");
+
+                    b.Property<string>("EntityId")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("GroupsClaimType")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<bool>("IsEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Issuer")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("MetadataUrl")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("MetadataXml")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("NameClaimType")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("ProviderType")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("RefreshError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime?>("RefreshedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Scopes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("IdentityProviderConnections", (string)null);
+                });
+
+            modelBuilder.Entity("Sigil.Domain.Entities.IdentityProviderGroupMapping", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("GrantsGlobalAdmin")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("GroupName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid>("IdentityProviderConnectionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Role")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("TeamName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IdentityProviderConnectionId");
+
+                    b.ToTable("IdentityProviderGroupMappings", (string)null);
+                });
+
+            modelBuilder.Entity("Sigil.Domain.Entities.IdentityProviderLink", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AdminConnectionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ConnectionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Groups")
+                        .HasColumnType("text");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Subject")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.HasKey("UserId");
+
+                    b.HasIndex("ConnectionId");
+
+                    b.ToTable("IdentityProviderLinks", (string)null);
+                });
+
             modelBuilder.Entity("Sigil.Domain.Entities.IngestionSpike", b =>
                 {
                     b.Property<int>("Id")
@@ -1203,104 +1346,6 @@ namespace Sigil.infrastructure.Migrations
                     b.ToTable("Releases");
                 });
 
-            modelBuilder.Entity("Sigil.Domain.Entities.SamlConnection", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("DefaultTeamName")
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)");
-
-                    b.Property<string>("DisplayName")
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)");
-
-                    b.Property<string>("EmailClaimType")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)");
-
-                    b.Property<string>("EntityId")
-                        .IsRequired()
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
-
-                    b.Property<string>("GroupsClaimType")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)");
-
-                    b.Property<bool>("IsEnabled")
-                        .HasColumnType("boolean");
-
-                    b.Property<string>("MetadataError")
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)");
-
-                    b.Property<DateTime?>("MetadataFetchedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("MetadataUrl")
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)");
-
-                    b.Property<string>("MetadataXml")
-                        .HasColumnType("text");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)");
-
-                    b.Property<string>("NameClaimType")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)");
-
-                    b.Property<DateTime>("UpdatedAt")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.HasKey("Id");
-
-                    b.ToTable("SamlConnections", (string)null);
-                });
-
-            modelBuilder.Entity("Sigil.Domain.Entities.SamlGroupMapping", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<bool>("GrantsGlobalAdmin")
-                        .HasColumnType("boolean");
-
-                    b.Property<string>("GroupName")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)");
-
-                    b.Property<int>("Role")
-                        .HasColumnType("integer");
-
-                    b.Property<Guid>("SamlConnectionId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("TeamName")
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("SamlConnectionId");
-
-                    b.ToTable("SamlGroupMappings", (string)null);
-                });
-
             modelBuilder.Entity("Sigil.Domain.Entities.SharedIssueLink", b =>
                 {
                     b.Property<Guid>("Token")
@@ -1568,15 +1613,15 @@ namespace Sigil.infrastructure.Migrations
                     b.Property<int>("TeamId")
                         .HasColumnType("integer");
 
+                    b.Property<Guid?>("IdentityProviderConnectionId")
+                        .HasColumnType("uuid");
+
                     b.Property<int>("Role")
                         .HasColumnType("integer");
 
-                    b.Property<Guid?>("SamlConnectionId")
-                        .HasColumnType("uuid");
-
                     b.HasKey("UserId", "TeamId");
 
-                    b.HasIndex("SamlConnectionId");
+                    b.HasIndex("IdentityProviderConnectionId");
 
                     b.HasIndex("TeamId");
 
@@ -1677,22 +1722,6 @@ namespace Sigil.infrastructure.Migrations
                     b.Property<bool>("PhoneNumberConfirmed")
                         .HasColumnType("boolean");
 
-                    b.Property<Guid?>("SamlAdminConnectionId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("SamlConnectionId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("SamlGroups")
-                        .HasColumnType("text");
-
-                    b.Property<string>("SamlNameId")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
-
-                    b.Property<int>("SamlStatus")
-                        .HasColumnType("integer");
-
                     b.Property<string>("SecurityStamp")
                         .HasColumnType("text");
 
@@ -1714,8 +1743,6 @@ namespace Sigil.infrastructure.Migrations
                     b.HasIndex("NormalizedUserName")
                         .IsUnique()
                         .HasDatabaseName("UserNameIndex");
-
-                    b.HasIndex("SamlConnectionId");
 
                     b.ToTable("Users", (string)null);
                 });
@@ -2022,6 +2049,35 @@ namespace Sigil.infrastructure.Migrations
                     b.Navigation("Issue");
                 });
 
+            modelBuilder.Entity("Sigil.Domain.Entities.IdentityProviderGroupMapping", b =>
+                {
+                    b.HasOne("Sigil.Domain.Entities.IdentityProviderConnection", "IdentityProviderConnection")
+                        .WithMany("GroupMappings")
+                        .HasForeignKey("IdentityProviderConnectionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("IdentityProviderConnection");
+                });
+
+            modelBuilder.Entity("Sigil.Domain.Entities.IdentityProviderLink", b =>
+                {
+                    b.HasOne("Sigil.Domain.Entities.IdentityProviderConnection", "Connection")
+                        .WithMany("Links")
+                        .HasForeignKey("ConnectionId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Sigil.Domain.Entities.User", "User")
+                        .WithOne("IdentityProviderLink")
+                        .HasForeignKey("Sigil.Domain.Entities.IdentityProviderLink", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Connection");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("Sigil.Domain.Entities.IngestionSpike", b =>
                 {
                     b.HasOne("Sigil.Domain.Entities.Project", "Project")
@@ -2226,17 +2282,6 @@ namespace Sigil.infrastructure.Migrations
                     b.Navigation("Project");
                 });
 
-            modelBuilder.Entity("Sigil.Domain.Entities.SamlGroupMapping", b =>
-                {
-                    b.HasOne("Sigil.Domain.Entities.SamlConnection", "SamlConnection")
-                        .WithMany("GroupMappings")
-                        .HasForeignKey("SamlConnectionId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("SamlConnection");
-                });
-
             modelBuilder.Entity("Sigil.Domain.Entities.SharedIssueLink", b =>
                 {
                     b.HasOne("Sigil.Domain.Entities.User", "CreatedBy")
@@ -2302,9 +2347,9 @@ namespace Sigil.infrastructure.Migrations
 
             modelBuilder.Entity("Sigil.Domain.Entities.TeamMembership", b =>
                 {
-                    b.HasOne("Sigil.Domain.Entities.SamlConnection", null)
+                    b.HasOne("Sigil.Domain.Entities.IdentityProviderConnection", null)
                         .WithMany()
-                        .HasForeignKey("SamlConnectionId")
+                        .HasForeignKey("IdentityProviderConnectionId")
                         .OnDelete(DeleteBehavior.Cascade);
 
                     b.HasOne("Sigil.Domain.Entities.Team", "Team")
@@ -2333,16 +2378,6 @@ namespace Sigil.infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Project");
-                });
-
-            modelBuilder.Entity("Sigil.Domain.Entities.User", b =>
-                {
-                    b.HasOne("Sigil.Domain.Entities.SamlConnection", "SamlConnection")
-                        .WithMany("Users")
-                        .HasForeignKey("SamlConnectionId")
-                        .OnDelete(DeleteBehavior.SetNull);
-
-                    b.Navigation("SamlConnection");
                 });
 
             modelBuilder.Entity("Sigil.Domain.Entities.UserIssueState", b =>
@@ -2404,6 +2439,13 @@ namespace Sigil.infrastructure.Migrations
                     b.Navigation("Events");
                 });
 
+            modelBuilder.Entity("Sigil.Domain.Entities.IdentityProviderConnection", b =>
+                {
+                    b.Navigation("GroupMappings");
+
+                    b.Navigation("Links");
+                });
+
             modelBuilder.Entity("Sigil.Domain.Entities.Issue", b =>
                 {
                     b.Navigation("Activities");
@@ -2436,13 +2478,6 @@ namespace Sigil.infrastructure.Migrations
                     b.Navigation("SourceMaps");
                 });
 
-            modelBuilder.Entity("Sigil.Domain.Entities.SamlConnection", b =>
-                {
-                    b.Navigation("GroupMappings");
-
-                    b.Navigation("Users");
-                });
-
             modelBuilder.Entity("Sigil.Domain.Entities.SourceCodeProvider", b =>
                 {
                     b.Navigation("Repositories");
@@ -2467,6 +2502,8 @@ namespace Sigil.infrastructure.Migrations
 
             modelBuilder.Entity("Sigil.Domain.Entities.User", b =>
                 {
+                    b.Navigation("IdentityProviderLink");
+
                     b.Navigation("Passkeys");
 
                     b.Navigation("TeamMemberships");
