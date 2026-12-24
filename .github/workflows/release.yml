@@ -11,6 +11,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      # Before the image, so a failure here leaves nothing published
+      - name: Build CLI
+        run: deploy/build-cli.sh "${GITHUB_REF_NAME#v}" cli
+
       # Docker build
       - uses: docker/setup-buildx-action@v3
 
@@ -38,3 +47,4 @@ jobs:
             deploy/docker-compose.yml
             deploy/.env.example
             deploy/install.sh
+            cli/*

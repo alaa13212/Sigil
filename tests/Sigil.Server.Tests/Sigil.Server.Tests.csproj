@@ -23,6 +23,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Sigil.Cli\Sigil.Cli.csproj" />
     <ProjectReference Include="..\..\src\Sigil.Server\Sigil.Server.csproj" />
   </ItemGroup>
 
