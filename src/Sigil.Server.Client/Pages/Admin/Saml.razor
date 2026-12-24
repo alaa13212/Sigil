@@ -112,7 +112,13 @@
                     <div class="card bg-base-100">
                         <div class="card-body p-4 flex flex-row items-center justify-between gap-4">
                             <div class="min-w-0">
-                                <div class="font-semibold">@(user.DisplayName ?? user.Email)</div>
+                                <div class="flex items-center gap-2 flex-wrap">
+                                    <span class="font-semibold">@(user.DisplayName ?? user.Email)</span>
+                                    @if (user.IsExistingAccount)
+                                    {
+                                        <span class="badge badge-sm badge-warning">Existing account</span>
+                                    }
+                                </div>
                                 <div class="text-xs opacity-60 break-all">@user.Email</div>
                                 <div class="text-xs opacity-60">
                                     @if (!string.IsNullOrEmpty(user.ConnectionName))
@@ -121,6 +127,12 @@
                                     }
                                     <span>requested @user.CreatedAt.ToString("yyyy-MM-dd HH:mm") UTC</span>
                                 </div>
+                                @if (user.IsExistingAccount)
+                                {
+                                    <div class="text-xs text-warning mt-1">
+                                        This email already belongs to a Sigil account. Approving lets this identity provider sign in to it with all of its current access.
+                                    </div>
+                                }
                             </div>
                             <div class="flex gap-1 shrink-0">
                                 <button class="btn btn-primary btn-xs" @onclick="() => Approve(user)">Approve</button>

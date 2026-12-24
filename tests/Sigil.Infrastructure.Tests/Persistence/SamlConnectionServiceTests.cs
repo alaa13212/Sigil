@@ -222,6 +222,34 @@ public class SamlConnectionServiceTests(TestDatabaseFixture fixture)
         endpoints.AcsUrl.Should().Be("https://sigil.example.com/saml/sp/Acs");
     }
 
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("hash", true)]
+    public async Task GetPendingUsersAsync_FlagsAccountsThatExistedBefore(string? passwordHash, bool expected)
+    {
+        var service = CreateService();
+        var email = $"pending_{Guid.NewGuid():N}@example.com";
+        var user = new User
+        {
+            Id = Guid.NewGuid(),
+            UserName = email,
+            Email = email,
+            PasswordHash = passwordHash,
+            CreatedAt = DateTime.UtcNow,
+            SamlStatus = SamlUserStatus.Pending
+        };
+
+        await using (var scope = BuildProvider().CreateAsyncScope())
+        {
+            var ctx = scope.ServiceProvider.GetRequiredService<SigilDbContext>();
+            ctx.Users.Add(user);
+            await ctx.SaveChangesAsync();
+        }
+
+        var pending = await service.GetPendingUsersAsync();
+        pending.Single(p => p.UserId == user.Id).IsExistingAccount.Should().Be(expected);
+    }
+
     [Fact]
     public async Task GetPendingUsersAsync_ReturnsPendingSamlUsers()    {
         var provider = BuildProvider();

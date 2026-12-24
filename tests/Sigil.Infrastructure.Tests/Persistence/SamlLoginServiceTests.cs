@@ -221,6 +221,95 @@ public class SamlLoginServiceTests(TestDatabaseFixture fixture)
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CompleteLoginAsync_OtherConnection_IsRejectedAndLeavesLinkUntouched(bool approved)
+    {
+        var owner = await CreateConnectionAsync();
+        var other = await CreateConnectionAsync(defaultTeam: $"team_{Guid.NewGuid():N}");
+        var email = $"{Guid.NewGuid():N}@example.com";
+
+        var first = await CompleteLoginAsync(owner, Assertion(email));
+        if (approved) await ApproveAsync(first.UserId!.Value);
+
+        var result = await CompleteLoginAsync(other, Assertion(email, "admins"));
+
+        result.Status.Should().Be(SamlLoginStatus.Rejected);
+        (await GetMembershipsAsync(first.UserId!.Value)).Should().BeEmpty();
+
+        await using var scope = BuildProvider().CreateAsyncScope();
+        var user = await scope.ServiceProvider.GetRequiredService<SigilDbContext>().Users.FirstAsync(u => u.Id == first.UserId);
+        user.SamlConnectionId.Should().Be(owner.Id);
+        user.SamlGroups.Should().BeNull();
+        user.SamlStatus.Should().Be(approved ? SamlUserStatus.Approved : SamlUserStatus.Pending);
+    }
+
+    [Fact]
+    public async Task CompleteLoginAsync_ApprovedConnectionDeleted_RequiresNewApproval()
+    {
+        var old = await CreateConnectionAsync();
+        var replacement = await CreateConnectionAsync();
+        var email = $"{Guid.NewGuid():N}@example.com";
+        var first = await CompleteLoginAsync(old, Assertion(email));
+        await ApproveAsync(first.UserId!.Value);
+
+        await using (var scope = BuildProvider().CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<SigilDbContext>()
+                .SamlConnections.Where(c => c.Id == old.Id).ExecuteDeleteAsync();
+        }
+
+        (await CompleteLoginAsync(replacement, Assertion(email))).Status.Should().Be(SamlLoginStatus.Pending);
+    }
+
+    [Fact]
+    public async Task CompleteLoginAsync_DistinguishedNameGroup_MatchesOnlyAsAWhole()
+    {
+        const string dn = "CN=Devs,OU=Admins,DC=example,DC=com";
+        var team = $"team_{Guid.NewGuid():N}";
+        var fragmentTeam = $"team_{Guid.NewGuid():N}";
+        var connection = await CreateConnectionAsync(
+        [
+            new SamlGroupMappingRequest(dn, team),
+            new SamlGroupMappingRequest("OU=Admins", fragmentTeam)
+        ]);
+        var email = $"{Guid.NewGuid():N}@example.com";
+        var first = await CompleteLoginAsync(connection, Assertion(email, dn));
+        await ApproveAsync(first.UserId!.Value);
+
+        await CompleteLoginAsync(connection, Assertion(email, dn));
+
+        var expected = await GetTeamAsync(team);
+        (await GetMembershipsAsync(first.UserId!.Value)).Should().ContainSingle().Which.TeamId.Should().Be(expected.Id);
+    }
+
+    [Theory]
+    [InlineData("groups", true)]
+    [InlineData("memberOf", false)]
+    public async Task CompleteLoginAsync_RolesClaim_IsOnlyAFallbackForTheDefaultClaimType(string claimType, bool grants)
+    {
+        var connection = await CreateConnectionAsync([new SamlGroupMappingRequest("devs", $"team_{Guid.NewGuid():N}")]);
+        await using (var scope = BuildProvider().CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<SigilDbContext>().SamlConnections
+                .Where(c => c.Id == connection.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.GroupsClaimType, claimType));
+        }
+
+        var assertion = new SamlAssertion(new Dictionary<string, IReadOnlyList<string>>
+        {
+            ["email"] = [$"{Guid.NewGuid():N}@example.com"],
+            ["roles"] = ["devs"]
+        });
+        var first = await CompleteLoginAsync(connection, assertion);
+        await ApproveAsync(first.UserId!.Value);
+
+        await CompleteLoginAsync(connection, assertion);
+
+        (await GetMembershipsAsync(first.UserId!.Value)).Should().HaveCount(grants ? 1 : 0);
+    }
+
     [Fact]
     public async Task CompleteLoginAsync_RejectedUser_IsDenied()
     {

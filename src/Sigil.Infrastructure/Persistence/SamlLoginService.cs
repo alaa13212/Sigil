@@ -33,9 +33,11 @@ internal class SamlLoginService(
         System.Security.Claims.ClaimTypes.Name
     ];
 
+    private const string DefaultGroupsClaimType = "groups";
+
     private static readonly string[] GroupClaimTypes =
     [
-        "groups",
+        DefaultGroupsClaimType,
         "roles",
         "group",
         "http://schemas.microsoft.com/ws/2008/06/identity/claims/roles"
@@ -73,7 +75,12 @@ internal class SamlLoginService(
         if (user.SamlStatus == SamlUserStatus.Rejected)
             return new SamlLoginResult(SamlLoginStatus.Rejected, user.Id, "Access to Sigil has been denied for this account.");
 
-        if (user.SamlStatus != SamlUserStatus.Approved)
+        // Approval is granted for one connection. Another identity provider asserting the same
+        // email address must not be able to take over, or re-request, that account.
+        if (user.SamlConnectionId is not null && user.SamlConnectionId != connectionId)
+            return new SamlLoginResult(SamlLoginStatus.Rejected, user.Id, "This account is linked to a different sign-in connection.");
+
+        if (user.SamlStatus != SamlUserStatus.Approved || user.SamlConnectionId is null)
         {
             await MarkPendingAsync(user.Id, connectionId, nameId);
             return new SamlLoginResult(SamlLoginStatus.Pending, user.Id, "Your account is waiting for administrator approval.");
@@ -315,25 +322,28 @@ internal class SamlLoginService(
 
     private static IReadOnlyCollection<string> GetGroups(SamlAssertion assertion, SamlConnection connection)
     {
-        var groups = new List<string>();
+        var configured = connection.GroupsClaimType;
 
-        foreach (var claimType in new[] { connection.GroupsClaimType }.Concat(GroupClaimTypes))
+        // The well-known alternatives only apply while the claim type is left at its default. An
+        // explicitly configured claim type is the only source of groups.
+        var claimTypes = string.IsNullOrWhiteSpace(configured) || configured == DefaultGroupsClaimType
+            ? GroupClaimTypes
+            : [configured];
+
+        foreach (var claimType in claimTypes)
         {
-            if (string.IsNullOrWhiteSpace(claimType)) continue;
             if (!assertion.Claims.TryGetValue(claimType, out var values) || values is null) continue;
 
-            foreach (var value in values)
-            {
-                if (string.IsNullOrWhiteSpace(value)) continue;
+            // Values are never split: distinguished names contain commas.
+            var groups = values
+                .Where(v => !string.IsNullOrWhiteSpace(v))
+                .Select(v => v.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
 
-                foreach (var part in value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                {
-                    if (!groups.Contains(part, StringComparer.OrdinalIgnoreCase))
-                        groups.Add(part);
-                }
-            }
+            if (groups.Count > 0) return groups;
         }
 
-        return groups;
+        return [];
     }
 }

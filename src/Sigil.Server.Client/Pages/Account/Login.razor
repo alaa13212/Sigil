@@ -57,6 +57,7 @@
 
 @code {
     [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
+    [SupplyParameterFromQuery] public string? Error { get; set; }
     [SupplyParameterFromForm] private LoginRequest? Model { get; set; }
     private string? errorMessage;
     private List<SamlLoginOptionResponse> samlConnections = [];
@@ -64,6 +65,9 @@
     protected override async Task OnInitializedAsync()
     {
         Model ??= new LoginRequest();
+
+        if (!string.IsNullOrEmpty(Error))
+            errorMessage = "Single sign-on failed. Try again or contact your administrator.";
 
         try
         {

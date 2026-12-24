@@ -42,7 +42,7 @@ public class SamlConnectionsController(
         await RefreshMetadataIfConfigured(created);
         await registry.RefreshAsync();
 
-        return CreatedAtAction(nameof(List), created);
+        return CreatedAtAction(nameof(List), await connectionService.GetConnectionAsync(created.Id) ?? created);
     }
 
     [Authorize(Policy = SigilPermissions.CanAccessAdmin)]
@@ -58,7 +58,7 @@ public class SamlConnectionsController(
         await RefreshMetadataIfConfigured(updated);
         await registry.RefreshAsync();
 
-        return Ok(updated);
+        return Ok(await connectionService.GetConnectionAsync(id) ?? updated);
     }
 
     [Authorize(Policy = SigilPermissions.CanAccessAdmin)]

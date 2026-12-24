@@ -194,7 +194,12 @@ internal class SamlConnectionService(
                 u.Email ?? "",
                 u.DisplayName,
                 u.SamlConnection != null ? u.SamlConnection.Name : null,
-                u.CreatedAt))
+                u.CreatedAt,
+                u.PasswordHash != null
+                    || u.LastLogin != null
+                    || u.Passkeys.Any()
+                    || u.TeamMemberships.Any()
+                    || dbContext.UserRoles.Any(r => r.UserId == u.Id)))
             .ToListAsync();
     }
 

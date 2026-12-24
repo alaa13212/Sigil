@@ -64,7 +64,8 @@ public record SamlPendingUserResponse(
     string Email,
     string? DisplayName,
     string? ConnectionName,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    bool IsExistingAccount);
 
 public record SamlAssertion(IReadOnlyDictionary<string, IReadOnlyList<string>> Claims);
 
