@@ -1,0 +1,151 @@
+@* Open issues to look at first, across every project the reader can see. *@
+@using Sigil.Application.Models.Issues
+@inject IIssueInboxService InboxService
+
+<section class="panel overflow-hidden mb-5" aria-labelledby="inbox-title">
+    <div class="flex flex-wrap items-center gap-x-6 px-4 border-b border-line">
+        <h2 id="inbox-title" class="font-semibold py-2.5">Needs attention</h2>
+        <div class="flex gap-5 overflow-x-auto" role="group" aria-label="Show">
+            @foreach (var (view, label, hint, _) in Views)
+            {
+                var isActive = view == _view;
+                <button type="button" title="@hint" aria-pressed="@(isActive ? "true" : "false")" @onclick="() => SelectAsync(view)"
+                        class="py-2.5 border-b-2 font-medium whitespace-nowrap cursor-pointer transition-colors @(isActive ? "border-base-content" : "border-transparent text-muted hover:text-base-content")">
+                    @label
+                    @if (_inbox is not null)
+                    {
+                        <span class="ml-1 text-xs font-normal text-muted tabular-nums">@_inbox.Counts.GetValueOrDefault(view).ToString("N0")</span>
+                    }
+                </button>
+            }
+        </div>
+    </div>
+
+    @if (_failed)
+    {
+        <div class="flex items-center justify-between gap-3 px-4 py-3">
+            <span class="text-error">Could not load these issues.</span>
+            <button type="button" class="btn btn-sm" @onclick="LoadAsync">Retry</button>
+        </div>
+    }
+    else if (_inbox is null)
+    {
+        <div class="px-4 py-5 space-y-5" role="status" aria-label="Loading">
+            <div class="skeleton-line w-2/3"></div>
+            <div class="skeleton-line w-1/2"></div>
+            <div class="skeleton-line w-3/5"></div>
+        </div>
+    }
+    else if (_inbox.Items.Count == 0)
+    {
+        <p class="flex items-center gap-2 px-4 py-5 text-muted">
+            <Icon Name="circle-check" Class="size-4 text-success" />@Views.First(v => v.View == _view).Empty
+        </p>
+    }
+    else
+    {
+        <table class="table table-sm table-fixed transition-opacity @(_loading ? "opacity-60" : "")" aria-busy="@(_loading ? "true" : "false")">
+            <colgroup>
+                <col />
+                <col class="w-44 max-md:hidden" />
+                <col class="w-24" />
+                <col class="w-28 max-sm:hidden" />
+            </colgroup>
+            <thead class="sr-only">
+                <tr><th>Issue</th><th class="max-md:hidden">Project</th><th>Events, last 24 hours</th><th class="max-sm:hidden">Seen</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var issue in _inbox.Items)
+                {
+                    <tr @key="issue.Id" class="relative hover:bg-base-content/4">
+                        <td class="pl-4!">
+                            <a href="/projects/@issue.ProjectId/issues/@issue.Id" class="stretched-link flex items-center gap-2 min-w-0">
+                                <SeverityBadge Level="issue.Level" />
+                                <span class="truncate" title="@issue.Culprit">
+                                    <span class="font-semibold mr-1">@(issue.ExceptionType ?? issue.Title ?? "No message")</span>
+                                    @if (issue.ExceptionType is not null)
+                                    {
+                                        <span class="text-muted">@issue.Title</span>
+                                    }
+                                </span>
+                            </a>
+                            <span class="md:hidden text-muted text-[0.8125rem]">@issue.ProjectName</span>
+                        </td>
+                        <td class="text-muted truncate max-md:hidden">@issue.ProjectName</td>
+                        <td class="text-right whitespace-nowrap" title="Events in the last 24 hours">
+                            <span class="font-medium">@issue.RecentEvents.ToString("N0")</span> <span class="text-muted">/ 24h</span>
+                        </td>
+                        <td class="text-right pr-4! text-muted max-sm:hidden"><RelativeTime Value="@(_view == IssueInboxView.New ? issue.FirstSeen : issue.LastSeen)" /></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        @if (_limit == InitialLimit && _inbox.Counts.GetValueOrDefault(_view) > _inbox.Items.Count)
+        {
+            <button type="button" class="w-full py-2 border-t border-line text-muted hover:text-base-content hover:bg-base-content/4 cursor-pointer" @onclick="ShowMoreAsync">Show more</button>
+        }
+    }
+</section>
+
+@code {
+    private const int InitialLimit = 5;
+    private const int ExpandedLimit = 25;
+
+    private static readonly (IssueInboxView View, string Label, string Hint, string Empty)[] Views =
+    [
+        (IssueInboxView.Active, "Most active", "Open issues with the most events in the last 24 hours", "No open issue received events in the last 24 hours."),
+        (IssueInboxView.New, "New", "Open issues first seen in the last 7 days", "No new issues in the last 7 days."),
+        (IssueInboxView.Regressed, "Regressed", "Issues that came back after they were resolved", "No resolved issue has come back."),
+        (IssueInboxView.Mine, "Assigned to me", "Open issues you own", "No open issue is assigned to you."),
+    ];
+
+    private IssueInboxView _view = IssueInboxView.Active;
+    private IssueInboxResponse? _inbox;
+    private int _limit = InitialLimit;
+    private bool _loading;
+    private bool _failed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+
+        // Opens on the first view that has something to show
+        if (_inbox is { Items.Count: 0 } && Views.FirstOrDefault(v => _inbox.Counts.GetValueOrDefault(v.View) > 0) is { Label: not null } filled)
+            await SelectAsync(filled.View);
+    }
+
+    private Task SelectAsync(IssueInboxView view)
+    {
+        _view = view;
+        _limit = InitialLimit;
+        return LoadAsync();
+    }
+
+    private Task ShowMoreAsync()
+    {
+        _limit = ExpandedLimit;
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var view = _view;
+        _loading = true;
+        try
+        {
+            var inbox = await InboxService.GetInboxAsync(view, Guid.Empty, _limit);
+            if (view != _view) return; // another view was chosen meanwhile
+
+            _inbox = inbox;
+            _failed = false;
+        }
+        catch (HttpRequestException)
+        {
+            _failed = true;
+        }
+        finally
+        {
+            if (view == _view) _loading = false;
+        }
+    }
+}

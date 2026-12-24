@@ -217,6 +217,25 @@ public class EventQueryTests(TestDatabaseFixture fixture)
         result.Items.Should().ContainSingle().Which.Message.Should().Be("Gateway timeout after 30s");
     }
 
+    [Theory]
+    [InlineData("100%", "Disk at 100% usage")]
+    [InlineData("user_id", "Missing user_id")]
+    [InlineData("\\", "Path C:\\temp is gone")]
+    public async Task Search_TakesWildcardCharactersLiterally(string search, string expected)
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        string[] messages = ["Disk at 100% usage", "Missing user_id", "Path C:\\temp is gone", "Took 1000 ms for userXid"];
+        foreach (var (i, message) in messages.Index())
+            await TestHelper.CreateEventAsync(ctx, project.Id, issue.Id, timestamp: Anchor.AddMinutes(i), message: message);
+        var service = Create(ctx);
+
+        var result = await service.SearchEventsAsync(project.Id, new EventQueryParams { Search = search });
+
+        result.Items.Should().ContainSingle().Which.Message.Should().Be(expected);
+    }
+
     [Fact]
     public async Task Search_MatchesTheExceptionType()
     {

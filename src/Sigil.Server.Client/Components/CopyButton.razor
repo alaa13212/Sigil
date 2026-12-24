@@ -1,6 +1,6 @@
 @inject IJSRuntime JS
 
-<button type="button" class="@Class" @onclick="Copy" title="@Label" aria-label="@(_copied ? "Copied" : Label)">
+<button type="button" class="@Class" @onclick="Copy" title="@(Title ?? Label)" aria-label="@(_copied ? "Copied" : Label)">
     <Icon Name="@(_copied ? "check" : "copy")" Class="size-3.5" />
     @if (!IconOnly)
     {
@@ -11,8 +11,16 @@
 @code {
     private static readonly TimeSpan FeedbackDuration = TimeSpan.FromSeconds(2);
 
-    [Parameter, EditorRequired] public string? Text { get; set; }
+    [Parameter] public string? Text { get; set; }
+
+    /// <summary>Fetches the text when the button is pressed, for content too large to load up front.</summary>
+    [Parameter] public Func<Task<string?>>? LoadText { get; set; }
+
     [Parameter] public string Label { get; set; } = "Copy";
+
+    /// <summary>Longer explanation shown on hover, when the label is not enough.</summary>
+    [Parameter] public string? Title { get; set; }
+
     [Parameter] public string Class { get; set; } = "btn btn-ghost btn-xs";
     [Parameter] public bool IconOnly { get; set; }
 
@@ -21,12 +29,18 @@
 
     private async Task Copy()
     {
-        if (string.IsNullOrEmpty(Text)) return;
+        var text = LoadText is null ? Text : await LoadText();
+        if (string.IsNullOrEmpty(text) && LoadText is null) return;
 
         try
         {
-            await JS.InvokeVoidAsync("navigator.clipboard.writeText", Text);
-            _copied = true;
+            if (string.IsNullOrEmpty(text))
+                _failed = true;
+            else
+            {
+                await JS.InvokeVoidAsync("navigator.clipboard.writeText", text);
+                _copied = true;
+            }
         }
         catch (JSException)
         {

@@ -32,7 +32,20 @@ public record EventDetailResponse(
     List<TagSummary> Tags,
     Dictionary<string, string>? Extra,
     List<ExceptionResponse>? Exceptions = null,
-    bool HasSourceMaps = false);
+    bool HasSourceMaps = false,
+    EventRequestResponse? Request = null,
+    List<EventContextResponse>? Contexts = null);
+
+/// <summary>HTTP request the application was serving. Headers that carry credentials have their value hidden.</summary>
+public record EventRequestResponse(
+    string? Method,
+    string? Url,
+    string? QueryString,
+    List<TagSummary> Headers,
+    string? Body);
+
+/// <summary>A named group of values the SDK reports about its surroundings, such as "os" or "browser".</summary>
+public record EventContextResponse(string Name, List<TagSummary> Values);
 
 public record IssueEventDetailResponse(
     EventDetailResponse Event,

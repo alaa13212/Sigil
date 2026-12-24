@@ -9,9 +9,9 @@
 @inject IBadgeService BadgeService
 @inject NavigationManager Navigation
 
-<PageTitle>Projects — Sigil</PageTitle>
+<PageTitle>Overview — Sigil</PageTitle>
 
-<PageHeader Title="Projects">
+<PageHeader Title="Overview">
     <AuthorizeView Roles="Admin">
         <a href="/projects/create" class="btn btn-sm btn-primary"><Icon Name="plus" />Create project</a>
     </AuthorizeView>
@@ -47,6 +47,8 @@ else if (_projects.Count == 0)
 }
 else
 {
+    <IssueInbox />
+
     <EventActivityPanel Data="_activity" Failed="_activityFailed" Retry="LoadActivityAsync" View="ChartView" ViewChanged="OnChartViewChanged" />
 
     <div class="panel overflow-hidden">

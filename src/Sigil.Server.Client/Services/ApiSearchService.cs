@@ -12,4 +12,10 @@ public class ApiSearchService(HttpClient http) : ISearchService
         return await http.GetFromJsonAsync<SearchResultsResponse>(url)
                ?? new SearchResultsResponse([], [], []);
     }
+
+    public async Task<List<TagSuggestion>> SuggestTagsAsync(int projectId, string? key, string? prefix)
+    {
+        var url = $"api/projects/{projectId}/tag-suggestions?key={Uri.EscapeDataString(key ?? "")}&prefix={Uri.EscapeDataString(prefix ?? "")}";
+        return await http.GetFromJsonAsync<List<TagSuggestion>>(url) ?? [];
+    }
 }

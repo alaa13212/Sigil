@@ -1,10 +1,38 @@
 @using Sigil.Application.Models.Events
 @inject ITagValueFormatter TagValueFormatter
 
-<div class="grid gap-4 xl:grid-cols-2 items-start">
+<div class="xl:columns-2 gap-4">
+    @if (EventDetail.Request is { } request)
+    {
+        <section class="@CardClass">
+            <h2 class="font-semibold mb-2">Request</h2>
+            <p class="font-mono text-[0.8125rem] break-all"><span class="font-semibold">@request.Method</span> @request.Url</p>
+            @if (request.QueryString is { } query)
+            {
+                <h3 class="@SubheadingClass">Query string</h3>
+                <p class="font-mono text-[0.8125rem] break-all">@query</p>
+            }
+            @if (request.Body is { } body)
+            {
+                <h3 class="@SubheadingClass">Body</h3>
+                <pre class="max-h-72 overflow-auto rounded-field border border-line bg-base-300 px-3 py-2 font-mono text-xs whitespace-pre-wrap break-words" tabindex="0">@body</pre>
+            }
+            @if (request.Headers.Count > 0)
+            {
+                <details class="group mt-3">
+                    <summary class="flex items-center gap-1.5 cursor-pointer list-none text-muted hover:text-base-content">
+                        <Icon Name="chevron-right" Class="size-3.5 transition-transform group-open:rotate-90" />
+                        @request.Headers.Count @(request.Headers.Count == 1 ? "header" : "headers")
+                    </summary>
+                    <div class="mt-2">@Rows(request.Headers.Select(h => (h.Key, h.Value)))</div>
+                </details>
+            }
+        </section>
+    }
+
     @if (EventDetail.Tags.Count > 0)
     {
-        <section class="panel p-4 min-w-0">
+        <section class="@CardClass">
             <h2 class="font-semibold mb-2">Tags</h2>
             <dl class="@ListClass">
                 @foreach (var tag in EventDetail.Tags.OrderBy(t => t.Key))
@@ -25,59 +53,76 @@
         </section>
     }
 
-    @foreach (var (title, rows) in Sections())
+    @if (UserRows() is { Count: > 0 } userRows)
     {
-        <section class="panel p-4 min-w-0">
-            <h2 class="font-semibold mb-2">@title</h2>
-            <dl class="@ListClass">
-                @foreach (var (key, value) in rows)
-                {
-                    <dt class="@KeyClass">@key</dt>
-                    <dd class="@ValueClass">@value</dd>
-                }
-            </dl>
+        <section class="@CardClass">
+            <h2 class="font-semibold mb-2">User</h2>
+            @Rows(userRows)
+        </section>
+    }
+
+    @if (EventDetail.Extra is { Count: > 0 } extra)
+    {
+        <section class="@CardClass">
+            <h2 class="font-semibold mb-2">Extra</h2>
+            @Rows(extra.Where(e => !string.IsNullOrEmpty(e.Value)).OrderBy(e => e.Key).Select(e => (e.Key, e.Value)))
+        </section>
+    }
+
+    @if (EventDetail.Contexts is { Count: > 0 } contexts)
+    {
+        <section class="@CardClass">
+            <h2 class="font-semibold">Contexts</h2>
+            @foreach (var context in contexts)
+            {
+                <h3 class="@SubheadingClass">@ContextTitle(context.Name)</h3>
+                @Rows(context.Values.Select(v => (v.Key, v.Value)))
+            }
         </section>
     }
 </div>
 
 @code {
+    private const string CardClass = "panel p-4 mb-4 min-w-0 break-inside-avoid";
+    private const string SubheadingClass = "mt-3 mb-1 text-xs font-medium text-muted";
     private const string ListClass = "grid grid-cols-[minmax(5rem,auto)_minmax(0,1fr)]";
-    private const string KeyClass = "py-1.5 pr-6 border-t border-line text-muted";
-    private const string ValueClass = "py-1.5 border-t border-line font-mono text-[0.8125rem] break-words min-w-0";
+    private const string KeyClass = "py-1.5 pr-6 border-t border-line text-muted break-words max-w-48";
+    private const string ValueClass = "py-1.5 border-t border-line font-mono text-[0.8125rem] break-words whitespace-pre-wrap min-w-0";
 
     [Parameter, EditorRequired] public EventDetailResponse EventDetail { get; set; } = default!;
     [Parameter] public int ProjectId { get; set; }
 
-    /// <summary>The non-empty groups of values, each with the rows that have a value.</summary>
-    private IEnumerable<(string Title, List<(string Key, string Value)> Rows)> Sections()
+    private static RenderFragment Rows(IEnumerable<(string Key, string Value)> rows) =>
+        @<dl class="@ListClass">
+            @foreach (var (key, value) in rows)
+            {
+                <dt class="@KeyClass">@key</dt>
+                <dd class="@ValueClass">@value</dd>
+            }
+        </dl>;
+
+    private List<(string Key, string Value)> UserRows()
     {
-        List<(string Title, List<(string Key, string? Value)> Rows)> sections =
+        if (EventDetail.User is not { } user) return [];
+
+        List<(string Key, string? Value)> rows =
         [
-            ("Environment",
-            [
-                ("Platform", Sigil.Application.Services.PlatformInfoProvider.DisplayName(EventDetail.Platform)),
-                ("Release", EventDetail.Release),
-                ("Environment", EventDetail.Environment),
-            ]),
+            ("ID", user.Identifier),
+            ("Username", user.Username),
+            ("Email", user.Email),
+            ("IP address", user.IpAddress),
+            .. (user.Extra ?? []).Select(e => (e.Key, (string?)e.Value)),
         ];
-
-        if (EventDetail.User is { } user)
-        {
-            sections.Add(("User",
-            [
-                ("ID", user.Identifier),
-                ("Username", user.Username),
-                ("Email", user.Email),
-                ("IP address", user.IpAddress),
-                .. (user.Extra ?? []).Select(e => (e.Key, (string?)e.Value?.ToString())),
-            ]));
-        }
-
-        if (EventDetail.Extra is { Count: > 0 } extra)
-            sections.Add(("Extra", [.. extra.Select(e => (e.Key, (string?)e.Value?.ToString()))]));
-
-        return sections
-            .Select(s => (s.Title, s.Rows.Where(r => !string.IsNullOrEmpty(r.Value)).Select(r => (r.Key, r.Value!)).ToList()))
-            .Where(s => s.Item2.Count > 0);
+        return [.. rows.Where(r => !string.IsNullOrEmpty(r.Value)).Select(r => (r.Key, r.Value!))];
     }
+
+    private static string ContextTitle(string name) => name switch
+    {
+        "os" => "Operating system",
+        "client_os" => "Client operating system",
+        "gpu" => "GPU",
+        "app" => "Application",
+        "" => name,
+        _ => char.ToUpperInvariant(name[0]) + name[1..].Replace('_', ' '),
+    };
 }

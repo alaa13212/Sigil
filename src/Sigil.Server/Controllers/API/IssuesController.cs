@@ -15,6 +15,7 @@ namespace Sigil.Server.Controllers.API;
 [Authorize]
 public class IssuesController(
     IIssueService issueService,
+    IIssueInboxService inboxService,
     IIssueActivityService activityService,
     IIssueActivityLogger activityLogger,
     IProjectEntityAccess projectEntityAccess,
@@ -106,6 +107,49 @@ public class IssuesController(
         {
             return BadRequest(new { error = ex.Message });
         }
+    }
+
+    [Authorize(Policy = SigilPermissions.CanViewProject)]
+    [HttpGet("api/projects/{projectId:int}/issues/changes")]
+    public async Task<IActionResult> Changes(
+        int projectId,
+        [FromQuery] DateTimeOffset? after,
+        [FromQuery] IssueStatus? status,
+        [FromQuery] Severity? level,
+        [FromQuery] string? search,
+        [FromQuery] DateTimeOffset? since,
+        [FromQuery] DateTimeOffset? until,
+        [FromQuery] bool bookmarked = false)
+    {
+        var userId = GetUserId();
+        var criteria = IssueSearchParser.ParseCriteria(search);
+        var query = new IssueQueryParams
+        {
+            Status = status,
+            Level = level,
+            Search = search,
+            Since = since,
+            Until = until,
+            BookmarkedByUserId = bookmarked || criteria.Bookmarked ? userId : null,
+            ViewerUserId = NeedsViewer(criteria) ? userId : null
+        };
+
+        try
+        {
+            return Ok(await issueService.GetChangesAsync(projectId, query, after?.UtcDateTime));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+    }
+
+    [HttpGet("api/inbox")]
+    public async Task<IActionResult> Inbox([FromQuery] IssueInboxView view = IssueInboxView.Active, [FromQuery] int limit = 8)
+    {
+        if (GetUserId() is not { } userId) return Unauthorized();
+
+        return Ok(await inboxService.GetInboxAsync(view, userId, Math.Clamp(limit, 1, 50)));
     }
 
     [Authorize(Policy = SigilPermissions.CanViewProject)]

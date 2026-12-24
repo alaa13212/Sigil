@@ -6,13 +6,12 @@
 @inject NavigationManager NavigationManager
 
 <div class="flex flex-wrap gap-2 items-center mb-3">
-    <form class="flex-1 basis-64 max-sm:basis-full min-w-0" role="search" @onsubmit="ApplySearch" @onsubmit:preventDefault>
-        <label class="input input-sm w-full">
-            <Icon Name="search" Class="size-4 text-muted" />
-            <input type="text" placeholder="Search text, or key:value" aria-label="Search events" data-search @bind="searchText" @bind:event="oninput" />
-            <kbd class="kbd kbd-xs max-md:hidden">/</kbd>
-        </label>
-    </form>
+    <SearchBox ProjectId="ProjectId" Value="@Query.Search" Searched="ApplySearch" Class="flex-1 sm:basis-64" Label="Search events" Placeholder="Search, or filter by tag" />
+    <button type="button" class="btn btn-sm sm:hidden" aria-expanded="@(showFilters ? "true" : "false")" @onclick="() => showFilters = !showFilters">
+        <Icon Name="funnel" />Filters
+    </button>
+
+    <div class="@(showFilters ? "basis-full flex flex-wrap gap-2 sm:contents" : "hidden sm:contents")">
     <form class="basis-44 max-sm:basis-full" @onsubmit="ApplyEventId" @onsubmit:preventDefault>
         <input type="text" class="input input-sm w-full font-mono" placeholder="Event ID" aria-label="Event ID"
                @bind="eventIdText" @bind:event="oninput" />
@@ -38,6 +37,7 @@
         }
     </select>
     <DateRangePicker Since="Query.Since" Until="Query.Until" RangeChanged="OnRangeChanged" />
+    </div>
 </div>
 
 <ActiveFilterChips Chips="SearchChips" Dismissed="RemoveTagFilter" />
@@ -162,9 +162,8 @@ else
 
     private List<ReleaseHealthSummary> _releases = [];
     private bool _releasesLoaded;
-    private string searchText = "";
+    private bool showFilters;
     private string eventIdText = "";
-    private string? _lastSearch;
     private string? _lastEventId;
     private int _lastProjectId;
 
@@ -189,12 +188,6 @@ else
 
     protected override async Task OnParametersSetAsync()
     {
-        if (Query.Search != _lastSearch)
-        {
-            _lastSearch = Query.Search;
-            searchText = Query.Search ?? "";
-        }
-
         if (Query.EventId != _lastEventId)
         {
             _lastEventId = Query.EventId;
@@ -240,8 +233,7 @@ else
     private Task OnRangeChanged(DateRange range) =>
         Emit(Query with { Since = range.Since, Until = range.Until });
 
-    private Task ApplySearch() =>
-        Emit(Query with { Search = string.IsNullOrWhiteSpace(searchText) ? null : searchText });
+    private Task ApplySearch(string? search) => Emit(Query with { Search = search });
 
     private Task ApplyEventId() =>
         Emit(Query with { EventId = string.IsNullOrWhiteSpace(eventIdText) ? null : eventIdText.Trim() });

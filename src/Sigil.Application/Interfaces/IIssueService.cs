@@ -25,6 +25,12 @@ public interface IIssueService
     /// </summary>
     Task<Dictionary<int, int>> GetAffectedUserCountsAsync(int projectId, List<int> issueIds);
 
+    /// <summary>
+    /// Tells how many issues that match <paramref name="query"/> changed or received events after
+    /// <paramref name="since"/>, or none when it is <c>null</c>.
+    /// </summary>
+    Task<IssueListChanges> GetChangesAsync(int projectId, IssueQueryParams query, DateTime? since);
+
     // Mutations
     Task<Issue> UpdateIssueStatusAsync(int issueId, IssueStatus status, Guid? userId = null, bool ignoreFutureEvents = false);
     Task<Issue> AssignIssueAsync(int issueId, Guid? assignToUserId, Guid? actionByUserId = null);

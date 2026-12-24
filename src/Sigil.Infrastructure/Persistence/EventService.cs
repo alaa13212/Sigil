@@ -243,9 +243,9 @@ internal class EventService(SigilDbContext dbContext, ICompressionService compre
             {
                 var pattern = $"%{Escape(term)}%";
                 q = q.Where(e =>
-                    (e.Message != null && EF.Functions.ILike(e.Message, pattern)) ||
-                    (e.ExceptionType != null && EF.Functions.ILike(e.ExceptionType, pattern)) ||
-                    (e.Culprit != null && EF.Functions.ILike(e.Culprit, pattern)));
+                    (e.Message != null && EF.Functions.ILike(e.Message, pattern, SearchService.LikeEscape)) ||
+                    (e.ExceptionType != null && EF.Functions.ILike(e.ExceptionType, pattern, SearchService.LikeEscape)) ||
+                    (e.Culprit != null && EF.Functions.ILike(e.Culprit, pattern, SearchService.LikeEscape)));
             }
         }
 
@@ -321,6 +321,8 @@ internal class EventService(SigilDbContext dbContext, ICompressionService compre
             sb.AppendLine($"**Environment:** {evt.Environment}  ");
         if (!string.IsNullOrEmpty(evt.EventId))
             sb.AppendLine($"**Event ID:** `{evt.EventId}`  ");
+        if (evt.Request is { Url: not null } request)
+            sb.AppendLine($"**Request:** `{$"{request.Method} {request.Url}".Trim()}`  ");
 
         sb.AppendLine();
         sb.AppendLine("## Exception");
@@ -495,7 +497,7 @@ internal class EventService(SigilDbContext dbContext, ICompressionService compre
 
         var environment = tags.FirstOrDefault(t => t.Key == "environment")?.Value;
 
-        var exceptions = await ExtractExceptionsAsync(eventId);
+        var (exceptions, request, contexts) = ReadPayload(await GetRawEventJsonAsync(eventId));
         var hasSourceMaps = e.ReleaseId.HasValue && await sourceMapService.HasSourceMapsAsync(e.ReleaseId.Value);
 
         return new EventDetailResponse(
@@ -503,7 +505,7 @@ internal class EventService(SigilDbContext dbContext, ICompressionService compre
             e.Timestamp, e.Platform, e.Release?.RawName,
             environment, user, stackFrames, tags, e.Extra,
             exceptions is { Count: > 1 } ? exceptions : null,
-            hasSourceMaps);
+            hasSourceMaps, request, contexts);
     }
 
     public async Task<IssueEventDetailResponse?> GetIssueEventDetailAsync(int issueId, long eventId)
@@ -563,16 +565,26 @@ internal class EventService(SigilDbContext dbContext, ICompressionService compre
         return new EventNavigationResponse(previousId, nextId);
     }
 
-    private async Task<List<ExceptionResponse>?> ExtractExceptionsAsync(long eventId)
+    private static (List<ExceptionResponse>? Exceptions, EventRequestResponse? Request, List<EventContextResponse> Contexts) ReadPayload(byte[]? rawJson)
     {
-        var rawBytes = await GetRawEventJsonAsync(eventId);
-        if (rawBytes is null) return null;
+        if (rawJson is null) return (null, null, []);
 
         try
         {
-            using var doc = JsonDocument.Parse(rawBytes);
+            using var doc = JsonDocument.Parse(rawJson);
             var root = doc.RootElement;
+            return (ExtractExceptions(root), EventPayloadReader.ReadRequest(root), EventPayloadReader.ReadContexts(root));
+        }
+        catch (JsonException)
+        {
+            return (null, null, []);
+        }
+    }
 
+    private static List<ExceptionResponse>? ExtractExceptions(JsonElement root)
+    {
+        try
+        {
             if (!root.TryGetProperty("exception", out var exceptionEl))
                 return null;
 

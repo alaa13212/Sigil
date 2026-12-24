@@ -1,4 +1,5 @@
 using Sigil.Application.Interfaces;
+using Sigil.Application.Models;
 using Sigil.Application.Models.Events;
 using Sigil.Application.Models.Issues;
 using Sigil.Domain.Enums;
@@ -230,6 +231,30 @@ public class SharedLinkServiceTests(TestDatabaseFixture fixture)
         await service.GetSharedEventDetailAsync(link.Token, 1L);
 
         await eventService.Received(1).GetIssueEventDetailAsync(issue.Id, 1L);
+    }
+
+    [Fact]
+    public async Task GetSharedEventDetail_LeavesOutTheRequestAndTheContexts()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var user = await TestHelper.CreateUserAsync(ctx);
+        var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        var detail = new EventDetailResponse(1L, "abc", issue.Id, "Boom", null, null, Severity.Error, DateTime.UtcNow, Platform.CSharp,
+            null, null, null, [], [], null,
+            Request: new EventRequestResponse("POST", "https://shop.example", null, [], "card=1"),
+            Contexts: [new EventContextResponse("os", [new TagSummary("name", "Linux")])]);
+        var eventService = Substitute.For<IEventService>();
+        eventService.GetIssueEventDetailAsync(issue.Id, 1L)
+            .Returns(new IssueEventDetailResponse(detail, [], new EventNavigationResponse(null, null)));
+        var service = new SharedLinkService(ctx, Substitute.For<IIssueService>(), eventService, StubDateTime());
+        var link = await service.CreateLinkAsync(issue.Id, user.Id, "https://sigil.test");
+
+        var shared = await service.GetSharedEventDetailAsync(link.Token, 1L);
+
+        shared!.Event.Message.Should().Be("Boom");
+        shared.Event.Request.Should().BeNull();
+        shared.Event.Contexts.Should().BeNull();
     }
 
     [Fact]

@@ -10,11 +10,11 @@
     }
     else if (_histogram is null)
     {
-        <div class="h-44 grid items-end" role="status" aria-label="Loading"><div class="skeleton-line h-28!"></div></div>
+        <div class="h-35 grid items-end" role="status" aria-label="Loading"><div class="skeleton-line h-20!"></div></div>
     }
     else
     {
-        <TimeSeriesChart Data="_histogram" Height="140" RangeDays="View.RangeDays" Granularity="View.Granularity"
+        <TimeSeriesChart Data="_histogram" Height="104" RangeDays="View.RangeDays" Granularity="View.Granularity"
                          Mode="View.Mode" ViewChanged="ViewChanged" />
     }
 </section>

@@ -97,12 +97,16 @@ All four are per-project, rule-based, and applied during digestion.
 **Issue Management**
 - Issue list with filtering by status (open/resolved/ignored, with counts), owner, severity (fatal/error/warning/info/debug), and free-text search
 - `key:value` search grammar over tags, alongside free text, with `is:mine`, `is:unassigned`, `is:unviewed` and `is:bookmarked`
+- Search suggestions for tag names, tag values and `is:` filters as you type
+- Notice of new activity while the list is open, applied when you choose
 - Sort by last seen, first seen, occurrence count, or priority
 - Activity sparkline and affected user count per issue row
 - Bulk triage: select several issues to resolve, ignore, reopen, assign or prioritize them at once, with undo for status changes
+- "Needs attention" on the overview: open issues across your projects, by most active, new, regressed or assigned to you
 
 **Issue Detail**
 - Representative event with inline stack trace viewer (in-app frame highlighting)
+- Event summary (request, environment, release, user, browser, system, runtime), and copying the event as Markdown
 - Event timeline with navigation between events
 - Breadcrumbs viewer: vertical timeline showing the trail of actions before the error, relative timestamps, expandable data
 - Status actions: resolve, resolve in the next release, ignore, reopen
@@ -116,7 +120,7 @@ All four are per-project, rule-based, and applied during digestion.
 - Breadcrumbs timeline
 - Tags table (key/value)
 - User info
-- Context section
+- HTTP request (credential headers hidden) and SDK contexts; both are left out of links shared without an account
 - Raw JSON viewer copy to clipboard and download
 
 **Project & Navigation**

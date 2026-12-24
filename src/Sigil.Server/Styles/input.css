@@ -250,11 +250,24 @@
 }
 
 /* Outside the layers on purpose: daisyUI places its component styles above ours otherwise. */
+/* A secondary button needs an edge: its default fill is nearly the page colour. */
+.btn:not(.btn-primary, .btn-ghost, .btn-error, .btn-warning, .btn-link, .btn-active, .join-item) {
+    --btn-bg: var(--color-base-100);
+    --btn-border: var(--line);
+}
+
 /* The chosen segment of a joined group. */
 .btn-active {
     --btn-bg: color-mix(in oklab, var(--color-base-content) 22%, var(--color-base-100));
 }
 .join-item:not(.btn-active, .btn-primary):is(.btn) { color: var(--muted); }
+
+/* daisyUI fills a disabled button, which in a group looks like the chosen segment. */
+.join-item.btn:disabled {
+    background-color: transparent;
+    border-color: transparent;
+    color: color-mix(in oklab, var(--color-base-content) 35%, transparent);
+}
 
 /* Quiet alerts: the tint and the icon carry the state, the text stays readable. */
 .alert { border-color: var(--line); }

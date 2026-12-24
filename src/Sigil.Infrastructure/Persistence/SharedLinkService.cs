@@ -44,7 +44,7 @@ internal class SharedLinkService(SigilDbContext dbContext, IIssueService issueSe
 
         IssueEventDetailResponse? initialEvent = null;
         if (issue.SuggestedEvent is not null)
-            initialEvent = await eventService.GetIssueEventDetailAsync(link.IssueId, issue.SuggestedEvent.Id);
+            initialEvent = WithoutRequestData(await eventService.GetIssueEventDetailAsync(link.IssueId, issue.SuggestedEvent.Id));
 
         return new SharedIssueViewResponse(issue, link.ExpiresAt, initialEvent);
     }
@@ -60,8 +60,12 @@ internal class SharedLinkService(SigilDbContext dbContext, IIssueService issueSe
     {
         var link = await ValidateTokenAsync(token);
         if (link is null) return null;
-        return await eventService.GetIssueEventDetailAsync(link.IssueId, eventId);
+        return WithoutRequestData(await eventService.GetIssueEventDetailAsync(link.IssueId, eventId));
     }
+
+    /// <summary>Request bodies and device details stay inside the team: a shared link needs no account.</summary>
+    private static IssueEventDetailResponse? WithoutRequestData(IssueEventDetailResponse? detail) =>
+        detail is null ? null : detail with { Event = detail.Event with { Request = null, Contexts = null } };
 
     public async Task<bool> RevokeLinkAsync(Guid token)
     {

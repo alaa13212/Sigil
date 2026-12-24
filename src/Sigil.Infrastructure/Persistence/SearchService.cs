@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
-using NpgsqlTypes;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.Search;
+using Sigil.Domain;
 using Sigil.Domain.Entities;
 
 namespace Sigil.Infrastructure.Persistence;
@@ -26,17 +26,15 @@ internal class SearchService(SigilDbContext dbContext) : ISearchService
         if(query.Length < 1)
             return [];
         
-        query = BuildPrefixQuery(query);
-        
         IQueryable<Issue> q = dbContext.Issues
-            .Where(i => EF.Property<NpgsqlTsVector>(i, "SearchVector").Matches(EF.Functions.ToTsQuery("simple", query)))
+            .MatchingText(query)
             .Where(i => i.MergeSetId == null || i.MergeSet!.PrimaryIssueId == i.Id);
 
         if (projectId.HasValue)
             q = q.Where(i => i.ProjectId == projectId.Value);
 
         return await q
-            .OrderByDescending(i => EF.Property<NpgsqlTsVector>(i, "SearchVector").Rank(EF.Functions.ToTsQuery("simple", query)))
+            .OrderByRelevance(query)
             .Take(5)
             .Select(i => new IssueSearchResult(
                 i.Id, i.ProjectId, i.Title, i.ExceptionType,
@@ -85,10 +83,46 @@ internal class SearchService(SigilDbContext dbContext) : ISearchService
             .ToListAsync();
     }
     
+    private const int MaxSuggestions = 8;
+
+    public async Task<List<TagSuggestion>> SuggestTagsAsync(int projectId, string? key, string? prefix)
+    {
+        var text = EscapeLike(prefix?.Trim() ?? "");
+        var tags = dbContext.IssueTags
+            .Where(t => t.Issue!.ProjectId == projectId && !t.TagValue!.TagKey!.Key.StartsWith(SystemTags.Prefix));
+
+        var names = string.IsNullOrWhiteSpace(key)
+            ? tags.Where(t => EF.Functions.ILike(t.TagValue!.TagKey!.Key, text + "%", LikeEscape))
+                .Select(t => new { Text = t.TagValue!.TagKey!.Key, t.IssueId })
+            : tags.Where(t => EF.Functions.ILike(t.TagValue!.TagKey!.Key, EscapeLike(key), LikeEscape) &&
+                              EF.Functions.ILike(t.TagValue.Value, "%" + text + "%", LikeEscape))
+                .Select(t => new { Text = t.TagValue!.Value, t.IssueId });
+
+        return await names
+            .GroupBy(t => t.Text)
+            .Select(g => new { Text = g.Key, Count = g.Select(t => t.IssueId).Distinct().Count() })
+            .OrderByDescending(s => s.Count).ThenBy(s => s.Text)
+            .Take(MaxSuggestions)
+            .Select(s => new TagSuggestion(s.Text, s.Count))
+            .ToListAsync();
+    }
+
+    /// <summary>Must accompany every escaped pattern: without it Npgsql turns escaping off.</summary>
+    internal const string LikeEscape = "\\";
+
+    internal static string EscapeLike(string value) =>
+        value.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
+
     public static string BuildPrefixQuery(string input)
     {
         return string.Join(" & ",
             input.Split(' ', StringSplitOptions.RemoveEmptyEntries)
-                .Select(term => $"{term}:*"));
+                .Select(term => $"{QuoteTerm(term)}:*"));
     }
+
+    /// <summary>Quotes a word that holds characters with a meaning in the query language, such as "(" or "&".</summary>
+    private static string QuoteTerm(string term) =>
+        term.All(c => char.IsLetterOrDigit(c) || c == '_')
+            ? term
+            : $"'{term.Replace("\\", "\\\\").Replace("'", "''")}'";
 }

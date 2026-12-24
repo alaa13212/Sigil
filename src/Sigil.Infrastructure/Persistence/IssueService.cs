@@ -1,6 +1,5 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
-using NpgsqlTypes;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models;
 using Sigil.Application.Models.Common;
@@ -117,16 +116,13 @@ internal class IssueService(
     public async Task<(List<Issue> Items, int TotalCount)> GetIssuesAsync(int projectId, IssueQueryParams query)
     {
         var criteria = IssueSearchParser.ParseCriteria(query.Search);
-        string? prefixQuery = string.IsNullOrEmpty(criteria.FreeText) ? null : SearchService.BuildPrefixQuery(criteria.FreeText);
-        var q = FilterIssues(projectId, query, criteria, prefixQuery);
+        var q = FilterIssues(projectId, query, criteria);
 
         int totalCount = await q.CountAsync();
 
-        if (prefixQuery is not null)
+        if (!string.IsNullOrEmpty(criteria.FreeText))
         {
-            // ReSharper disable EntityFramework.ClientSideDbFunctionCall
-            q = q.OrderByDescending(i => EF.Property<NpgsqlTsVector>(i, "SearchVector").Rank(EF.Functions.ToTsQuery("simple", prefixQuery)));
-            // ReSharper enable EntityFramework.ClientSideDbFunctionCall
+            q = q.OrderByRelevance(criteria.FreeText);
         }
         else
         {
@@ -163,14 +159,28 @@ internal class IssueService(
     public async Task<IssueStatusCounts> GetStatusCountsAsync(int projectId, IssueQueryParams query)
     {
         var criteria = IssueSearchParser.ParseCriteria(query.Search);
-        string? prefixQuery = string.IsNullOrEmpty(criteria.FreeText) ? null : SearchService.BuildPrefixQuery(criteria.FreeText);
 
-        var counts = await FilterIssues(projectId, query with { Status = null }, criteria, prefixQuery)
+        var counts = await FilterIssues(projectId, query with { Status = null }, criteria)
             .GroupBy(i => i.Status)
             .Select(g => new { Status = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.Status, x => x.Count);
 
         return new IssueStatusCounts(counts);
+    }
+
+    public async Task<IssueListChanges> GetChangesAsync(int projectId, IssueQueryParams query, DateTime? since)
+    {
+        var criteria = IssueSearchParser.ParseCriteria(query.Search);
+
+        // An event moves LastSeen, while a comment or a status change only moves LastChangedAt
+        var changedAt = FilterIssues(projectId, query, criteria)
+            .Select(i => new { LastSeen = i.MergeSet != null ? i.MergeSet.LastSeen : i.LastSeen, i.LastChangedAt })
+            .Select(i => i.LastSeen > i.LastChangedAt ? i.LastSeen : i.LastChangedAt);
+
+        var latest = await changedAt.MaxAsync(at => (DateTime?)at);
+        var updated = since is { } instant ? await changedAt.CountAsync(at => at > instant) : 0;
+
+        return new IssueListChanges(latest, updated);
     }
 
     public async Task<Dictionary<int, int>> GetAffectedUserCountsAsync(int projectId, List<int> issueIds)
@@ -193,7 +203,7 @@ internal class IssueService(
             .ToDictionaryAsync(x => x.IssueId, x => x.Count);
     }
 
-    private IQueryable<Issue> FilterIssues(int projectId, IssueQueryParams query, IssueSearchCriteria criteria, string? prefixQuery)
+    private IQueryable<Issue> FilterIssues(int projectId, IssueQueryParams query, IssueSearchCriteria criteria)
     {
         ValidateDateRange(query);
 
@@ -222,10 +232,9 @@ internal class IssueService(
         if (query.Until.HasValue)
             q = q.Where(i => i.LastSeen <= query.Until.Value.UtcDateTime);
 
-        if (prefixQuery is not null)
-        {
-            q = q.Where(i => EF.Property<NpgsqlTsVector>(i, "SearchVector").Matches(EF.Functions.ToTsQuery("simple", prefixQuery)));
-        }
+        if (!string.IsNullOrEmpty(criteria.FreeText))
+            q = q.MatchingText(criteria.FreeText);
+
         foreach (var (tagKey, tagValue) in criteria.TagFilters)
         {
             q = q.Where(i => i.Tags.Any(t => EF.Functions.ILike(t.TagValue!.TagKey!.Key, tagKey) && EF.Functions.ILike(t.TagValue.Value, tagValue)));

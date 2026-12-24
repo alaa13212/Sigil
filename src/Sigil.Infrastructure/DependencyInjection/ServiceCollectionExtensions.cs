@@ -59,6 +59,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IssueService>();
         services.AddScoped<IIssueService>(UseExisting<IssueService>);
         services.AddScoped<IIssueIngestionService>(UseExisting<IssueService>);
+        services.AddScoped<IIssueInboxService, IssueInboxService>();
         services.AddScoped<IReleaseService, ReleaseService>();
         services.AddScoped<IEventUserService, EventUserService>();
         services.AddScoped<ITagService, TagService>();

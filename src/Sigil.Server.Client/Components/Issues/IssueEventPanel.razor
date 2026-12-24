@@ -1,5 +1,6 @@
 @using Sigil.Application.Models.Events
 @inject ISourceCodeService SourceCodeSvc
+@inject IEventService EventService
 @inject NavigationManager NavigationManager
 
 <div class="space-y-4 transition-opacity @(Navigating ? "opacity-60" : "")" aria-busy="@(Navigating ? "true" : "false")">
@@ -23,7 +24,8 @@
             <code class="text-xs" title="@EventDetail.EventId">@EventDetail.EventId[..Math.Min(8, EventDetail.EventId.Length)]</code>
             <CopyButton Text="@EventDetail.EventId" Label="Copy event ID" IconOnly="true" Class="btn btn-ghost btn-xs btn-square" />
         </span>
-        <div class="join ml-auto" role="group" aria-label="Event view">
+        <CopyButton Class="btn btn-sm btn-ghost ml-auto" Label="Copy event" Title="Copy this event as Markdown, for a ticket or a chat" LoadText="() => EventService.GetEventMarkdownAsync(EventDetail.Id)" />
+        <div class="join" role="group" aria-label="Event view">
             <button type="button" class="btn btn-sm join-item @(_showRaw ? "" : "btn-active")" aria-pressed="@(_showRaw ? "false" : "true")" @onclick="() => ShowRaw(false)">Formatted</button>
             <button type="button" class="btn btn-sm join-item @(_showRaw ? "btn-active" : "")" aria-pressed="@(_showRaw ? "true" : "false")" @onclick="() => ShowRaw(true)">Raw JSON</button>
         </div>
@@ -35,6 +37,8 @@
     }
     else
     {
+        <EventHighlights EventDetail="EventDetail" ProjectId="ProjectId" />
+
         <section class="panel p-4">
             <div class="font-mono text-[0.8125rem] break-words">
                 @if (!string.IsNullOrEmpty(EventDetail.ExceptionType))

@@ -72,6 +72,8 @@ else
                     <span><RelativeTime Value="ev.Timestamp" /> <span class="text-muted ml-1">@ev.Timestamp.ToString("MMM d, HH:mm:ss") UTC</span></span>
                 </div>
 
+                <EventHighlights EventDetail="ev" />
+
                 <section class="panel p-4">
                     <div class="font-mono text-[0.8125rem] break-words">
                         @if (!string.IsNullOrEmpty(ev.ExceptionType))
