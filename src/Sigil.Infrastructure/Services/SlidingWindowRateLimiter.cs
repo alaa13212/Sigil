@@ -6,7 +6,16 @@ namespace Sigil.Infrastructure.Services;
 internal class SlidingWindowRateLimiter(IAppConfigService appConfig) : IRateLimiter
 {
     private readonly ConcurrentDictionary<int, WindowCounter> _projectCounters = new();
+    private readonly ConcurrentDictionary<int, WindowCounter> _requestCounters = new();
     private readonly WindowCounter _globalCounter = new();
+
+    public bool TryAcquireRequest(int projectId, int? projectEventLimit = null)
+    {
+        // A request can hold an event, so fewer requests than events would make the event limit unreachable
+        int limit = Math.Max(appConfig.RateLimitProjectRequestLimit, projectEventLimit ?? appConfig.RateLimitDefaultProjectLimit);
+        return _requestCounters.GetOrAdd(projectId, _ => new WindowCounter())
+            .TryAcquire(limit, TimeSpan.FromSeconds(appConfig.RateLimitWindowSeconds));
+    }
 
     public bool TryAcquire(int projectId, int? projectLimit = null)
     {

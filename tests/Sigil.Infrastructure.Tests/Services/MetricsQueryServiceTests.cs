@@ -36,7 +36,7 @@ public sealed class FakeSigilMetrics : ISigilMetrics
         DroppedCounts.Add(count);
     }
 
-    public void RecordEnvelopeDiscarded(string type) => DiscardedEnvelopeTypes.Add(type);
+    public void RecordEnvelopeItemDiscarded(string type) => DiscardedEnvelopeTypes.Add(type);
 
     public void RecordLastIngestion(DateTime receivedAtUtc) => LastIngestions.Add(receivedAtUtc);
 
@@ -441,51 +441,6 @@ public class MetricsQueryServiceTests(TestDatabaseFixture fixture)
     }
 
     [Fact]
-    public async Task GetSnapshot_ExcludesDiscardedEnvelopesFromTheBacklogAndTheOldestPendingAge()
-    {
-        var project = await SeedProjectAsync("metrics-discarded-project");
-        var (db, service, metrics) = CreateService();
-
-        long backlogBefore = (await service.GetSnapshotAsync()).DigestionBacklog;
-
-        var service2 = new RawEnvelopeService(db, new FixedDateTime(_now), metrics, NullLogger<RawEnvelopeService>.Instance);
-        await service2.StoreAsync(project.Id, ClientReportEnvelope(), _now.AddMinutes(-30));
-
-        var discarded = await db.RawEnvelopes
-            .Where(r => r.ProjectId == project.Id)
-            .OrderByDescending(r => r.Id)
-            .FirstAsync();
-
-        discarded.Error.Should().Be("unsupported envelope type: client_report");
-        discarded.ProcessedAt.Should().NotBeNull();
-
-        MetricsSnapshot snapshot = await service.GetSnapshotAsync();
-
-        // A discarded envelope has left the queue, so it is neither backlog nor pending age.
-        (snapshot.DigestionBacklog - backlogBefore).Should().Be(0);
-        (await db.RawEnvelopes.Where(r => r.Error == null).AnyAsync(r => r.Id == discarded.Id)).Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task GetSnapshot_CountsDiscardedEnvelopesByItemType()
-    {
-        var project = await SeedProjectAsync("metrics-discarded-count-project");
-        var (db, service, metrics) = CreateService();
-
-        var service2 = new RawEnvelopeService(db, new FixedDateTime(_now), metrics, NullLogger<RawEnvelopeService>.Instance);
-        await service2.StoreAsync(project.Id, ClientReportEnvelope(), _now);
-        await service2.StoreAsync(project.Id, ClientReportEnvelope(), _now);
-        await service2.StoreAsync(project.Id, TransactionEnvelope(), _now);
-
-        MetricsSnapshot snapshot = await service.GetSnapshotAsync();
-
-        snapshot.DiscardedEnvelopes
-            .Should().Contain(d => d.Type == "client_report" && d.Count >= 2);
-        snapshot.DiscardedEnvelopes
-            .Should().Contain(d => d.Type == "transaction" && d.Count >= 1);
-    }
-
-    [Fact]
     public async Task GetSnapshot_CountsNewIssuesPerWindow()
     {
         var project = await SeedProjectAsync("metrics-new-issues-project");
@@ -670,9 +625,4 @@ public class MetricsQueryServiceTests(TestDatabaseFixture fixture)
             Error = error
         };
 
-    private static string ClientReportEnvelope() =>
-        "{\"event_id\":\"5d1b1a1e\"}\n{\"type\":\"client_report\",\"length\":2}\n{}";
-
-    private static string TransactionEnvelope() =>
-        "{\"event_id\":\"5d1b1a1f\"}\n{\"type\":\"transaction\",\"length\":2}\n{}";
 }

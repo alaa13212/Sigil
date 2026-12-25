@@ -23,7 +23,7 @@ internal sealed class SigilMetrics : ISigilMetrics
             Interlocked.Add(ref _eventsDropped, count);
     }
 
-    public void RecordEnvelopeDiscarded(string type)
+    public void RecordEnvelopeItemDiscarded(string type)
     {
         if (string.IsNullOrWhiteSpace(type))
             return;

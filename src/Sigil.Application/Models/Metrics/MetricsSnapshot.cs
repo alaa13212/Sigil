@@ -32,7 +32,7 @@ public sealed record NewIssueCountSample(string Project, int ProjectId, Severity
 /// <summary>Newest release observed for one project.</summary>
 public sealed record ReleaseInfoSample(string Project, int ProjectId, string Release, string? Commit, DateTime FirstSeenAt);
 
-/// <summary>Discarded envelope count for one envelope item type.</summary>
+/// <summary>Number of discarded envelope items of one type.</summary>
 public sealed record EnvelopeDiscardSample(string Type, long Count);
 
 /// <summary>Full set of values exposed by a single scrape.</summary>
@@ -42,8 +42,7 @@ public sealed record EnvelopeDiscardSample(string Type, long Count);
 /// <param name="AlertDeliveries">Cumulative alert deliveries grouped by channel type and status.</param>
 /// <param name="NewIssues">Issues first seen inside a window, grouped by project, level and window.</param>
 /// <param name="Releases">Newest release observed for each project.</param>
-/// <param name="DiscardedEnvelopes">Discarded envelopes still held in the database, grouped by envelope item type.</param>
-/// <param name="DiscardedEnvelopeTotals">Envelopes discarded since process start, grouped by envelope item type.</param>
+/// <param name="DiscardedEnvelopeTotals">Envelope items discarded since process start, grouped by type.</param>
 /// <param name="EventsIngested">Events accepted into the ingestion pipeline since process start.</param>
 /// <param name="EventsDropped">Events discarded by the digestion pipeline since process start.</param>
 /// <param name="DigestionBacklog">Envelopes currently awaiting digestion.</param>
@@ -58,7 +57,6 @@ public sealed record MetricsSnapshot(
     IReadOnlyList<AlertDeliverySample> AlertDeliveries,
     IReadOnlyList<NewIssueCountSample> NewIssues,
     IReadOnlyList<ReleaseInfoSample> Releases,
-    IReadOnlyList<EnvelopeDiscardSample> DiscardedEnvelopes,
     IReadOnlyList<EnvelopeDiscardSample> DiscardedEnvelopeTotals,
     long EventsIngested,
     long EventsDropped,

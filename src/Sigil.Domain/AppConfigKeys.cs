@@ -8,6 +8,7 @@ public static class AppConfigKeys
     // Rate limiting
     public const string RateLimitGlobalLimit = "rate_limit_global_limit";
     public const string RateLimitDefaultProjectLimit = "rate_limit_default_project_limit";
+    public const string RateLimitProjectRequestLimit = "rate_limit_project_request_limit";
     public const string RateLimitWindowSeconds = "rate_limit_window_seconds";
 
     // Retention

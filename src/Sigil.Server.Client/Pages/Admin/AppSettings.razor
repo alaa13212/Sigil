@@ -35,6 +35,9 @@
                 <ConfigField Label="Default per-project limit (events per window)" Description="Per-project cap when no project-level override is set"
                              Value="@Get(AppConfigKeys.RateLimitDefaultProjectLimit)" OnSave='v => Save(AppConfigKeys.RateLimitDefaultProjectLimit, v)'
                              Saving="@IsSaving(AppConfigKeys.RateLimitDefaultProjectLimit)" Placeholder="50000" InputType="number" />
+                <ConfigField Label="Per-project request limit (requests per window)" Description="Counts everything the SDKs send, including data Sigil drops such as traces. Never lower than the event limit of the project"
+                             Value="@Get(AppConfigKeys.RateLimitProjectRequestLimit)" OnSave='v => Save(AppConfigKeys.RateLimitProjectRequestLimit, v)'
+                             Saving="@IsSaving(AppConfigKeys.RateLimitProjectRequestLimit)" Placeholder="100000" InputType="number" />
                 <ConfigField Label="Window size (seconds)" Description="Duration of the sliding rate limit window"
                              Value="@Get(AppConfigKeys.RateLimitWindowSeconds)" OnSave='v => Save(AppConfigKeys.RateLimitWindowSeconds, v)'
                              Saving="@IsSaving(AppConfigKeys.RateLimitWindowSeconds)" Placeholder="60" InputType="number" />

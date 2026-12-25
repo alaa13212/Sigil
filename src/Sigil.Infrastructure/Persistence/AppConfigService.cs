@@ -28,6 +28,7 @@ internal class AppConfigService(IServiceProvider serviceProvider) : IAppConfigSe
     
     public int RateLimitGlobalLimit => Get(AppConfigKeys.RateLimitGlobalLimit, 50_000);
     public int RateLimitDefaultProjectLimit => Get(AppConfigKeys.RateLimitDefaultProjectLimit, 50_000);
+    public int RateLimitProjectRequestLimit => Get(AppConfigKeys.RateLimitProjectRequestLimit, 100_000);
     public int RateLimitWindowSeconds => Get(AppConfigKeys.RateLimitWindowSeconds, 60);
     
     public int RetentionDefaultMaxAgeDays => Get(AppConfigKeys.RetentionDefaultMaxAgeDays, 90);

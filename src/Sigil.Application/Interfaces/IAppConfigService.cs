@@ -10,6 +10,7 @@ public interface IAppConfigService
     
     int RateLimitGlobalLimit { get; }
     int RateLimitDefaultProjectLimit { get; }
+    int RateLimitProjectRequestLimit { get; }
     int RateLimitWindowSeconds { get; }
     
     int RetentionDefaultMaxAgeDays { get; }
