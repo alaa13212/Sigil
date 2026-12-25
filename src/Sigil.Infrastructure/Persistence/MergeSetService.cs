@@ -47,14 +47,13 @@ internal class MergeSetService(
 
         await dbContext.SaveChangesAsync();
 
-        // Propagate primary's Status/Priority/AssignedTo to non-primary members
+        // Propagate primary's Status/Priority to non-primary members
         var primary = issues.First(i => i.Id == issueIds[0]);
         await dbContext.Issues
             .Where(i => i.MergeSetId == mergeSet.Id && i.Id != primary.Id)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(i => i.Status, primary.Status)
-                .SetProperty(i => i.Priority, primary.Priority)
-                .SetProperty(i => i.AssignedToId, primary.AssignedToId));
+                .SetProperty(i => i.Priority, primary.Priority));
 
         foreach (var issue in issues)
             await activityService.LogActivityAsync(issue.Id, IssueActivityAction.Merged, userId);

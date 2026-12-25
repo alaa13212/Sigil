@@ -176,11 +176,35 @@ public class IssueTrackerServiceTests(TestDatabaseFixture fixture)
 
         await using var ctx2 = Ctx();
         var svc2 = CreateService(ctx2, mockClient);
-        var link = await svc2.CreateExternalIssueAsync(issue.Id, config.Id);
+        var link = await svc2.CreateExternalIssueAsync(issue.Id, new CreateExternalIssueLinkRequest(config.Id));
 
         link.ExternalId.Should().Be("42");
         link.ExternalUrl.Should().Be("https://github.com/acme/app/issues/42");
         link.ExternalStatus.Should().Be("open");
+    }
+
+    [Theory]
+    [InlineData("Checkout fails", "Seen after the last release", "Checkout fails", "Seen after the last release")]
+    [InlineData(" ", "", "NullReferenceException in Cart", "Issue reported in Sigil: NullReferenceException in Cart")]
+    [InlineData(null, null, "NullReferenceException in Cart", "Issue reported in Sigil: NullReferenceException in Cart")]
+    public async Task CreateExternalIssueAsync_SendsWhatTheUserWroteOrTheTitleOfTheIssue(string? title, string? description, string expectedTitle, string expectedDescription)
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        issue.Title = "NullReferenceException in Cart";
+        await ctx.SaveChangesAsync();
+        var client = Substitute.For<IIssueTrackerClient>();
+        client.TrackerType.Returns(TrackerType.GitHub);
+        client.CreateIssueAsync(Arg.Any<TrackerConfig>(), Arg.Any<CreateExternalIssueRequest>())
+            .Returns(new ExternalIssueResult("42", "https://github.com/acme/app/issues/42", "open"));
+        var service = CreateService(ctx, client);
+        var config = await service.AddConfigAsync(project.Id, new CreateTrackerConfigRequest(TrackerType.GitHub, SampleConfig(TrackerType.GitHub)));
+
+        await service.CreateExternalIssueAsync(issue.Id, new CreateExternalIssueLinkRequest(config.Id, title, description));
+
+        await client.Received(1).CreateIssueAsync(Arg.Any<TrackerConfig>(),
+            Arg.Is<CreateExternalIssueRequest>(r => r.Title == expectedTitle && r.Description == expectedDescription));
     }
 
     [Fact]
@@ -198,7 +222,7 @@ public class IssueTrackerServiceTests(TestDatabaseFixture fixture)
         var service = CreateService(ctx, mockClient);
         var config = await service.AddConfigAsync(project.Id,
             new CreateTrackerConfigRequest(TrackerType.GitHub, SampleConfig(TrackerType.GitHub)));
-        await service.CreateExternalIssueAsync(issue.Id, config.Id);
+        await service.CreateExternalIssueAsync(issue.Id, new CreateExternalIssueLinkRequest(config.Id));
 
         await using var ctx2 = Ctx();
         var links = await CreateService(ctx2).GetLinksAsync(issue.Id);
@@ -222,7 +246,7 @@ public class IssueTrackerServiceTests(TestDatabaseFixture fixture)
         var service = CreateService(ctx, mockClient);
         var config = await service.AddConfigAsync(project.Id,
             new CreateTrackerConfigRequest(TrackerType.GitHub, SampleConfig(TrackerType.GitHub)));
-        var link = await service.CreateExternalIssueAsync(issue.Id, config.Id);
+        var link = await service.CreateExternalIssueAsync(issue.Id, new CreateExternalIssueLinkRequest(config.Id));
 
         await using var ctx2 = Ctx();
         var unlinked = await CreateService(ctx2).UnlinkAsync(project.Id, link.Id);

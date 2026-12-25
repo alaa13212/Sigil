@@ -6,7 +6,6 @@ namespace Sigil.Application.Interfaces;
 public interface IIssueInboxService
 {
     /// <param name="view">Which issues to return.</param>
-    /// <param name="userId">User whose assignments <see cref="IssueInboxView.Mine"/> covers.</param>
     /// <param name="limit">Most issues to return.</param>
-    Task<IssueInboxResponse> GetInboxAsync(IssueInboxView view, Guid userId, int limit);
+    Task<IssueInboxResponse> GetInboxAsync(IssueInboxView view, int limit);
 }

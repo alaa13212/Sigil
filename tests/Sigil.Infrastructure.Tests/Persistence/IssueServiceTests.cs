@@ -1,5 +1,6 @@
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models;
+using Sigil.Application.Models.IssueTrackers;
 using Sigil.Application.Models.Common;
 using Sigil.Application.Models.Issues;
 using Sigil.Domain.Entities;
@@ -256,55 +257,26 @@ public class IssueServiceTests(TestDatabaseFixture fixture)
             Arg.Any<Guid?>(), Arg.Any<string?>(), Arg.Any<Dictionary<string, string>?>());
     }
 
-    // ── AssignIssueAsync ──────────────────────────────────────────────────────
+    // ── Linked tickets ────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task Assign_SetAssignee()
+    public async Task GetSummaries_CarryTheTicketsOfEachIssue()
     {
         await using var ctx = Ctx();
         var project = await TestHelper.CreateProjectAsync(ctx);
-        var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
-        var user = await TestHelper.CreateUserAsync(ctx);
-        await TestHelper.AddToNewTeamAsync(ctx, project, user);
-        var service = Create(ctx);
-
-        await service.AssignIssueAsync(issue.Id, user.Id);
-
-        await using var verifyCtx = Ctx();
-        var updated = await verifyCtx.Issues.FindAsync(issue.Id);
-        updated!.AssignedToId.Should().Be(user.Id);
-    }
-
-    [Fact]
-    public async Task Assign_SomebodyWhoCannotSeeTheProject_IsRefused()
-    {
-        await using var ctx = Ctx();
-        var project = await TestHelper.CreateProjectAsync(ctx);
-        var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
-        var outsider = await TestHelper.CreateUserAsync(ctx);
-
-        await Create(ctx).Invoking(s => s.AssignIssueAsync(issue.Id, outsider.Id)).Should().ThrowAsync<InvalidOperationException>();
-    }
-
-    [Fact]
-    public async Task Assign_NullUserId_ClearsAssignment()
-    {
-        await using var ctx = Ctx();
-        var project = await TestHelper.CreateProjectAsync(ctx);
-        var user = await TestHelper.CreateUserAsync(ctx);
-        var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
-        var tracked = await ctx.Issues.FindAsync(issue.Id);
-        tracked!.AssignedToId = user.Id;
+        var linked = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        var unlinked = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        ctx.ExternalIssueLinks.Add(new ExternalIssueLink
+        {
+            IssueId = linked.Id, TrackerType = TrackerType.Jira, ExternalId = "SHOP-7",
+            ExternalUrl = "https://acme.atlassian.net/browse/SHOP-7", ExternalStatus = "In Progress", CreatedAt = DateTime.UtcNow,
+        });
         await ctx.SaveChangesAsync();
 
-        await using var ctx2 = Ctx();
-        var service = Create(ctx2);
+        var issues = (await Create(ctx).GetIssueSummariesAsync(project.Id, new IssueQueryParams())).Items.ToDictionary(i => i.Id);
 
-        await service.AssignIssueAsync(issue.Id, assignToUserId: null);
-
-        await using var verifyCtx = Ctx();
-        var updated = await verifyCtx.Issues.FindAsync(issue.Id);
-        updated!.AssignedToId.Should().BeNull();
+        issues[linked.Id].ExternalLinks.Should().ContainSingle().Which.Should().Match<ExternalIssueLinkResponse>(l => l.ExternalId == "SHOP-7" && l.ExternalStatus == "In Progress");
+        issues[unlinked.Id].ExternalLinks.Should().BeNull();
     }
 
     // ── DeleteIssueAsync ──────────────────────────────────────────────────────

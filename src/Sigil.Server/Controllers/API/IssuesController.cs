@@ -18,7 +18,6 @@ public class IssuesController(
     IIssueService issueService,
     IIssueInboxService inboxService,
     IIssueActivityService activityService,
-    IIssueActivityLogger activityLogger,
     IProjectEntityAccess projectEntityAccess,
     IBookmarkService bookmarkService,
     IProjectAccessService projectAccess) : SigilController
@@ -31,7 +30,6 @@ public class IssuesController(
         [FromQuery] Severity? level,
         [FromQuery] Priority? priority,
         [FromQuery] string? search,
-        [FromQuery] Guid? assignedToId,
         [FromQuery] DateTimeOffset? since,
         [FromQuery] DateTimeOffset? until,
         [FromQuery] IssueSortBy sortBy = IssueSortBy.LastSeen,
@@ -52,7 +50,6 @@ public class IssuesController(
             Priority = priority,
             Level = level,
             Search = search,
-            AssignedToId = assignedToId,
             SortBy = sortBy,
             SortDescending = sortDesc,
             Since = since,
@@ -60,7 +57,7 @@ public class IssuesController(
             Page = page,
             PageSize = Math.Clamp(pageSize, 1, 100),
             BookmarkedByUserId = bookmarked || criteria.Bookmarked ? userId : null,
-            ViewerUserId = includeViewedInfo || NeedsViewer(criteria) ? userId : null
+            ViewerUserId = includeViewedInfo || criteria.Unviewed ? userId : null
         };
 
         PagedResponse<IssueSummary> summaries;
@@ -98,7 +95,7 @@ public class IssuesController(
             Since = since,
             Until = until,
             BookmarkedByUserId = bookmarked || criteria.Bookmarked ? userId : null,
-            ViewerUserId = NeedsViewer(criteria) ? userId : null
+            ViewerUserId = criteria.Unviewed ? userId : null
         };
 
         try
@@ -133,7 +130,7 @@ public class IssuesController(
             Since = since,
             Until = until,
             BookmarkedByUserId = bookmarked || criteria.Bookmarked ? userId : null,
-            ViewerUserId = NeedsViewer(criteria) ? userId : null
+            ViewerUserId = criteria.Unviewed ? userId : null
         };
 
         try
@@ -150,9 +147,7 @@ public class IssuesController(
     [HttpGet("api/inbox")]
     public async Task<IActionResult> Inbox([FromQuery] IssueInboxView view = IssueInboxView.Active, [FromQuery] int limit = 8)
     {
-        if (GetUserId() is not { } userId) return Unauthorized();
-
-        return Ok(await inboxService.GetInboxAsync(view, userId, Math.Clamp(limit, 1, 50)));
+        return Ok(await inboxService.GetInboxAsync(view, Math.Clamp(limit, 1, 50)));
     }
 
     [Authorize(Policy = SigilPermissions.CanViewProject)]
@@ -166,10 +161,6 @@ public class IssuesController(
     }
 
     private const int MaxAffectedUserIssues = 100;
-
-    /// <summary>Whether the search depends on who runs it.</summary>
-    private static bool NeedsViewer(IssueSearchCriteria criteria) =>
-        criteria.Unviewed || criteria.Assignment == IssueAssignmentFilter.Mine;
 
     [Authorize(Policy = SigilPermissions.CanViewProject)]
     [OwnedByProject(ProjectResource.Issue, "id")]
@@ -194,23 +185,6 @@ public class IssuesController(
         var userId = GetUserId();
         var issue = await issueService.UpdateIssueStatusAsync(id, request.Status, userId, request.IgnoreFutureEvents);
         return Ok(new { issue.Id, issue.Status });
-    }
-
-    [Authorize(Policy = SigilPermissions.CanEditIssue)]
-    [OwnedByProject(ProjectResource.Issue, "id")]
-    [HttpPut("api/issues/{id:int}/assign")]
-    public async Task<IActionResult> Assign(int id, [FromBody] AssignRequest request)
-    {
-        var userId = GetUserId();
-        try
-        {
-            var issue = await issueService.AssignIssueAsync(id, request.UserId, userId);
-            return Ok(new { issue.Id, issue.AssignedToId });
-        }
-        catch (InvalidOperationException ex)
-        {
-            return BadRequest(new { error = ex.Message });
-        }
     }
 
     [Authorize(Policy = SigilPermissions.CanEditIssue)]
@@ -264,21 +238,6 @@ public class IssuesController(
     public async Task<IActionResult> Similar(int id)
     {
         return Ok(await issueService.GetSimilarIssuesAsync(id));
-    }
-
-    [Authorize(Policy = SigilPermissions.CanEditIssue)]
-    [OwnedByProject(ProjectResource.Issue, "id")]
-    [HttpPost("api/issues/{id:int}/comments")]
-    public async Task<IActionResult> AddComment(int id, [FromBody] AddCommentRequest request)
-    {
-        if (string.IsNullOrWhiteSpace(request.Message))
-            return BadRequest("Comment cannot be empty.");
-
-        var userId = GetUserId();
-        if (userId is null) return Unauthorized();
-
-        var activity = await activityLogger.LogActivityAsync(id, IssueActivityAction.Commented, userId.Value, request.Message.Trim());
-        return Ok(new ActivityResponse(activity.Id, activity.Action, activity.Message, activity.Timestamp, null, userId.Value));
     }
 
     [Authorize(Policy = SigilPermissions.CanViewProject)]

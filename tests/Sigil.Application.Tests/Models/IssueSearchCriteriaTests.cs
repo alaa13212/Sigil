@@ -12,7 +12,6 @@ public class IssueSearchCriteriaTests
         criteria.FreeText.Should().BeNull();
         criteria.TagFilters.Should().BeEmpty();
         criteria.Releases.Should().BeEmpty();
-        criteria.Assignment.Should().Be(IssueAssignmentFilter.Any);
         criteria.Bookmarked.Should().BeFalse();
         criteria.Unviewed.Should().BeFalse();
     }
@@ -65,29 +64,10 @@ public class IssueSearchCriteriaTests
     [Fact]
     public void ParseCriteria_ReservedKeys_AreCaseInsensitive()
     {
-        var criteria = IssueSearchParser.ParseCriteria("Release:1.0 IS:assigned");
+        var criteria = IssueSearchParser.ParseCriteria("Release:1.0 IS:Unviewed");
 
         criteria.Releases.Should().ContainSingle().Which.Should().Be("1.0");
-        criteria.Assignment.Should().Be(IssueAssignmentFilter.Assigned);
-    }
-
-    [Theory]
-    [InlineData("is:assigned", IssueAssignmentFilter.Assigned)]
-    [InlineData("is:unassigned", IssueAssignmentFilter.Unassigned)]
-    [InlineData("is:mine", IssueAssignmentFilter.Mine)]
-    public void ParseCriteria_AssignmentTokens_SelectAssignmentState(string search, IssueAssignmentFilter expected)
-    {
-        IssueSearchParser.ParseCriteria(search).Assignment.Should().Be(expected);
-    }
-
-    [Theory]
-    [InlineData(null, IssueAssignmentFilter.Mine, "is:mine")]
-    [InlineData("crash env:prod is:assigned", IssueAssignmentFilter.Unassigned, "env:prod is:unassigned crash")]
-    [InlineData("crash IS:Mine is:unviewed", IssueAssignmentFilter.Any, "is:unviewed crash")]
-    [InlineData("is:mine", IssueAssignmentFilter.Any, "")]
-    public void WithAssignment_ReplacesOnlyTheAssignmentToken(string? search, IssueAssignmentFilter assignment, string expected)
-    {
-        IssueSearchParser.WithAssignment(search, assignment).Should().Be(expected);
+        criteria.Unviewed.Should().BeTrue();
     }
 
     [Fact]
@@ -114,14 +94,6 @@ public class IssueSearchCriteriaTests
         var criteria = IssueSearchParser.ParseCriteria("is:regression");
 
         criteria.TagFilters.Should().ContainSingle().Which.Should().Be(("is", "regression"));
-        criteria.Assignment.Should().Be(IssueAssignmentFilter.Any);
-    }
-
-    [Fact]
-    public void ParseCriteria_RepeatedAssignmentToken_LastOneWins()
-    {
-        IssueSearchParser.ParseCriteria("is:assigned is:unassigned").Assignment
-            .Should().Be(IssueAssignmentFilter.Unassigned);
     }
 
     [Fact]
@@ -151,10 +123,10 @@ public class IssueSearchCriteriaTests
     [Fact]
     public void ParseCriteria_TagFilterIsNotDisturbedByReservedTokens()
     {
-        var criteria = IssueSearchParser.ParseCriteria("env:prod is:assigned is:bookmarked");
+        var criteria = IssueSearchParser.ParseCriteria("env:prod is:unviewed is:bookmarked");
 
         criteria.TagFilters.Should().ContainSingle().Which.Should().Be(("env", "prod"));
-        criteria.Assignment.Should().Be(IssueAssignmentFilter.Assigned);
+        criteria.Unviewed.Should().BeTrue();
         criteria.Bookmarked.Should().BeTrue();
     }
 }

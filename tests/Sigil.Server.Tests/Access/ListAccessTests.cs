@@ -1,3 +1,4 @@
+using Sigil.Application.Models.IssueTrackers;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -200,18 +201,6 @@ public class ListAccessTests(SigilHost host)
         (await response.Content.ReadFromJsonAsync<Dictionary<string, JsonElement>>()).Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task Issue_CannotBeAssignedToSomebodyOutsideOfTheProject()
-    {
-        var scene = await SceneAsync();
-        var client = host.Client(Caller.Member);
-
-        (await client.PutAsJsonAsync($"api/issues/{scene.IssueId}/assign", new AssignRequest(host.UserId(Caller.OtherTeam))))
-            .StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await client.PutAsJsonAsync($"api/issues/{scene.IssueId}/assign", new AssignRequest(host.UserId(Caller.TeamAdmin))))
-            .IsSuccessStatusCode.Should().BeTrue();
-    }
-
     // ── Things that belong to the instance ────────────────────────────────────
 
     [Fact]
@@ -298,7 +287,7 @@ public class ListAccessTests(SigilHost host)
             (await ReadAsync(client, $"api/issues/{scene.IssueId}")).Should().Contain(scene.Marker);
             (await ReadAsync(client, $"api/projects/{scene.ProjectId}/issues")).Should().Contain(scene.Marker);
             (await ReadAsync(client, "api/projects")).Should().Contain(scene.Marker).And.NotContain(scene.ApiKey);
-            (await client.PutAsJsonAsync($"api/issues/{scene.IssueId}/assign", new AssignRequest(null))).IsSuccessStatusCode.Should().BeFalse();
+            (await client.PutAsJsonAsync($"api/issues/{scene.IssueId}/priority", new UpdatePriorityRequest(Priority.High))).IsSuccessStatusCode.Should().BeFalse();
         }
 
         (await outsider.GetAsync($"api/issues/{scene.IssueId}")).StatusCode.Should().Be(HttpStatusCode.NotFound);

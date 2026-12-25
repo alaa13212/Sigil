@@ -41,11 +41,11 @@ public class IssueActivityServiceTests(TestDatabaseFixture fixture)
         var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
         var service = new IssueActivityService(ctx, StubDateTime());
 
-        var activity = await service.LogActivityAsync(issue.Id, IssueActivityAction.Commented, user.Id, "A comment",
+        var activity = await service.LogActivityAsync(issue.Id, IssueActivityAction.Merged, user.Id, "A note",
             new Dictionary<string, string> { ["key"] = "val" });
 
         activity.UserId.Should().Be(user.Id);
-        activity.Message.Should().Be("A comment");
+        activity.Message.Should().Be("A note");
         activity.Extra.Should().ContainKey("key");
     }
 
@@ -75,7 +75,7 @@ public class IssueActivityServiceTests(TestDatabaseFixture fixture)
 
         await service.LogActivityAsync(issue.Id, IssueActivityAction.Created);
         await service.LogActivityAsync(issue.Id, IssueActivityAction.Resolved);
-        await service.LogActivityAsync(issue.Id, IssueActivityAction.Commented, message: "test");
+        await service.LogActivityAsync(issue.Id, IssueActivityAction.Merged, message: "test");
 
         var (items, totalCount) = await service.GetActivitiesForIssueAsync(issue.Id);
 

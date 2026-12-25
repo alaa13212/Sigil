@@ -33,6 +33,11 @@ public record ExternalIssueLinkResponse(
     DateTime CreatedAt,
     DateTime? LastSyncedAt);
 
+/// <summary>Asks for a ticket about an issue.</summary>
+/// <param name="Title">Title of the ticket, or <c>null</c> for the title of the issue.</param>
+/// <param name="Description">What the ticket says before the link to the issue, or <c>null</c> for a standard sentence.</param>
+public record CreateExternalIssueLinkRequest(int TrackerConfigId, string? Title = null, string? Description = null);
+
 public record CreateExternalIssueRequest(
     string Title,
     string Description,

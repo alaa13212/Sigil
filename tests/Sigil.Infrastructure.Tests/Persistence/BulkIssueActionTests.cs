@@ -111,47 +111,6 @@ public class BulkIssueActionTests(TestDatabaseFixture fixture)
     }
 
     [Fact]
-    public async Task BulkAssign_SetsTheAssigneeAndPropagatesToMergeSetSiblings()
-    {
-        await using var ctx = Ctx();
-        var project = await TestHelper.CreateProjectAsync(ctx);
-        var selected = await TestHelper.CreateIssueAsync(ctx, project.Id);
-        var sibling = await TestHelper.CreateIssueAsync(ctx, project.Id);
-        await CreateMergeSetAsync(ctx, project.Id, selected.Id, sibling.Id);
-        var assignee = await TestHelper.CreateUserAsync(ctx);
-        await TestHelper.MakeAdminAsync(ctx, assignee);
-        var actor = await TestHelper.CreateUserAsync(ctx);
-        var service = Create(ctx);
-
-        var updated = await service.BulkUpdateIssuesAsync(project.Id,
-            new BulkIssueActionRequest([selected.Id], AssignToUserId: assignee.Id), actor.Id);
-
-        updated.Should().Be(1);
-        await using var verify = Ctx();
-        (await verify.Issues.FirstAsync(i => i.Id == selected.Id)).AssignedToId.Should().Be(assignee.Id);
-        (await verify.Issues.FirstAsync(i => i.Id == sibling.Id)).AssignedToId.Should().Be(assignee.Id);
-    }
-
-    [Fact]
-    public async Task BulkUnassign_ClearsTheAssignee()
-    {
-        await using var ctx = Ctx();
-        var project = await TestHelper.CreateProjectAsync(ctx);
-        var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
-        var assignee = await TestHelper.CreateUserAsync(ctx);
-        issue.AssignedToId = assignee.Id;
-        await ctx.SaveChangesAsync();
-        var actor = await TestHelper.CreateUserAsync(ctx);
-        var service = Create(ctx);
-
-        await service.BulkUpdateIssuesAsync(project.Id,
-            new BulkIssueActionRequest([issue.Id], Unassign: true), actor.Id);
-
-        await using var verify = Ctx();
-        (await verify.Issues.FirstAsync(i => i.Id == issue.Id)).AssignedToId.Should().BeNull();
-    }
-
-    [Fact]
     public async Task BulkBookmark_CreatesUserIssueStateRowsForTheActingUser()
     {
         await using var ctx = Ctx();
@@ -328,20 +287,6 @@ public class BulkIssueActionTests(TestDatabaseFixture fixture)
         reopened.Status.Should().Be(IssueStatus.Open);
         reopened.ResolvedAt.Should().BeNull();
         reopened.ResolvedById.Should().BeNull();
-    }
-
-    [Fact]
-    public async Task Bulk_RejectsAnAssigneeWhoCannotSeeTheProject()
-    {
-        await using var ctx = Ctx();
-        var project = await TestHelper.CreateProjectAsync(ctx);
-        var outsider = await TestHelper.CreateUserAsync(ctx);
-        var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
-
-        var act = () => Create(ctx).BulkUpdateIssuesAsync(project.Id,
-            new BulkIssueActionRequest([issue.Id], AssignToUserId: outsider.Id), outsider.Id);
-
-        await act.Should().ThrowAsync<InvalidOperationException>();
     }
 
     [Fact]

@@ -71,7 +71,6 @@ internal static class Views
             ("Status", issue.Status.ToString()),
             ("Level", issue.Level.ToString()),
             ("Priority", issue.Priority.ToString()),
-            ("Assigned to", issue.AssignedToName),
             ("Culprit", issue.Culprit),
             ("Events", issue.OccurrenceCount.ToString()),
             ("First seen", screen.Moment(issue.FirstSeen)),
@@ -81,7 +80,7 @@ internal static class Views
             ("Merged with", issue.MergeSet is { } set
                 ? string.Join(", ", set.Members.Where(m => m.IssueId != issue.Id).Select(m => m.IssueId))
                 : null),
-            ("Tickets", string.Join(", ", (issue.ExternalLinks ?? []).Select(l => l.ExternalUrl))));
+            ("Tickets", string.Join(", ", (issue.ExternalLinks ?? []).Select(l => l.ExternalStatus is { Length: > 0 } status ? $"{l.ExternalUrl} ({status})" : l.ExternalUrl))));
 
         screen.Section("Tags", issue.Tags.Select(TagLine));
 

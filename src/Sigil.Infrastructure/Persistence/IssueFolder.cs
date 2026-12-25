@@ -9,7 +9,7 @@ namespace Sigil.Infrastructure.Persistence;
 internal class IssueFolder(SigilDbContext dbContext, IIssueActivityLogger activityLogger)
 {
     /// <summary>
-    /// Moves the comments, history, bookmarks and links of <paramref name="sourceId"/> to <paramref name="targetId"/>
+    /// Moves the history, bookmarks and links of <paramref name="sourceId"/> to <paramref name="targetId"/>
     /// and deletes the source. Its events must have been moved already.
     /// </summary>
     public async Task FoldAsync(int sourceId, int targetId, Guid? userId, CancellationToken ct)
@@ -76,11 +76,8 @@ internal class IssueFolder(SigilDbContext dbContext, IIssueActivityLogger activi
     private async Task FoldTriageAsync(Issue source, Issue target, CancellationToken ct)
     {
         var priority = source.Priority > target.Priority ? source.Priority : target.Priority;
-        var ownerId = target.AssignedToId ?? source.AssignedToId;
         await dbContext.Issues.Where(i => i.Id == target.Id)
-            .ExecuteUpdateAsync(s => s
-                .SetProperty(i => i.Priority, priority)
-                .SetProperty(i => i.AssignedToId, ownerId), ct);
+            .ExecuteUpdateAsync(s => s.SetProperty(i => i.Priority, priority), ct);
 
         // An error that one of the two still had open is not dealt with
         if (source.Status == IssueStatus.Open && target.Status != IssueStatus.Open)

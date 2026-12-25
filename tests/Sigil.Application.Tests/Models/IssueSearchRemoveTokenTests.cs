@@ -111,7 +111,7 @@ public class IssueSearchRemoveTokenTests
     [Fact]
     public void RemoveToken_ReservedToken_LeavesTheOtherTokens()
     {
-        var result = IssueSearchParser.RemoveToken("env:prod is:unassigned release:1.0", "is", "unassigned");
+        var result = IssueSearchParser.RemoveToken("env:prod is:unviewed release:1.0", "is", "unviewed");
 
         result.Should().Be("env:prod release:1.0");
     }

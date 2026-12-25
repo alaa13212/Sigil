@@ -47,13 +47,6 @@ public class ProjectsController(IProjectService projectService, IProjectEntityAc
         return detail is not null ? Ok(detail) : NotFound();
     }
 
-    [Authorize(Policy = SigilPermissions.CanViewProject)]
-    [HttpGet("{projectId:int}/members")]
-    public async Task<IActionResult> Members(int projectId)
-    {
-        return Ok(await projectService.GetProjectMembersAsync(projectId));
-    }
-
     [AnySignedInUser("Refuses a team the caller does not manage, and no team unless they are an administrator.")]
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateProjectRequest request)

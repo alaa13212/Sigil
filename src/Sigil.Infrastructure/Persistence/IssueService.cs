@@ -107,7 +107,6 @@ internal class IssueService(
         }
 
         return await query
-            .Include(i => i.AssignedTo)
             .Include(i => i.ResolvedBy)
             .FirstOrDefaultAsync(i => i.Id == issueId);
     }
@@ -148,7 +147,6 @@ internal class IssueService(
         }
 
         var items = await q
-            .Include(i => i.AssignedTo)
             .Include(i => i.MergeSet)
             .Skip((query.Page - 1) * query.PageSize)
             .Take(query.PageSize)
@@ -173,7 +171,7 @@ internal class IssueService(
     {
         var criteria = IssueSearchParser.ParseCriteria(query.Search);
 
-        // An event moves LastSeen, while a comment or a status change only moves LastChangedAt
+        // An event moves LastSeen, while a status change only moves LastChangedAt
         var changedAt = FilterIssues(projectId, query, criteria)
             .Select(i => new { LastSeen = i.MergeSet != null ? i.MergeSet.LastSeen : i.LastSeen, i.LastChangedAt })
             .Select(i => i.LastSeen > i.LastChangedAt ? i.LastSeen : i.LastChangedAt);
@@ -221,9 +219,6 @@ internal class IssueService(
         if (query.Level.HasValue)
             q = q.Where(i => i.Level == query.Level.Value);
 
-        if (query.AssignedToId.HasValue)
-            q = q.Where(i => i.AssignedToId == query.AssignedToId.Value);
-
         if (query.BookmarkedByUserId.HasValue)
             q = q.Where(i => dbContext.UserIssueStates.Any(s => s.IssueId == i.Id && s.UserId == query.BookmarkedByUserId.Value && s.IsBookmarked));
 
@@ -244,15 +239,6 @@ internal class IssueService(
         {
             q = q.Where(i => i.Events.Any(e => e.Release != null && EF.Functions.ILike(e.Release!.RawName, release)));
         }
-        q = criteria.Assignment switch
-        {
-            IssueAssignmentFilter.Assigned => q.Where(i => i.AssignedToId != null),
-            IssueAssignmentFilter.Unassigned => q.Where(i => i.AssignedToId == null),
-            IssueAssignmentFilter.Mine => query.ViewerUserId is { } mineUserId
-                ? q.Where(i => i.AssignedToId == mineUserId)
-                : q.Where(_ => false),
-            _ => q,
-        };
         if (criteria.Bookmarked)
         {
             q = query.BookmarkedByUserId is { } bookmarkUserId
@@ -320,9 +306,6 @@ internal class IssueService(
         if (actions > 1)
             throw new InvalidOperationException("Only one action can be applied to a batch.");
 
-        if (request.AssignToUserId is { } assigneeId)
-            await EnsureAssignableAsync(assigneeId, projectId);
-
         var issues = await dbContext.Issues.AsTracking()
             .Where(i => ids.Contains(i.Id) && i.ProjectId == projectId)
             .ToListAsync();
@@ -333,9 +316,6 @@ internal class IssueService(
         if (request.Status is { } status)
             return await BulkSetStatusAsync(issues, projectId, status, request.IgnoreFutureEvents, userId);
 
-        if (request.AssignToUserId.HasValue || request.Unassign)
-            return await BulkSetAssigneeAsync(issues, request.AssignToUserId, userId);
-
         if (request.Priority is { } priority)
         {
             foreach (var issue in issues)
@@ -344,12 +324,6 @@ internal class IssueService(
         }
 
         return await BulkSetBookmarkAsync(issues, request.Bookmarked!.Value, userId);
-    }
-
-    private async Task EnsureAssignableAsync(Guid assigneeId, int projectId)
-    {
-        if (!await dbContext.Users.WhoCanSeeProject(dbContext, projectId).AnyAsync(u => u.Id == assigneeId))
-            throw new InvalidOperationException("The assignee does not have access to this project.");
     }
 
     private async Task<int> BulkSetStatusAsync(List<Issue> issues, int projectId, IssueStatus status, bool ignoreFutureEvents, Guid userId)
@@ -366,23 +340,6 @@ internal class IssueService(
         await PropagateToMergeSiblingsAsync(issues, i => i.Status, status);
 
         var action = StatusActivityAction(status);
-        await activityService.LogActivitiesAsync(
-            issues.Select(issue => new IssueActivityEntry(issue.Id, action)).ToList(), userId);
-
-        issueCache.InvalidateAll();
-        return issues.Count;
-    }
-
-    private async Task<int> BulkSetAssigneeAsync(List<Issue> issues, Guid? assignee, Guid userId)
-    {
-        foreach (var issue in issues)
-            issue.AssignedToId = assignee;
-
-        await dbContext.SaveChangesAsync();
-
-        await PropagateToMergeSiblingsAsync(issues, i => i.AssignedToId, assignee);
-
-        var action = assignee.HasValue ? IssueActivityAction.Assigned : IssueActivityAction.Unassigned;
         await activityService.LogActivitiesAsync(
             issues.Select(issue => new IssueActivityEntry(issue.Id, action)).ToList(), userId);
 
@@ -492,7 +449,6 @@ internal class IssueService(
     {
         var count = 0;
         if (request.Status.HasValue) count++;
-        if (request.AssignToUserId.HasValue || request.Unassign) count++;
         if (request.Bookmarked.HasValue) count++;
         if (request.Priority.HasValue) count++;
         return count;
@@ -504,31 +460,6 @@ internal class IssueService(
         IssueStatus.Ignored  => IssueActivityAction.Ignored,
         _                    => IssueActivityAction.Unresolved
     };
-
-    public async Task<Issue> AssignIssueAsync(int issueId, Guid? assignToUserId, Guid? actionByUserId = null)
-    {
-        var issue = await dbContext.Issues.AsTracking().FirstAsync(i => i.Id == issueId);
-
-        if (assignToUserId is { } assigneeId)
-            await EnsureAssignableAsync(assigneeId, issue.ProjectId);
-
-        issue.AssignedToId = assignToUserId;
-        await dbContext.SaveChangesAsync();
-
-        if (issue.MergeSetId.HasValue)
-            await dbContext.Issues
-                .Where(i => i.MergeSetId == issue.MergeSetId && i.Id != issueId)
-                .ExecuteUpdateAsync(s => s.SetProperty(i => i.AssignedToId, assignToUserId));
-
-        if (actionByUserId.HasValue)
-        {
-            var action = assignToUserId.HasValue ? IssueActivityAction.Assigned : IssueActivityAction.Unassigned;
-            await activityService.LogActivityAsync(issueId, action, actionByUserId.Value);
-        }
-
-        issueCache.InvalidateAll();
-        return issue;
-    }
 
     public async Task<Issue> UpdateIssuePriorityAsync(int issueId, Priority priority, Guid? userId = null)
     {
@@ -604,6 +535,16 @@ internal class IssueService(
 
         var contexts = await GetContextsAsync(items);
 
+        var links = issueIds.Count > 0
+            ? (await dbContext.ExternalIssueLinks
+                .Where(l => issueIds.Contains(l.IssueId))
+                .OrderBy(l => l.TrackerType)
+                .Select(l => new ExternalIssueLinkResponse(l.Id, l.IssueId, l.TrackerType, l.ExternalId, l.ExternalUrl, l.ExternalStatus, l.CreatedAt, l.LastSyncedAt))
+                .ToListAsync())
+                .GroupBy(l => l.IssueId)
+                .ToDictionary(g => g.Key, g => g.ToList())
+            : [];
+
         var summaries = items.Select(i =>
         {
             var ms = i.MergeSet;
@@ -618,12 +559,12 @@ internal class IssueService(
                 ms?.FirstSeen ?? i.FirstSeen,
                 lastSeen,
                 ms?.OccurrenceCount ?? i.OccurrenceCount,
-                i.AssignedTo?.DisplayName,
                 i.MergeSetId,
                 i.MergeSetId.HasValue ? memberCounts.GetValueOrDefault(i.MergeSetId.Value, 0) : 0,
                 stags,
                 isUnviewed,
-                contexts.GetValueOrDefault(i.Id));
+                contexts.GetValueOrDefault(i.Id),
+                links.GetValueOrDefault(i.Id));
         }).ToList();
 
         return new PagedResponse<IssueSummary>(summaries, totalCount, query.Page, query.PageSize);
@@ -719,7 +660,6 @@ internal class IssueService(
             issue.Fingerprint, issue.Status, issue.Priority, issue.MergeSet?.Level ?? issue.Level,
             issue.MergeSet?.FirstSeen ?? issue.FirstSeen, issue.MergeSet?.LastSeen ?? issue.LastSeen,
             issue.MergeSet?.OccurrenceCount ?? issue.OccurrenceCount,
-            issue.AssignedTo?.DisplayName, issue.AssignedToId,
             issue.ResolvedBy?.DisplayName, issue.ResolvedAt,
             tagGroups, suggestedEvent,
             releaseInfo?.FirstRelease, releaseInfo?.LastRelease,
@@ -747,7 +687,6 @@ internal class IssueService(
         );
 
         var similar = await q
-            .Include(i => i.AssignedTo)
             .OrderByDescending(i => i.LastSeen)
             .Take(20)
             .ToListAsync();
@@ -755,8 +694,7 @@ internal class IssueService(
         return similar.Select(i => new IssueSummary(
             i.Id, IssueTitle.Display(i.Title, i.SuggestedEventMessage), i.ExceptionType, LoggingFrames.DisplayCulprit(i.Culprit),
             i.Status, i.Priority, i.Level,
-            i.FirstSeen, i.LastSeen, i.OccurrenceCount,
-            i.AssignedTo?.DisplayName)).ToList();
+            i.FirstSeen, i.LastSeen, i.OccurrenceCount)).ToList();
     }
 
     public async Task<TimeSeries> GetHistogramAsync(int issueId, int days = 14, TimeSeriesGranularity granularity = TimeSeriesGranularity.Auto)

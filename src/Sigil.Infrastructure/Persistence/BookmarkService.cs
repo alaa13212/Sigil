@@ -51,7 +51,6 @@ internal class BookmarkService(SigilDbContext dbContext, IDateTime dateTime, IIs
         var visible = await projectAccess.GetVisibleProjectIdsAsync();
         var bookmarkedIssues = await dbContext.UserIssueStates
             .Where(s => s.UserId == userId && s.IsBookmarked && visible.Contains(s.Issue!.ProjectId))
-            .Include(s => s.Issue!.AssignedTo)
             .Include(s => s.Issue!.MergeSet)
             .OrderByDescending(s => s.Issue!.LastSeen)
             .Select(s => s.Issue!)
@@ -64,7 +63,6 @@ internal class BookmarkService(SigilDbContext dbContext, IDateTime dateTime, IIs
             i.MergeSet?.FirstSeen ?? i.FirstSeen,
             i.MergeSet?.LastSeen ?? i.LastSeen,
             i.MergeSet?.OccurrenceCount ?? i.OccurrenceCount,
-            i.AssignedTo?.DisplayName,
             i.MergeSetId)).ToList();
     }
 

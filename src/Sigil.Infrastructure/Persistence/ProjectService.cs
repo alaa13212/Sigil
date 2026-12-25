@@ -138,13 +138,4 @@ internal class ProjectService(SigilDbContext dbContext, IAppConfigService appCon
                 p.Events.Max(e => (DateTime?)e.Timestamp)))
             .ToListAsync();
     }
-
-    public async Task<List<ProjectMemberResponse>> GetProjectMembersAsync(int projectId)
-    {
-        return await dbContext.Users
-            .WhoCanSeeProject(dbContext, projectId)
-            .OrderBy(u => u.DisplayName ?? u.Email)
-            .Select(u => new ProjectMemberResponse(u.Id, u.DisplayName, u.Email))
-            .ToListAsync();
-    }
 }

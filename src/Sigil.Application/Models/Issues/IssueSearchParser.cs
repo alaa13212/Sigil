@@ -10,12 +10,9 @@ public static class IssueSearchParser
     /// <summary>Key of the token that selects a release by name.</summary>
     public const string ReleaseKey = "release";
 
-    /// <summary>Key of the token that selects issue state, as in <c>is:unassigned</c>.</summary>
+    /// <summary>Key of the token that selects issue state, as in <c>is:bookmarked</c>.</summary>
     public const string StateKey = "is";
 
-    public const string AssignedValue = "assigned";
-    public const string UnassignedValue = "unassigned";
-    public const string MineValue = "mine";
     public const string BookmarkedValue = "bookmarked";
     public const string UnviewedValue = "unviewed";
 
@@ -93,7 +90,7 @@ public static class IssueSearchParser
     /// <summary>
     /// Splits <paramref name="search"/> into free text, ordinary tag filters and the reserved
     /// <c>release:</c> and <c>is:</c> tokens. An <c>is:</c> value that names no known state stays an
-    /// ordinary tag filter, and the last <c>is:</c> token of a state wins when a query repeats one.
+    /// ordinary tag filter.
     /// </summary>
     public static IssueSearchCriteria ParseCriteria(string? search)
     {
@@ -102,7 +99,6 @@ public static class IssueSearchParser
 
         var remainingTags = new List<(string Key, string Value)>(tagFilters.Count);
         var releases = new List<string>();
-        var assignment = IssueAssignmentFilter.Any;
         var bookmarked = false;
         var unviewed = false;
 
@@ -116,9 +112,6 @@ public static class IssueSearchParser
             {
                 switch (value.ToLowerInvariant())
                 {
-                    case AssignedValue: assignment = IssueAssignmentFilter.Assigned; break;
-                    case UnassignedValue: assignment = IssueAssignmentFilter.Unassigned; break;
-                    case MineValue: assignment = IssueAssignmentFilter.Mine; break;
                     case BookmarkedValue: bookmarked = true; break;
                     case UnviewedValue: unviewed = true; break;
                     default: remainingTags.Add((key, value)); break;
@@ -130,34 +123,8 @@ public static class IssueSearchParser
             }
         }
 
-        return new IssueSearchCriteria(freeText, remainingTags, releases, assignment, bookmarked, unviewed);
+        return new IssueSearchCriteria(freeText, remainingTags, releases, bookmarked, unviewed);
     }
-
-    /// <summary>
-    /// Returns <paramref name="search"/> with its assignment token replaced by the one for
-    /// <paramref name="assignment"/>, or removed for <see cref="IssueAssignmentFilter.Any"/>.
-    /// </summary>
-    public static string WithAssignment(string? search, IssueAssignmentFilter assignment)
-    {
-        var (freeText, tagFilters) = Parse(search);
-        var tokens = tagFilters.Where(token => !IsAssignmentToken(token.Key, token.Value)).ToList();
-
-        string? value = assignment switch
-        {
-            IssueAssignmentFilter.Assigned => AssignedValue,
-            IssueAssignmentFilter.Unassigned => UnassignedValue,
-            IssueAssignmentFilter.Mine => MineValue,
-            _ => null,
-        };
-        if (value is not null)
-            tokens.Add((StateKey, value));
-
-        return Serialize(freeText, tokens);
-    }
-
-    private static bool IsAssignmentToken(string key, string value) =>
-        string.Equals(key, StateKey, StringComparison.OrdinalIgnoreCase) &&
-        value.ToLowerInvariant() is AssignedValue or UnassignedValue or MineValue;
 
     /// <summary>
     /// Returns <paramref name="search"/> without the <c>key:value</c> token it holds, rebuilt from its

@@ -12,7 +12,7 @@ public interface IIssueTrackerService
     Task<bool> TestConfigAsync(int projectId, int configId);
 
     // External issue linking
-    Task<ExternalIssueLinkResponse> CreateExternalIssueAsync(int issueId, int trackerConfigId);
+    Task<ExternalIssueLinkResponse> CreateExternalIssueAsync(int issueId, CreateExternalIssueLinkRequest request);
     Task<List<ExternalIssueLinkResponse>> GetLinksAsync(int issueId);
     Task<bool> UnlinkAsync(int projectId, int linkId);
 }

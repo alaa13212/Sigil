@@ -183,7 +183,7 @@ public class IssueFilterChipsTests
                 bookmarked: true,
                 since: Now.AddDays(-30),
                 until: Now,
-                search: "env:prod is:unassigned"),
+                search: "env:prod is:unviewed"),
             IssueStatus.Open, Now);
 
         chips.Select(c => c.Kind).Should().BeEquivalentTo(

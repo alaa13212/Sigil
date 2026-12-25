@@ -5,7 +5,7 @@ public sealed class ViewTests : IDisposable
     private const string Issue = """
         {"id":7,"projectId":1,"title":"Payment {int} failed","exceptionType":"PaymentException","culprit":"Shop.Pay","fingerprint":"f",
          "status":0,"priority":1,"level":3,"firstSeen":"2026-03-01T00:00:00Z","lastSeen":"2026-03-10T09:00:00Z","occurrenceCount":42,
-         "assignedToName":null,"assignedToId":null,"resolvedByName":null,"resolvedAt":null,
+         "resolvedByName":null,"resolvedAt":null,
          "tags":[{"key":"environment","values":[{"value":"production","count":40},{"value":"staging","count":2}],"totalCount":42}],
          "suggestedEvent":{"id":99,"eventId":"abc","message":"Payment 5 failed","level":3,"timestamp":"2026-03-10T09:00:00Z","release":"1.0"},
          "firstRelease":"1.0","lastRelease":"1.1"}

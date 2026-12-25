@@ -1,18 +1,20 @@
 @using Sigil.Application.Models.IssueTrackers
 @using Sigil.Application.Models.Issues
+@using Sigil.Application.Services
+@using Sigil.Server.Client.Services
 @inject IIssueTrackerService IssueTrackerService
+@inject ActionRunner Actions
 
 <ModalBase IsOpen="IsOpen" Title="@($"Create {TrackerConfig?.TrackerType} ticket")" OnClose="OnClose">
-    @if (TrackerConfig != null)
-    {
+    <form @onsubmit="Submit" @onsubmit:preventDefault>
         <div class="space-y-4">
             <label class="fieldset">
                 <span class="fieldset-legend">Title</span>
-                <input class="input input-sm w-full" @bind="_title" placeholder="Issue title" />
+                <input class="input input-sm w-full" maxlength="@MaxTitleLength" @bind="_title" />
             </label>
             <label class="fieldset">
                 <span class="fieldset-legend">Description</span>
-                <textarea class="textarea textarea-sm w-full h-24" @bind="_description" placeholder="Describe the issue..."></textarea>
+                <textarea class="textarea textarea-sm w-full h-24" placeholder="Optional. A link to this issue is always added." @bind="_description"></textarea>
             </label>
             @if (!string.IsNullOrEmpty(_errorMessage))
             {
@@ -20,17 +22,18 @@
             }
         </div>
         <div class="modal-action">
-            <button class="btn btn-ghost" @onclick="OnClose" disabled="@_submitting">Cancel</button>
-            <button class="btn btn-primary" @onclick="Submit" disabled="@_submitting">
-                Create
-            </button>
+            <button type="button" class="btn btn-ghost" @onclick="OnClose" disabled="@_submitting">Cancel</button>
+            <button type="submit" class="btn btn-primary" disabled="@_submitting">@(_submitting ? "Creating…" : "Create ticket")</button>
         </div>
-    }
+    </form>
 </ModalBase>
 
 @code {
+    /// <summary>The longest title that every supported tracker accepts.</summary>
+    private const int MaxTitleLength = 255;
+
     [Parameter] public bool IsOpen { get; set; }
-    [Parameter] public IssueDetailResponse? Issue { get; set; }
+    [Parameter, EditorRequired] public IssueDetailResponse Issue { get; set; } = default!;
     [Parameter] public IssueTrackerConfigResponse? TrackerConfig { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
     [Parameter] public EventCallback OnCreated { get; set; }
@@ -38,39 +41,48 @@
     private string _title = "";
     private string _description = "";
     private bool _submitting;
+    private bool _wasOpen;
     private string? _errorMessage;
 
     protected override void OnParametersSet()
     {
-        if (Issue != null && string.IsNullOrEmpty(_title))
-            _title = Issue.Title ?? $"Issue #{Issue.Id}";
+        if (IsOpen && !_wasOpen)
+        {
+            _title = SuggestedTitle(Issue);
+            _description = "";
+            _errorMessage = null;
+        }
+        _wasOpen = IsOpen;
+    }
+
+    private static string SuggestedTitle(IssueDetailResponse issue)
+    {
+        string[] parts = [issue.ExceptionType is { Length: > 0 } type ? ExceptionTypeName.Short(type) : "", issue.Title is { Length: > 0 } message ? IssueTitle.Headline(message) : ""];
+        var title = string.Join(": ", parts.Where(p => p.Length > 0));
+        return title.Length switch
+        {
+            0 => $"Sigil issue {issue.Id}",
+            > MaxTitleLength => title[..(MaxTitleLength - 1)] + "…",
+            _ => title,
+        };
     }
 
     private async Task Submit()
     {
-        if (TrackerConfig == null || Issue == null) return;
+        if (TrackerConfig is not { } config) return;
         if (string.IsNullOrWhiteSpace(_title))
         {
-            _errorMessage = "Title is required.";
+            _errorMessage = "Enter a title.";
             return;
         }
 
         _submitting = true;
-        _errorMessage = null;
-        try
-        {
-            await IssueTrackerService.CreateExternalIssueAsync(Issue.Id, TrackerConfig.Id);
-            _title = "";
-            _description = "";
+        _errorMessage = await Actions.TryAsync(
+            () => IssueTrackerService.CreateExternalIssueAsync(Issue.Id, new CreateExternalIssueLinkRequest(config.Id, _title.Trim(), _description.Trim())),
+            $"The ticket was not created. Check the {config.TrackerType} connection in the project settings.");
+        _submitting = false;
+
+        if (_errorMessage is null)
             await OnCreated.InvokeAsync();
-        }
-        catch (Exception ex)
-        {
-            _errorMessage = $"Failed to create task: {ex.Message}";
-        }
-        finally
-        {
-            _submitting = false;
-        }
     }
 }

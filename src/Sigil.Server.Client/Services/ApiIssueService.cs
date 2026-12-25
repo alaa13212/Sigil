@@ -22,7 +22,6 @@ public class ApiIssueService(HttpClient http) : IIssueService
         if (query.Priority.HasValue) qs["priority"] = query.Priority.Value.ToString();
         if (query.Level.HasValue) qs["level"] = query.Level.Value.ToString();
         if (!string.IsNullOrWhiteSpace(query.Search)) qs["search"] = query.Search;
-        if (query.AssignedToId.HasValue) qs["assignedToId"] = query.AssignedToId.Value.ToString();
         if (query.Since.HasValue) qs["since"] = UtcDateRangeInput.ToQueryValue(query.Since.Value);
         if (query.Until.HasValue) qs["until"] = UtcDateRangeInput.ToQueryValue(query.Until.Value);
         qs["sortBy"] = query.SortBy.ToString();
@@ -105,19 +104,13 @@ public class ApiIssueService(HttpClient http) : IIssueService
             Id = detail.Id, Title = detail.Title, ExceptionType = detail.ExceptionType, Culprit = detail.Culprit,
             Fingerprint = detail.Fingerprint, Status = detail.Status, Priority = detail.Priority, Level = detail.Level,
             FirstSeen = detail.FirstSeen, LastSeen = detail.LastSeen, OccurrenceCount = detail.OccurrenceCount,
-            AssignedToId = detail.AssignedToId, ResolvedAt = detail.ResolvedAt, ProjectId = 0,
+            ResolvedAt = detail.ResolvedAt, ProjectId = 0,
         };
     }
 
     public async Task<Issue> UpdateIssueStatusAsync(int issueId, IssueStatus status, Guid? userId = null, bool ignoreFutureEvents = false)
     {
         await http.PutAsJsonAsync($"api/issues/{issueId}/status", new UpdateStatusRequest(status, ignoreFutureEvents));
-        return (await GetIssueByIdAsync(issueId))!;
-    }
-
-    public async Task<Issue> AssignIssueAsync(int issueId, Guid? assignToUserId, Guid? actionByUserId = null)
-    {
-        await http.PutAsJsonAsync($"api/issues/{issueId}/assign", new AssignRequest(assignToUserId));
         return (await GetIssueByIdAsync(issueId))!;
     }
 

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
+using Sigil.Application.Models.IssueTrackers;
 using Sigil.Server.Authorization;
 using Sigil.Server.Framework;
 
@@ -25,7 +26,7 @@ public class ExternalIssueLinksController(IIssueTrackerService issueTrackerServi
     {
         try
         {
-            var created = await issueTrackerService.CreateExternalIssueAsync(issueId, request.TrackerConfigId);
+            var created = await issueTrackerService.CreateExternalIssueAsync(issueId, request);
             return StatusCode(201, created);
         }
         catch (InvalidOperationException ex)
@@ -48,5 +49,3 @@ public class ProjectExternalLinksController(IIssueTrackerService issueTrackerSer
         return deleted ? NoContent() : NotFound();
     }
 }
-
-public record CreateExternalIssueLinkRequest(int TrackerConfigId);

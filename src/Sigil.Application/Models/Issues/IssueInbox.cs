@@ -13,9 +13,6 @@ public enum IssueInboxView
 
     /// <summary>Received events again after it was resolved.</summary>
     Regressed,
-
-    /// <summary>Assigned to the user who asks.</summary>
-    Mine,
 }
 
 /// <param name="Items">The first issues of the requested view, most urgent first.</param>

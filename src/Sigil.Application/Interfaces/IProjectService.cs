@@ -12,7 +12,6 @@ public interface IProjectService
     Task<List<ProjectOverviewResponse>> GetAllProjectOverviewsAsync(int windowDays = 7);
 
     /// <summary>Users who can see the project: the members of its team, and every administrator.</summary>
-    Task<List<ProjectMemberResponse>> GetProjectMembersAsync(int projectId);
 
     // Mutations
     Task<Project> CreateProjectAsync(string name, Platform platform, int? teamId = null);

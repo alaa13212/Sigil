@@ -6,6 +6,7 @@ using Sigil.Domain.Enums;
 namespace Sigil.Application.Models.Issues;
 
 /// <param name="Context">Circumstances of a representative event, for an issue without a culprit.</param>
+/// <param name="ExternalLinks">Tickets of the issue in external trackers, or <c>null</c> when it has none.</param>
 public record IssueSummary(
     int Id,
     string? Title,
@@ -17,12 +18,12 @@ public record IssueSummary(
     DateTime FirstSeen,
     DateTime LastSeen,
     int OccurrenceCount,
-    string? AssignedToName,
     int? MergeSetId = null,
     int MergeSetSize = 0,
     ISet<string>? SystemTagKeys = null,
     bool IsUnviewed = false,
-    IssueContext? Context = null);
+    IssueContext? Context = null,
+    List<ExternalIssueLinkResponse>? ExternalLinks = null);
 
 /// <summary>What is known about an issue whose events name no place in the code, as those of a plain message.</summary>
 /// <param name="Transaction">What the application was doing: a screen of a mobile app, a job, or a route.</param>
@@ -43,8 +44,6 @@ public record IssueDetailResponse(
     DateTime FirstSeen,
     DateTime LastSeen,
     int OccurrenceCount,
-    string? AssignedToName,
-    Guid? AssignedToId,
     string? ResolvedByName,
     DateTime? ResolvedAt,
     List<IssueTagGroup> Tags,
@@ -70,28 +69,20 @@ public record IssueTagValue(string Value, int Count);
 
 public record UpdateStatusRequest(IssueStatus Status, bool IgnoreFutureEvents = false);
 
-public record AssignRequest(Guid? UserId);
-
 public record UpdatePriorityRequest(Priority Priority);
 
 /// <summary>One action applied to a batch of issues of a project.</summary>
 /// <param name="IssueIds">Issues to act on, at most <see cref="MaxIssues"/>.</param>
 /// <param name="Status">Status to set on every issue.</param>
 /// <param name="IgnoreFutureEvents">Creates a fingerprint filter per issue when the status is <c>Ignored</c>.</param>
-/// <param name="AssignToUserId">User to assign every issue to.</param>
-/// <param name="Unassign">Clears the assignee of every issue.</param>
 /// <param name="Bookmarked">Bookmark state to set on every issue.</param>
 /// <param name="Priority">Priority to set on every issue.</param>
 public record BulkIssueActionRequest(
     List<int> IssueIds,
     IssueStatus? Status = null,
     bool IgnoreFutureEvents = false,
-    Guid? AssignToUserId = null,
-    bool Unassign = false,
     bool? Bookmarked = null,
     Priority? Priority = null)
 {
     public const int MaxIssues = 100;
 }
-
-public record AddCommentRequest(string Message);

@@ -149,7 +149,7 @@ public class SharedLinkServiceTests(TestDatabaseFixture fixture)
         issueService.GetIssueDetailAsync(issue.Id).Returns(new IssueDetailResponse(
             issue.Id, project.Id, "Test", "TestException", null, issue.Fingerprint,
             IssueStatus.Open, Priority.Medium, Severity.Error,
-            DateTime.UtcNow, DateTime.UtcNow, 1, null, null, null, null,
+            DateTime.UtcNow, DateTime.UtcNow, 1, null, null,
             [], null, null, null));
         var eventService = Substitute.For<IEventService>();
         var service = new SharedLinkService(ctx, issueService, eventService, StubDateTime());

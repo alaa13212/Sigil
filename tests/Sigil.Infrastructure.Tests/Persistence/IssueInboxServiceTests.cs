@@ -48,7 +48,7 @@ public class IssueInboxServiceTests(TestDatabaseFixture fixture)
         await AddIssueAsync(ctx, first.Id, daysOld: 30, recentEvents: 50, i => i.Status = IssueStatus.Resolved);
         await AddIssueAsync(ctx, hidden.Id, daysOld: 30, recentEvents: 99);
 
-        var inbox = await Create(ctx, first.Id, second.Id).GetInboxAsync(IssueInboxView.Active, Guid.NewGuid(), Limit);
+        var inbox = await Create(ctx, first.Id, second.Id).GetInboxAsync(IssueInboxView.Active, Limit);
 
         inbox.Items.Select(i => (i.Id, i.RecentEvents)).Should().Equal((busy.Id, 9), (quiet.Id, 2));
         inbox.Items[0].ProjectName.Should().Be(second.Name);
@@ -68,7 +68,7 @@ public class IssueInboxServiceTests(TestDatabaseFixture fixture)
         await ctx.Issues.Where(i => i.Id == primary.Id || i.Id == member.Id)
             .ExecuteUpdateAsync(s => s.SetProperty(i => i.MergeSetId, set.Id));
 
-        var inbox = await Create(ctx, project.Id).GetInboxAsync(IssueInboxView.Active, Guid.NewGuid(), Limit);
+        var inbox = await Create(ctx, project.Id).GetInboxAsync(IssueInboxView.Active, Limit);
 
         inbox.Items.Select(i => (i.Id, i.RecentEvents)).Should().Equal((primary.Id, 4));
     }
@@ -78,9 +78,7 @@ public class IssueInboxServiceTests(TestDatabaseFixture fixture)
     {
         await using var ctx = Ctx();
         var project = await TestHelper.CreateProjectAsync(ctx);
-        var user = await TestHelper.CreateUserAsync(ctx);
         var recent = await AddIssueAsync(ctx, project.Id, daysOld: 1);
-        var mine = await AddIssueAsync(ctx, project.Id, daysOld: 30, change: i => i.AssignedToId = user.Id);
         var regressed = await AddIssueAsync(ctx, project.Id, daysOld: 30);
         var tagKey = await ctx.TagKeys.FirstOrDefaultAsync(k => k.Key == SystemTags.Regression)
                      ?? await TestHelper.CreateTagKeyAsync(ctx, SystemTags.Regression);
@@ -95,9 +93,8 @@ public class IssueInboxServiceTests(TestDatabaseFixture fixture)
         await ctx.SaveChangesAsync();
         var service = Create(ctx, project.Id);
 
-        (await service.GetInboxAsync(IssueInboxView.New, user.Id, Limit)).Items.Select(i => i.Id).Should().Equal(recent.Id);
-        (await service.GetInboxAsync(IssueInboxView.Mine, user.Id, Limit)).Items.Select(i => i.Id).Should().Equal(mine.Id);
-        (await service.GetInboxAsync(IssueInboxView.Regressed, user.Id, Limit)).Items.Select(i => i.Id).Should().Equal(regressed.Id);
+        (await service.GetInboxAsync(IssueInboxView.New, Limit)).Items.Select(i => i.Id).Should().Equal(recent.Id);
+        (await service.GetInboxAsync(IssueInboxView.Regressed, Limit)).Items.Select(i => i.Id).Should().Equal(regressed.Id);
     }
 
     [Fact]
@@ -106,7 +103,7 @@ public class IssueInboxServiceTests(TestDatabaseFixture fixture)
         await using var ctx = Ctx();
         await AddIssueAsync(ctx, (await TestHelper.CreateProjectAsync(ctx)).Id, daysOld: 1, recentEvents: 3);
 
-        var inbox = await Create(ctx).GetInboxAsync(IssueInboxView.Active, Guid.NewGuid(), Limit);
+        var inbox = await Create(ctx).GetInboxAsync(IssueInboxView.Active, Limit);
 
         inbox.Items.Should().BeEmpty();
         inbox.Counts.Should().BeEmpty();

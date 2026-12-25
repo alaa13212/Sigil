@@ -144,8 +144,8 @@ public class ReingestionWorkerTests(TestDatabaseFixture fixture)
         await ctx.Issues.Where(i => i.Id == first.Id)
             .ExecuteUpdateAsync(s => s.SetProperty(i => i.Status, IssueStatus.Resolved).SetProperty(i => i.ResolvedAt, DateTime.UtcNow));
         await ctx.Issues.Where(i => i.Id == second.Id)
-            .ExecuteUpdateAsync(s => s.SetProperty(i => i.Priority, Priority.High).SetProperty(i => i.AssignedToId, user.Id));
-        ctx.IssueActivities.Add(new IssueActivity { IssueId = second.Id, Action = IssueActivityAction.Commented, Message = "keep me", Timestamp = DateTime.UtcNow });
+            .ExecuteUpdateAsync(s => s.SetProperty(i => i.Priority, Priority.High));
+        ctx.IssueActivities.Add(new IssueActivity { IssueId = second.Id, Action = IssueActivityAction.Ignored, Message = "keep me", Timestamp = DateTime.UtcNow });
         ctx.UserIssueStates.AddRange(
             new UserIssueState { UserId = user.Id, IssueId = first.Id },
             new UserIssueState { UserId = user.Id, IssueId = second.Id, IsBookmarked = true, BookmarkedAt = DateTime.UtcNow },
@@ -166,7 +166,6 @@ public class ReingestionWorkerTests(TestDatabaseFixture fixture)
         left.Status.Should().Be(IssueStatus.Open, "one of the two was still open");
         left.ResolvedAt.Should().BeNull();
         left.Priority.Should().Be(Priority.High);
-        left.AssignedToId.Should().Be(user.Id);
 
         var activities = await verify.IssueActivities.Where(a => a.IssueId == first.Id).ToListAsync();
         activities.Should().Contain(a => a.Message == "keep me");

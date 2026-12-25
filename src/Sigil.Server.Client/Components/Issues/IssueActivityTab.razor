@@ -1,30 +1,5 @@
-@using Sigil.Application.Authorization
 @using Sigil.Application.Models.Issues
-@using Sigil.Server.Client.Services
 @inject IIssueActivityService ActivityService
-@inject AccessDirectory Access
-@inject ActionRunner Actions
-
-@if (_canComment)
-{
-<form class="panel p-3 mb-5 space-y-2" @onsubmit="SubmitComment" @onsubmit:preventDefault>
-    <textarea class="textarea w-full" rows="3" placeholder="Add a comment for your team" aria-label="Comment"
-              @bind="_commentText" @bind:event="oninput" disabled="@_commentLoading"></textarea>
-    <div class="flex items-center justify-end gap-3">
-        @if (!string.IsNullOrEmpty(_commentError))
-        {
-            <span class="text-error mr-auto">@_commentError</span>
-        }
-        <button type="submit" class="btn btn-primary btn-sm" disabled="@(_commentLoading || string.IsNullOrWhiteSpace(_commentText))">
-            @(_commentLoading ? "Saving…" : "Comment")
-        </button>
-    </div>
-</form>
-}
-else if (_accessKnown)
-{
-    <p class="text-muted mb-5">You can read the activity of this issue, but not comment on it.</p>
-}
 
 @if (_loadFailed)
 {
@@ -36,7 +11,7 @@ else if (_activities is null)
 }
 else if (_activities.Items.Count == 0)
 {
-    <EmptyState Icon="history" Title="No activity yet" Description="Status changes, assignments and comments are recorded here." />
+    <EmptyState Icon="history" Title="No activity yet" Description="Status and priority changes are recorded here." />
 }
 else
 {
@@ -56,7 +31,7 @@ else
                     </div>
                     @if (!string.IsNullOrEmpty(act.Message))
                     {
-                        <div class="mt-1.5 whitespace-pre-wrap break-words max-w-[75ch] @(act.Action == IssueActivityAction.Commented ? "panel px-3 py-2 w-fit" : "text-muted")">@act.Message</div>
+                        <div class="mt-1.5 whitespace-pre-wrap break-words max-w-[75ch] text-muted">@act.Message</div>
                     }
                 </div>
             </li>
@@ -65,44 +40,18 @@ else
 }
 
 @code {
-    [Parameter, EditorRequired] public int ProjectId { get; set; }
     [Parameter, EditorRequired] public int IssueId { get; set; }
 
     private PagedResponse<ActivityResponse>? _activities;
     private bool _loadFailed;
-    private bool _canComment;
-    private bool _accessKnown;
-    private string _commentText = "";
-    private bool _commentLoading;
-    private string _commentError = "";
 
-    protected override async Task OnParametersSetAsync()
-    {
-        _commentText = "";
-        _commentError = "";
-        _canComment = (await Access.GetAsync()).OnProject(ProjectId, SigilPermissions.CanEditIssue);
-        _accessKnown = true;
-        await LoadActivity();
-    }
+    protected override Task OnParametersSetAsync() => LoadActivity();
 
     private async Task LoadActivity()
     {
         _loadFailed = false;
         try { _activities = await ActivityService.GetActivitySummariesAsync(IssueId); }
         catch (HttpRequestException) { _loadFailed = true; }
-    }
-
-    private async Task SubmitComment()
-    {
-        if (string.IsNullOrWhiteSpace(_commentText)) return;
-        _commentLoading = true;
-        _commentError = await Actions.TryAsync(() => ActivityService.AddCommentAsync(IssueId, _commentText.Trim()), "The comment was not saved. Try again.") ?? "";
-        if (_commentError.Length == 0)
-        {
-            _commentText = "";
-            await LoadActivity();
-        }
-        _commentLoading = false;
     }
 
     /// <summary>What the actor did, continuing a sentence that starts with their name.</summary>
@@ -112,9 +61,6 @@ else
         IssueActivityAction.Resolved        => "resolved the issue",
         IssueActivityAction.Unresolved      => "reopened the issue",
         IssueActivityAction.Ignored         => "ignored the issue",
-        IssueActivityAction.Assigned        => "changed the owner",
-        IssueActivityAction.Unassigned      => "removed the owner",
-        IssueActivityAction.Commented       => "commented",
         IssueActivityAction.Merged          => "merged the issue with others",
         IssueActivityAction.Unmerged        => "removed the issue from its group",
         IssueActivityAction.Bookmarked      => "bookmarked the issue",
@@ -127,8 +73,6 @@ else
         IssueActivityAction.Resolved                              => "check",
         IssueActivityAction.Unresolved                            => "rotate-ccw",
         IssueActivityAction.Ignored                               => "eye-off",
-        IssueActivityAction.Assigned or IssueActivityAction.Unassigned => "user",
-        IssueActivityAction.Commented                             => "file-text",
         IssueActivityAction.Merged or IssueActivityAction.Unmerged => "layers",
         IssueActivityAction.Bookmarked                            => "star",
         IssueActivityAction.PriorityChanged                       => "flame",

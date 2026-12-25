@@ -1,0 +1,21 @@
+@* A ticket of an issue: its name in the tracker and how far along it is. *@
+@using Sigil.Application.Models.IssueTrackers
+@using Sigil.Application.Services
+
+<a href="@Link.ExternalUrl" target="_blank" rel="noopener" class="@Class" title="Open in @Link.TrackerType">
+    @TicketLabel.For(Link)
+    @if (!string.IsNullOrEmpty(Link.ExternalStatus))
+    {
+        <span class="font-normal opacity-75">@Link.ExternalStatus</span>
+    }
+    @if (ShowIcon)
+    {
+        <Icon Name="external-link" />
+    }
+</a>
+
+@code {
+    [Parameter, EditorRequired] public ExternalIssueLinkResponse Link { get; set; } = default!;
+    [Parameter] public string Class { get; set; } = "";
+    [Parameter] public bool ShowIcon { get; set; }
+}

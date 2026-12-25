@@ -16,7 +16,7 @@ public sealed class ListTests : IDisposable
     private static string Page(string items, int total) => $$"""{"items":[{{items}}],"totalCount":{{total}},"page":1,"pageSize":30}""";
 
     private static string Issue(int id, string title) =>
-        $$"""{"id":{{id}},"title":{{JsonSerializer.Serialize(title)}},"exceptionType":"PaymentException","culprit":null,"status":0,"priority":2,"level":3,"firstSeen":"2026-03-01T00:00:00Z","lastSeen":"2026-03-10T09:00:00Z","occurrenceCount":42,"assignedToName":null}""";
+        $$"""{"id":{{id}},"title":{{JsonSerializer.Serialize(title)}},"exceptionType":"PaymentException","culprit":null,"status":0,"priority":2,"level":3,"firstSeen":"2026-03-01T00:00:00Z","lastSeen":"2026-03-10T09:00:00Z","occurrenceCount":42}""";
 
     private string LastQuery => Uri.UnescapeDataString(_cli.Requests.Last().RequestUri!.Query);
 
