@@ -22,7 +22,7 @@ else if (response is null)
 else if (response.Items.Count == 0)
 {
     <div class="panel">
-        <EmptyState Icon="package" Title="No releases yet" Description="A release appears with its first event. Set the release option in your SDK to see which version introduced an issue.">
+        <EmptyState Icon="package" Title="No releases yet" Description="A release appears with its first event or session. Set the release option in your SDK to see which version introduced an issue.">
             <a href="/projects/@ProjectId/settings" class="btn btn-sm">SDK setup</a>
         </EmptyState>
     </div>
@@ -34,6 +34,8 @@ else
             <thead>
                 <tr>
                     <th>Release</th>
+                    <th class="text-right" title="Sessions that did not end with a crash">Crash-free</th>
+                    <th class="text-right max-lg:hidden" title="Share of the sessions of the project in the last 24 hours">Adoption</th>
                     <th class="text-right">New issues</th>
                     <th class="text-right max-sm:hidden">Affected issues</th>
                     <th class="text-right max-md:hidden">Events</th>
@@ -59,6 +61,8 @@ else
                                 }
                             </div>
                         </td>
+                        <td class="text-right @(r.Health is null ? "text-muted" : "font-semibold")" title="@(r.Health is { } h ? $"{h.CrashedSessions:N0} of {h.Sessions:N0} sessions crashed" : "This release reported no sessions")">@SessionHealth.Format(r.Health?.CrashFreeSessions)</td>
+                        <td class="text-right text-muted max-lg:hidden">@SessionHealth.FormatAdoption(r.Health?.Adoption)</td>
                         <td class="text-right">
                             @if (r.NewIssues > 0)
                             {

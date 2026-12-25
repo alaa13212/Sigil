@@ -35,6 +35,15 @@ else
     </PageHeader>
 
     <dl class="flex flex-wrap gap-x-10 gap-y-3 mb-6">
+        @if (release.Health is { } health)
+        {
+            @Fact("Crash-free sessions", @<text>@SessionHealth.Format(health.CrashFreeSessions)</text>)
+            @if (health.Users > 0)
+            {
+                @Fact("Crash-free users", @<text>@SessionHealth.Format(health.CrashFreeUsers)</text>)
+            }
+            @Fact("Adoption, last 24 hours", @<text>@SessionHealth.FormatAdoption(health.Adoption)</text>)
+        }
         @Fact("New issues", @<span class="@(release.NewIssues > 0 ? "text-error" : "")">@release.NewIssues.ToString("N0")</span>)
         @Fact("Affected issues", @<text>@release.AffectedIssues.ToString("N0")</text>)
         @if (release.RegressionCount > 0)
@@ -75,6 +84,40 @@ else
                 </span>)
         }
     </dl>
+
+    @if (release.Environments is { Count: > 0 } environments)
+    {
+        <h2 class="text-base font-semibold mb-3">Sessions by environment</h2>
+        <div class="panel overflow-x-auto mb-6">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Environment</th>
+                        <th class="text-right">Crash-free sessions</th>
+                        <th class="text-right">Crash-free users</th>
+                        <th class="text-right max-sm:hidden">Adoption</th>
+                        <th class="text-right max-md:hidden">Sessions</th>
+                        <th class="text-right max-lg:hidden">Crashed</th>
+                        <th class="text-right max-lg:hidden" title="Sessions with an unhandled error that the application survived. They do not count as crashed.">Unhandled errors</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var (environment, sessions) in environments)
+                    {
+                        <tr @key="environment">
+                            <td class="w-full">@(environment.Length > 0 ? environment : "Not set")</td>
+                            <td class="text-right font-semibold">@SessionHealth.Format(sessions.CrashFreeSessions)</td>
+                            <td class="text-right">@SessionHealth.Format(sessions.CrashFreeUsers)</td>
+                            <td class="text-right max-sm:hidden">@SessionHealth.FormatAdoption(sessions.Adoption)</td>
+                            <td class="text-right max-md:hidden">@sessions.Sessions.ToString("N0")</td>
+                            <td class="text-right max-lg:hidden">@sessions.CrashedSessions.ToString("N0")</td>
+                            <td class="text-right max-lg:hidden">@sessions.UnhandledSessions.ToString("N0")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
 
     @if (_histogramFailed)
     {

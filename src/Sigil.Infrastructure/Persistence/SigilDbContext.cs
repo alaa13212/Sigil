@@ -12,6 +12,8 @@ internal class SigilDbContext(DbContextOptions<SigilDbContext> options) : Identi
     
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<Release> Releases => Set<Release>();
+    public DbSet<ReleaseSessions> ReleaseSessions => Set<ReleaseSessions>();
+    public DbSet<ReleaseUser> ReleaseUsers => Set<ReleaseUser>();
     public DbSet<Issue> Issues => Set<Issue>();
     public DbSet<CapturedEvent> Events => Set<CapturedEvent>();
     public DbSet<EventTag> EventTags => Set<EventTag>();

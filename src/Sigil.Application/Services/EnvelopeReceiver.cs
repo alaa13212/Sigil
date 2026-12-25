@@ -15,8 +15,9 @@ public enum EnvelopeReceipt
 }
 
 /// <summary>
-/// Sorts the items of a received envelope by type. Events wait in the database for their digestion, and items Sigil has
-/// no use for are counted and dropped, so they take neither storage nor a share of the event limit.
+/// Sorts the items of a received envelope by type. Events wait in the database for their digestion, sessions are
+/// added to the totals of their release, and items Sigil has no use for are counted and dropped. Only events take a share
+/// of the event limit.
 /// </summary>
 public class EnvelopeReceiver(
     IEventIngestionWorker eventIngestion,
@@ -24,6 +25,7 @@ public class EnvelopeReceiver(
     IProjectConfigService projectConfig,
     ISigilMetrics metrics,
     IIngestionLossRecorder losses,
+    ISessionRecorder sessions,
     IDateTime dateTime)
 {
     public EnvelopeReceipt Receive(int projectId, ReadOnlyMemory<byte> body)
@@ -40,10 +42,28 @@ public class EnvelopeReceiver(
         }
 
         foreach (var item in envelope.Items.Where(i => i.Type != EnvelopeItemTypes.Event))
-            metrics.RecordEnvelopeItemDiscarded(item.Type);
+        {
+            if (!TryRecordSessions(projectId, item))
+                metrics.RecordEnvelopeItemDiscarded(item.Type);
+        }
 
         var events = envelope.Items.Where(i => i.Type == EnvelopeItemTypes.Event).ToList();
         return events.Count == 0 ? EnvelopeReceipt.Accepted : ReceiveEvent(projectId, WriteEvents(envelope.Header, events));
+    }
+
+    private bool TryRecordSessions(int projectId, EnvelopeItem item)
+    {
+        if (item.Type is not (EnvelopeItemTypes.Session or EnvelopeItemTypes.Sessions)) return false;
+
+        try
+        {
+            sessions.Record(projectId, SessionUpdate.Read(item));
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
     private EnvelopeReceipt ReceiveEvent(int projectId, string rawEnvelope)

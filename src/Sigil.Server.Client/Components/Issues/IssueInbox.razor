@@ -1,6 +1,7 @@
 @* Open issues to look at first, in one project, in those of a team, or in every project the reader can see. *@
 @using Sigil.Application.Services
 @using Sigil.Application.Models.Issues
+@using Sigil.Application.Models.Releases
 @inject IIssueInboxService InboxService
 
 <section class="panel overflow-hidden mb-5" aria-labelledby="inbox-title">
@@ -21,6 +22,27 @@
             }
         </div>
     </div>
+
+    @if (_inbox is { Drops: { Count: > 0 } drops })
+    {
+        <ul class="divide-y divide-line border-b border-line" aria-label="Releases that crash more often">
+            @foreach (var drop in drops)
+            {
+                <li @key="(drop.ReleaseId, drop.Environment)" class="relative flex items-center gap-2.5 px-4 py-2 hover:bg-base-content/4">
+                    <Icon Name="triangle-alert" Class="size-4 text-error shrink-0" />
+                    <span class="min-w-0">
+                        <a href="/projects/@drop.ProjectId/releases/@drop.ReleaseId" class="stretched-link font-mono font-semibold break-all">@drop.Release</a>
+                        crashes more often@(drop.Environment.Length > 0 ? $" in {drop.Environment}" : ""):
+                        <span class="font-semibold">@SessionHealth.Format(drop.CrashFree)</span> of its sessions are crash-free, after @SessionHealth.Format(drop.PreviousCrashFree) in <span class="font-mono break-all">@drop.PreviousRelease</span>.
+                        @if (ShowsProject)
+                        {
+                            <span class="text-muted">@drop.ProjectName</span>
+                        }
+                    </span>
+                </li>
+            }
+        </ul>
+    }
 
     @if (_failed)
     {

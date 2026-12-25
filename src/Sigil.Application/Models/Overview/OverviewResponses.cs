@@ -1,3 +1,4 @@
+using Sigil.Application.Models.Releases;
 using Sigil.Domain.Enums;
 
 namespace Sigil.Application.Models.Overview;
@@ -31,7 +32,8 @@ public record TeamProjectOverview(
 
 /// <param name="NewIssues">Issues first seen since the release came out and that occurred in it.</param>
 /// <param name="AffectedIssues">Issues that occurred in the release.</param>
-public record LatestRelease(int Id, string Name, DateTime FirstSeenAt, int NewIssues, int AffectedIssues);
+/// <param name="Health">Not set when the release reported no sessions.</param>
+public record LatestRelease(int Id, string Name, DateTime FirstSeenAt, int NewIssues, int AffectedIssues, SessionHealth? Health = null);
 
 /// <summary>A project whose events stopped.</summary>
 /// <param name="EventsBefore">Events in the week before they stopped.</param>

@@ -6,6 +6,12 @@ public static class EnvelopeItemTypes
     /// <summary>An error or a message.</summary>
     public const string Event = "event";
 
+    /// <summary>A single session, or an update of one.</summary>
+    public const string Session = "session";
+
+    /// <summary>Sessions that the SDK added up itself, as servers do.</summary>
+    public const string Sessions = "sessions";
+
     /// <summary>Label of every item type outside the known set, which keeps the labels in the metrics few.</summary>
     public const string Other = "other";
 
@@ -14,8 +20,8 @@ public static class EnvelopeItemTypes
         Event,
         "transaction",
         "client_report",
-        "session",
-        "sessions",
+        Session,
+        Sessions,
         "attachment",
         "profile",
         "profile_chunk",

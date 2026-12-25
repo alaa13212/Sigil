@@ -234,6 +234,10 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IIngestionLossRecorder>(UseExisting<IngestionLossRecorder>);
         services.AddHostedService(UseExisting<IngestionLossRecorder>);
 
+        services.AddSingleton<SessionRecorder>();
+        services.AddSingleton<ISessionRecorder>(UseExisting<SessionRecorder>);
+        services.AddHostedService(UseExisting<SessionRecorder>);
+
         services.AddHostedService<RetentionWorker>();
         services.AddHostedService<IssueTrackerSyncWorker>();
 

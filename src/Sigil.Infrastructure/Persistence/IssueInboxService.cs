@@ -24,7 +24,7 @@ internal class IssueInboxService(SigilDbContext dbContext, IProjectAccessService
             projects = projects.Where(id => id == projectId).ToList();
         if (query.TeamId is { } teamId)
             projects = await dbContext.Projects.Where(p => p.TeamId == teamId && projects.Contains(p.Id)).Select(p => p.Id).ToListAsync();
-        if (projects.Count == 0) return new IssueInboxResponse([], []);
+        if (projects.Count == 0) return new IssueInboxResponse([], [], []);
 
         var counts = new Dictionary<IssueInboxView, int>();
         foreach (var candidate in Enum.GetValues<IssueInboxView>())
@@ -34,7 +34,7 @@ internal class IssueInboxService(SigilDbContext dbContext, IProjectAccessService
             ? await GetMostImportantAsync(projects, query.Limit)
             : await GetOrderedAsync(query.View, projects, query.Limit);
 
-        return new IssueInboxResponse(items, counts);
+        return new IssueInboxResponse(items, counts, await dbContext.ReadCrashFreeDropsAsync(projects, dateTime.UtcNow));
     }
 
     private async Task<List<IssueInboxItem>> GetOrderedAsync(IssueInboxView view, List<int> projects, int limit)

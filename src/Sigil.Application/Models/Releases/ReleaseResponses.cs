@@ -2,6 +2,7 @@ using Sigil.Domain.Enums;
 
 namespace Sigil.Application.Models.Releases;
 
+/// <param name="Health">Not set when the release reported no sessions.</param>
 public record ReleaseHealthSummary(
     int Id,
     string RawName,
@@ -11,8 +12,11 @@ public record ReleaseHealthSummary(
     int NewIssues,
     int RegressionCount,
     int AffectedIssues,
-    DateTime? LastEventAt);
+    DateTime? LastEventAt,
+    SessionHealth? Health = null);
 
+/// <param name="Health">Not set when the release reported no sessions.</param>
+/// <param name="Environments">Health in each environment, the most used first.</param>
 public record ReleaseDetailResponse(
     int Id,
     string RawName,
@@ -25,7 +29,9 @@ public record ReleaseDetailResponse(
     int NewIssues,
     int RegressionCount,
     int AffectedIssues,
-    List<ReleaseIssueSummary> TopIssues);
+    List<ReleaseIssueSummary> TopIssues,
+    SessionHealth? Health = null,
+    List<EnvironmentHealth>? Environments = null);
 
 public record ReleaseIssueSummary(
     int IssueId,

@@ -18,7 +18,7 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225025831_AddIngestionLosses";
+    public override string LastMigrationId => "20261225033515_AddReleaseSessions";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1366,6 +1366,55 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Releases");
             });
 
+        modelBuilder.Entity("Sigil.Domain.Entities.ReleaseSessions", b =>
+            {
+                b.Property<int>("ReleaseId")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Environment")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)");
+
+                b.Property<DateTime>("Hour")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<long>("Crashed")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("Started")
+                    .HasColumnType("bigint");
+
+                b.Property<long>("Unhandled")
+                    .HasColumnType("bigint");
+
+                b.HasKey("ReleaseId", "Environment", "Hour");
+
+                b.ToTable("ReleaseSessions");
+            });
+
+        modelBuilder.Entity("Sigil.Domain.Entities.ReleaseUser", b =>
+            {
+                b.Property<int>("ReleaseId")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Environment")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)");
+
+                b.Property<long>("UserHash")
+                    .HasColumnType("bigint");
+
+                b.Property<bool>("Crashed")
+                    .HasColumnType("boolean");
+
+                b.Property<DateTime>("LastSeenAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("ReleaseId", "Environment", "UserHash");
+
+                b.ToTable("ReleaseUsers");
+            });
+
         modelBuilder.Entity("Sigil.Domain.Entities.SharedIssueLink", b =>
             {
                 b.Property<Guid>("Token")
@@ -2316,6 +2365,28 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("Project");
+            });
+
+        modelBuilder.Entity("Sigil.Domain.Entities.ReleaseSessions", b =>
+            {
+                b.HasOne("Sigil.Domain.Entities.Release", "Release")
+                    .WithMany()
+                    .HasForeignKey("ReleaseId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Release");
+            });
+
+        modelBuilder.Entity("Sigil.Domain.Entities.ReleaseUser", b =>
+            {
+                b.HasOne("Sigil.Domain.Entities.Release", "Release")
+                    .WithMany()
+                    .HasForeignKey("ReleaseId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Release");
             });
 
         modelBuilder.Entity("Sigil.Domain.Entities.SharedIssueLink", b =>

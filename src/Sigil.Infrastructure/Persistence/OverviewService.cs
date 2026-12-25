@@ -60,8 +60,9 @@ internal class OverviewService(SigilDbContext dbContext, IProjectAccessService p
             .ToList();
     }
 
-    private async Task<Dictionary<int, LatestRelease>> GetLatestReleasesAsync(List<int> projectIds) =>
-        await dbContext.Releases
+    private async Task<Dictionary<int, LatestRelease>> GetLatestReleasesAsync(List<int> projectIds)
+    {
+        var releases = await dbContext.Releases
             .Where(r => projectIds.Contains(r.ProjectId) && !dbContext.Releases.Any(later => later.ProjectId == r.ProjectId &&
                 (later.FirstSeenAt > r.FirstSeenAt || (later.FirstSeenAt == r.FirstSeenAt && later.Id > r.Id))))
             .Select(r => new
@@ -70,7 +71,12 @@ internal class OverviewService(SigilDbContext dbContext, IProjectAccessService p
                 New = r.Events.Select(e => e.Issue!).Where(i => i.FirstSeen >= r.FirstSeenAt).Select(i => i.Id).Distinct().Count(),
                 Affected = r.Events.Select(e => e.IssueId).Distinct().Count(),
             })
-            .ToDictionaryAsync(r => r.ProjectId, r => new LatestRelease(r.Id, r.RawName, r.FirstSeenAt, r.New, r.Affected));
+            .ToListAsync();
+
+        var health = await dbContext.ReadSessionHealthAsync(releases.Select(r => r.Id).ToList(), dateTime.UtcNow);
+        return releases.ToDictionary(r => r.ProjectId,
+            r => new LatestRelease(r.Id, r.RawName, r.FirstSeenAt, r.New, r.Affected, health.GetValueOrDefault(r.Id)));
+    }
 
     private async Task<Dictionary<int, QuietProject>> GetQuietProjectsAsync(List<int> projectIds)
     {
@@ -84,7 +90,15 @@ internal class OverviewService(SigilDbContext dbContext, IProjectAccessService p
             .Select(g => new { g.Key.ProjectId, g.Key.IsRecent, Events = g.Sum(b => b.Count) })
             .ToListAsync();
 
+        // Sessions still arrive, so the project is connected and has no errors
+        var inUse = await dbContext.ReleaseSessions
+            .Where(s => projectIds.Contains(s.Release!.ProjectId) && s.Hour >= silentSince)
+            .Select(s => s.Release!.ProjectId)
+            .Distinct()
+            .ToListAsync();
+
         return days
+            .Where(d => !inUse.Contains(d.ProjectId))
             .GroupBy(d => d.ProjectId)
             .Select(g => new
             {

@@ -1,3 +1,6 @@
+using Sigil.Application.Interfaces;
+using Sigil.Application.Models.Releases;
+using Sigil.Domain.Entities;
 using Sigil.Infrastructure.Persistence;
 using Sigil.Infrastructure.Tests.Fixtures;
 
@@ -6,8 +9,15 @@ namespace Sigil.Infrastructure.Tests.Persistence;
 [Collection(DbCollection)]
 public class ReleaseHealthServiceTests(TestDatabaseFixture fixture)
 {
+    private static readonly DateTime Now = new(2026, 5, 20, 12, 0, 0, DateTimeKind.Utc);
+
     private SigilDbContext Ctx() => TestHelper.CreateContext(fixture.ConnectionString);
-    private static ReleaseHealthService Create(SigilDbContext ctx) => new(ctx);
+    private static ReleaseHealthService Create(SigilDbContext ctx) 
+    {
+        var clock = Substitute.For<IDateTime>();
+        clock.UtcNow.Returns(Now);
+        return new ReleaseHealthService(ctx, clock);
+    }
 
     // ── GetReleaseHealth ──────────────────────────────────────────────────────
 
@@ -291,5 +301,57 @@ public class ReleaseHealthServiceTests(TestDatabaseFixture fixture)
         var newEntry = result.TopIssues.First(i => i.IssueId == newIssue.Id);
         oldEntry.IsNew.Should().BeFalse("existed before the release");
         newEntry.IsNew.Should().BeTrue("first seen after release date");
+    }
+
+    // ── Sessions ──────────────────────────────────────────────────────────────
+
+    private static ReleaseSessions Sessions(Release release, int started, int crashed, string environment = "production", int hoursAgo = 1) =>
+        new() { ReleaseId = release.Id, Environment = environment, Hour = Now.AddHours(-hoursAgo), Started = started, Crashed = crashed };
+
+    private static ReleaseUser User(Release release, long hash, bool crashed = false, string environment = "production") =>
+        new() { ReleaseId = release.Id, Environment = environment, UserHash = hash, LastSeenAt = Now, Crashed = crashed };
+
+    [Fact]
+    public async Task GetReleaseHealth_CalculatesCrashFreeRatesAndAdoption()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var old = await TestHelper.CreateReleaseAsync(ctx, project.Id, "old", firstSeen: Now.AddDays(-9));
+        var current = await TestHelper.CreateReleaseAsync(ctx, project.Id, "current", firstSeen: Now.AddDays(-2));
+        await TestHelper.CreateReleaseAsync(ctx, project.Id, "silent", firstSeen: Now.AddDays(-20));
+        ctx.ReleaseSessions.AddRange(
+            Sessions(old, 100, 50, hoursAgo: 48), Sessions(old, 25, 0),
+            Sessions(current, 60, 1), Sessions(current, 15, 2, "staging"), Sessions(current, 25, 0, hoursAgo: 30));
+        ctx.ReleaseUsers.AddRange(User(current, 1), User(current, 2, crashed: true), User(current, 2, environment: "staging"), User(current, 3), User(current, 4));
+        await ctx.SaveChangesAsync();
+
+        var items = (await Create(ctx).GetReleaseHealthAsync(project.Id)).Items;
+
+        items.Select(i => i.RawName).Should().Equal("current", "old", "silent");
+        items[0].Health.Should().Be(new SessionHealth(100, 3, 0, 4, 1, 0.75m));
+        items[0].Health!.CrashFreeSessions.Should().Be(0.97m);
+        items[0].Health!.CrashFreeUsers.Should().Be(0.75m);
+        items[1].Health.Should().Be(new SessionHealth(125, 50, 0, 0, 0, 0.25m));
+        items[2].Health.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GetReleaseDetail_ShowsEachEnvironment()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var other = await TestHelper.CreateReleaseAsync(ctx, project.Id, "other");
+        var release = await TestHelper.CreateReleaseAsync(ctx, project.Id, "release");
+        ctx.ReleaseSessions.AddRange(Sessions(release, 10, 1, "staging"), Sessions(release, 30, 0), Sessions(other, 30, 0), Sessions(release, 0, 2, ""));
+        ctx.ReleaseUsers.Add(User(release, 1, crashed: true, environment: "staging"));
+        await ctx.SaveChangesAsync();
+
+        var detail = await Create(ctx).GetReleaseDetailAsync(release.Id);
+
+        detail!.Environments.Should().Equal(
+            new EnvironmentHealth("production", new SessionHealth(30, 0, 0, 0, 0, 0.5m)),
+            new EnvironmentHealth("staging", new SessionHealth(10, 1, 0, 1, 1, 1m)),
+            new EnvironmentHealth("", new SessionHealth(2, 2, 0, 0, 0, null)));
+        detail.Health!.CrashedSessions.Should().Be(3);
     }
 }
