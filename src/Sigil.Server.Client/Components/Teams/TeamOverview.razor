@@ -1,0 +1,199 @@
+@* How the projects of a team are doing. *@
+@using Sigil.Application.Models.Overview
+@using Sigil.Application.Models.Shared
+@using Sigil.Application.Services
+@inject IOverviewService OverviewService
+@inject IEventService EventService
+@inject NavigationManager Navigation
+
+@if (_failed)
+{
+    <LoadError Message="Could not load the overview of this team." Retry="LoadAsync" />
+}
+else if (_projects is null)
+{
+    <SkeletonRows Count="6" />
+}
+else if (_projects.Count == 0)
+{
+    <div class="panel"><EmptyState Icon="folder-plus" Title="No projects yet" Description="An administrator creates projects and assigns them to a team." /></div>
+}
+else
+{
+    @if (_projects.Any(p => p.Quiet is not null))
+    {
+        <ul class="panel divide-y divide-line mb-5" aria-label="Projects gone quiet">
+            @foreach (var project in _projects.Where(p => p.Quiet is not null))
+            {
+                <li class="flex items-center gap-2.5 px-4 py-2">
+                    <Icon Name="triangle-alert" Class="size-4 text-warning shrink-0" />
+                    <span class="min-w-0">
+                        <a href="/projects/@project.Id" class="font-semibold underline underline-offset-4">@project.Name</a> has gone quiet:
+                        no events in the last 24 hours, after @project.Quiet!.EventsBefore.ToString("N0") in the week before.
+                    </span>
+                </li>
+            }
+        </ul>
+    }
+
+    <IssueInbox @key="TeamId" TeamId="TeamId" />
+
+    <EventActivityPanel Data="_activity" Failed="_activityFailed" Retry="LoadActivityAsync" View="ChartView" ViewChanged="OnChartViewChanged"
+                        Subject="Events by project" Parts="_parts" />
+
+    <div class="panel overflow-hidden">
+        <table class="table table-fixed">
+            <colgroup>
+                <col />
+                <col class="w-36 max-xl:hidden" />
+                <col class="w-24 max-md:hidden" />
+                <col class="w-28 max-lg:hidden" />
+                <col class="w-28" />
+                <col class="w-48 max-lg:hidden" />
+                <col class="w-32 max-sm:hidden" />
+            </colgroup>
+            <thead>
+                <tr>
+                    <th>Project</th>
+                    <th class="max-xl:hidden">Last @WindowLabel</th>
+                    <th class="text-right max-md:hidden">Events</th>
+                    <th class="text-right max-lg:hidden" title="Open issues first seen in the last @WindowLabel">New issues</th>
+                    <th class="text-right">Open issues</th>
+                    <th class="max-lg:hidden">Latest release</th>
+                    <th class="max-sm:hidden">Last event</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var project in _projects)
+                {
+                    <tr @key="project.Id" class="relative hover:bg-base-content/4" data-row>
+                        <td>
+                            <a href="/projects/@project.Id" class="stretched-link font-semibold truncate block" data-row-link>@project.Name</a>
+                            <span class="text-muted">@PlatformInfoProvider.DisplayName(project.Platform)</span>
+                            @if (project.RegressedIssues > 0)
+                            {
+                                <span class="tint ml-2" style="--tint: var(--color-error)" title="Open issues that came back after they were resolved">@project.RegressedIssues.ToString("N0") regressed</span>
+                            }
+                        </td>
+                        <td class="max-xl:hidden"><Sparkline Data="_series.GetValueOrDefault(project.Id)" Class="w-full h-8 text-muted" /></td>
+                        <td class="text-right max-md:hidden">@project.Events.ToString("N0")</td>
+                        <td class="text-right max-lg:hidden @(project.NewIssues > 0 ? "text-error font-semibold" : "text-muted")">@project.NewIssues.ToString("N0")</td>
+                        <td class="text-right font-semibold">@project.OpenIssues.ToString("N0")</td>
+                        <td class="max-lg:hidden">
+                            @if (project.LatestRelease is { } release)
+                            {
+                                <a href="/projects/@project.Id/releases/@release.Id" class="relative z-2 block truncate font-mono text-[0.8125rem] hover:underline underline-offset-4" title="@release.Name">@release.Name</a>
+                                <span class="text-[0.8125rem] text-muted">@Health(release)</span>
+                            }
+                            else
+                            {
+                                <span class="text-muted">None</span>
+                            }
+                        </td>
+                        <td class="text-muted max-sm:hidden">
+                            @if (project.LastEventAt is { } lastEventAt)
+                            {
+                                <RelativeTime Value="lastEventAt" />
+                            }
+                            else
+                            {
+                                <a href="/projects/@project.Id" class="relative z-2 underline underline-offset-4 whitespace-nowrap">Connect SDK</a>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private const int DefaultRangeDays = 7;
+
+    [Parameter, EditorRequired] public int TeamId { get; set; }
+
+    /// <summary>Window and bucket width of the chart, from the URL of the page.</summary>
+    [Parameter] public int? RangeDays { get; set; }
+
+    [Parameter] public TimeSeriesGranularity? Granularity { get; set; }
+
+    private List<TeamProjectOverview>? _projects;
+    private bool _failed;
+    private Dictionary<int, TimeSeries> _series = [];
+    private TimeSeries? _activity;
+    private IReadOnlyList<TimeSeriesPart> _parts = [];
+    private bool _activityFailed;
+    private (int TeamId, int RangeDays, TimeSeriesGranularity Granularity)? _loaded;
+
+    private TimeSeriesChartView ChartView => new(
+        RangeDays is > 0 and <= 90 ? RangeDays.Value : DefaultRangeDays,
+        Granularity ?? TimeSeriesChartView.Default.Granularity,
+        TimeSeriesChartMode.Bar);
+
+    private string WindowLabel => ChartView.RangeDays == 1 ? "24 hours" : $"{ChartView.RangeDays} days";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var window = (TeamId, ChartView.RangeDays, ChartView.Granularity);
+        if (_loaded == window) return;
+
+        if (_loaded?.TeamId != TeamId)
+            _projects = null;
+        _loaded = window;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var window = _loaded;
+        _failed = false;
+        try
+        {
+            var projects = await OverviewService.GetTeamProjectsAsync(TeamId, ChartView.RangeDays);
+            if (window != _loaded) return;
+
+            _projects = projects;
+        }
+        catch (HttpRequestException)
+        {
+            _failed = true;
+            return;
+        }
+
+        if (_projects.Count == 0) return;
+
+        StateHasChanged();
+        await LoadActivityAsync();
+    }
+
+    private async Task LoadActivityAsync()
+    {
+        var window = _loaded;
+        try
+        {
+            var series = await EventService.GetBulkProjectEventSeriesAsync(ChartView.RangeDays, ChartView.Granularity);
+            if (window != _loaded) return;
+
+            // In the order they were created, so that a project keeps its colour when the ranking changes
+            var contributors = _projects!.Where(p => series.ContainsKey(p.Id)).OrderBy(p => p.Id).Select(p => (p.Name, series[p.Id])).ToList();
+            _series = series;
+            _activity = TimeSeriesSplit.Sum(contributors.Select(c => c.Item2).ToList());
+            _parts = TimeSeriesSplit.Split(contributors);
+            _activityFailed = false;
+        }
+        catch (HttpRequestException)
+        {
+            _activityFailed = true;
+        }
+    }
+
+    private static string Health(LatestRelease release) =>
+        release.NewIssues > 0 ? $"{release.NewIssues:N0} new of {Issues(release.AffectedIssues)}"
+        : release.AffectedIssues > 0 ? $"{Issues(release.AffectedIssues)}, none new"
+        : "No issues";
+
+    private static string Issues(int count) => count == 1 ? "1 issue" : $"{count:N0} issues";
+
+    private void OnChartViewChanged(TimeSeriesChartView view) =>
+        Navigation.NavigateTo(ChartQueryState.Apply(new Uri(Navigation.Uri), view).PathAndQuery, replace: true);
+}

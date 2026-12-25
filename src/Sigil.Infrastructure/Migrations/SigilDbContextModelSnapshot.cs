@@ -18,7 +18,7 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225024429_RemoveAssigneesAndComments";
+    public override string LastMigrationId => "20261225025831_AddIngestionLosses";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -804,6 +804,25 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("ConnectionId");
 
                 b.ToTable("IdentityProviderLinks");
+            });
+
+        modelBuilder.Entity("Sigil.Domain.Entities.IngestionLoss", b =>
+            {
+                b.Property<int>("ProjectId")
+                    .HasColumnType("integer");
+
+                b.Property<DateTime>("Hour")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("Reason")
+                    .HasColumnType("integer");
+
+                b.Property<int>("Count")
+                    .HasColumnType("integer");
+
+                b.HasKey("ProjectId", "Hour", "Reason");
+
+                b.ToTable("IngestionLosses");
             });
 
         modelBuilder.Entity("Sigil.Domain.Entities.IngestionSpike", b =>
@@ -2088,6 +2107,17 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Connection");
 
                 b.Navigation("User");
+            });
+
+        modelBuilder.Entity("Sigil.Domain.Entities.IngestionLoss", b =>
+            {
+                b.HasOne("Sigil.Domain.Entities.Project", "Project")
+                    .WithMany()
+                    .HasForeignKey("ProjectId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Project");
             });
 
         modelBuilder.Entity("Sigil.Domain.Entities.IngestionSpike", b =>

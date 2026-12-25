@@ -1,0 +1,54 @@
+@* What keeps a project from being monitored well: events that do not arrive, and a setup that could be better. *@
+@using Sigil.Application.Models.Overview
+@using Sigil.Application.Models.Recommendations
+
+@if (Ingestion is { Any: true } || Recommendations.Count > 0)
+{
+    <ul class="panel divide-y divide-line mb-5" aria-label="Problems">
+        @if (Ingestion is { RateLimited: > 0 and var limited })
+        {
+            <li class="@RowClass">
+                <Icon Name="triangle-alert" Class="size-4 text-warning shrink-0" />
+                <span class="mr-auto min-w-0">@Requests(limited) refused in the last 24 hours because of a rate limit.</span>
+                <a href="/projects/@ProjectId/settings/limits" class="@LinkClass">Limits</a>
+            </li>
+        }
+        @if (Ingestion is { Dropped: > 0 and var dropped })
+        {
+            <li class="@RowClass">
+                <Icon Name="circle-alert" Class="size-4 text-error shrink-0" />
+                <span class="mr-auto min-w-0">@Requests(dropped) lost in the last 24 hours, because the server could not store them.</span>
+            </li>
+        }
+        @if (Ingestion is { Failed: > 0 and var failed })
+        {
+            <li class="@RowClass">
+                <Icon Name="circle-alert" Class="size-4 text-error shrink-0" />
+                <span class="mr-auto min-w-0">@Requests(failed) received but could not be processed.</span>
+                <AuthorizeView Roles="Admin">
+                    <Authorized><a href="/admin/digestion" class="@LinkClass">Review</a></Authorized>
+                    <NotAuthorized><span class="text-muted">An administrator can try again.</span></NotAuthorized>
+                </AuthorizeView>
+            </li>
+        }
+        @if (Recommendations.Count > 0)
+        {
+            <li class="@RowClass">
+                <Icon Name="lightbulb" Class="size-4 text-warning shrink-0" />
+                <span class="mr-auto min-w-0">@Recommendations[0].Title@(Recommendations.Count > 1 ? $", and {Recommendations.Count - 1} more setup {(Recommendations.Count == 2 ? "recommendation" : "recommendations")}" : "")</span>
+                <a href="/projects/@ProjectId/issues/recommendations" class="@LinkClass">Review setup</a>
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    private const string RowClass = "flex items-center gap-2.5 px-4 py-2";
+    private const string LinkClass = "underline underline-offset-4 whitespace-nowrap";
+
+    [Parameter, EditorRequired] public int ProjectId { get; set; }
+    [Parameter] public IngestionProblems? Ingestion { get; set; }
+    [Parameter] public IReadOnlyList<ProjectRecommendationResponse> Recommendations { get; set; } = [];
+
+    private static string Requests(int count) => count == 1 ? "1 request with events was" : $"{count:N0} requests with events were";
+}

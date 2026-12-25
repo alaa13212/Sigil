@@ -37,6 +37,7 @@ internal class SigilDbContext(DbContextOptions<SigilDbContext> options) : Identi
     public DbSet<ProjectRecommendation> ProjectRecommendations => Set<ProjectRecommendation>();
     public DbSet<ProjectConfig> ProjectConfigs => Set<ProjectConfig>();
     public DbSet<StackTraceFilter> StackTraceFilters => Set<StackTraceFilter>();
+    public DbSet<IngestionLoss> IngestionLosses => Set<IngestionLoss>();
     public DbSet<IngestionSpike> IngestionSpikes => Set<IngestionSpike>();
     public DbSet<DigestBatchMetric> DigestBatchMetrics => Set<DigestBatchMetric>();
     public DbSet<SharedIssueLink> SharedIssueLinks => Set<SharedIssueLink>();

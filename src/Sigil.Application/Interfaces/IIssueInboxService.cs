@@ -2,10 +2,8 @@ using Sigil.Application.Models.Issues;
 
 namespace Sigil.Application.Interfaces;
 
-/// <summary>Open issues that need attention, across every project the current user can see.</summary>
+/// <summary>Open issues that need attention, in the projects the current user can see.</summary>
 public interface IIssueInboxService
 {
-    /// <param name="view">Which issues to return.</param>
-    /// <param name="limit">Most issues to return.</param>
-    Task<IssueInboxResponse> GetInboxAsync(IssueInboxView view, int limit);
+    Task<IssueInboxResponse> GetInboxAsync(IssueInboxQuery query);
 }

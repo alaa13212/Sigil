@@ -28,15 +28,27 @@
                 <option value="@granularity">@GranularityLabel(granularity)</option>
             }
         </select>
-        <div class="join" role="group" aria-label="Chart style">
-            @foreach (var mode in ChartModes)
-            {
-                <button type="button" class="join-item btn btn-xs @(Mode == mode.Value ? "btn-primary" : "")"
-                        aria-pressed="@(Mode == mode.Value ? "true" : "false")"
-                        @onclick="() => ApplyMode(mode.Value)">@mode.Label</button>
-            }
-        </div>
+        @if (!IsSplit)
+        {
+            <div class="join" role="group" aria-label="Chart style">
+                @foreach (var mode in ChartModes)
+                {
+                    <button type="button" class="join-item btn btn-xs @(Mode == mode.Value ? "btn-primary" : "")"
+                            aria-pressed="@(Mode == mode.Value ? "true" : "false")"
+                            @onclick="() => ApplyMode(mode.Value)">@mode.Label</button>
+                }
+            </div>
+        }
     </div>
+    @if (IsSplit)
+    {
+        <ul class="flex flex-wrap gap-x-4 gap-y-1 text-[0.8125rem] text-muted" aria-label="Colours">
+            @foreach (var part in Parts)
+            {
+                <li class="flex items-center gap-1.5 min-w-0"><span class="size-2.5 rounded-xs shrink-0" style="background: @Colour(part)"></span><span class="truncate">@part.Name</span></li>
+            }
+        </ul>
+    }
 
     <div @ref="_frame" class="min-w-0 overflow-hidden">
     @if (_state == TimeSeriesChartState.Empty)
@@ -60,7 +72,14 @@
             <svg:text x="@Px(AxisGutter - 6)" y="@Px(_baseline + 3)" text-anchor="end"
                   class="fill-muted text-[11px]">0</svg:text>
 
-            @if (Mode == TimeSeriesChartMode.Bar)
+            @if (IsSplit)
+            {
+                @foreach (var segment in _segments)
+                {
+                    <rect x="@Px(segment.X)" y="@Px(segment.Y)" width="@Px(segment.Width)" height="@Px(segment.Height)" style="fill: @segment.Colour" />
+                }
+            }
+            else if (Mode == TimeSeriesChartMode.Bar)
             {
                 @foreach (var band in _bands)
                 {
@@ -85,6 +104,16 @@
                       fill="transparent" pointer-events="all" data-tip-label="@hit.Label" data-tip-value="@hit.Value" />
             }
 
+            @foreach (var marker in _markers)
+            {
+                <a href="@marker.Href" aria-label="@marker.Label @marker.Value">
+                    <line x1="@Px(marker.X)" y1="@Px(TopPadding - 6)" x2="@Px(marker.X)" y2="@Px(_baseline)" class="stroke-base-content" stroke-width="1" stroke-dasharray="3 3" stroke-opacity="0.6" />
+                    <circle cx="@Px(marker.X)" cy="@Px(TopPadding - 6)" r="4" class="fill-base-content" />
+                    <rect x="@Px(marker.X - MarkerHitWidth / 2)" y="0" width="@Px(MarkerHitWidth)" height="@Px(TopPadding + 8)"
+                          fill="transparent" pointer-events="all" data-tip-label="@marker.Label" data-tip-value="@marker.Value" />
+                </a>
+            }
+
             @foreach (var tick in _ticks)
             {
                 <svg:text x="@Px(tick.X)" y="@Px(_baseline + 14)" text-anchor="@tick.Anchor"
@@ -107,6 +136,11 @@
     private const int RightPadding = 8;
     private const int BottomPadding = 24;
     private const double MaxBarGap = 4;
+    private const double MarkerHitWidth = 24;
+    private const int MaxMarkerNames = 4;
+
+    /// <summary>Space between the parts of a bar.</summary>
+    private const double SegmentGap = 1;
 
     private static readonly (int Days, string Label)[] RangePresets = [(1, "24h"), (7, "7d"), (30, "30d")];
 
@@ -140,11 +174,23 @@
     /// <summary>Raised when the header selection changes, for the host page to persist in the URL.</summary>
     [Parameter] public EventCallback<TimeSeriesChartView> ViewChanged { get; set; }
 
+    /// <summary>What the series is made of. The bars are then split by colour, and there is no line to choose.</summary>
+    [Parameter] public IReadOnlyList<TimeSeriesPart> Parts { get; set; } = [];
+
+    /// <summary>Instants to point out, such as when a release came out.</summary>
+    [Parameter] public IReadOnlyList<TimeSeriesMarker> Markers { get; set; } = [];
+
+    private bool IsSplit => Parts.Count > 0;
+
+    private sealed record Segment(double X, double Y, double Width, double Height, string Colour);
+    private sealed record PlacedMarker(double X, string Label, string Value, string Href);
     private sealed record Band(double X, double Y, double Width, double Height, int Count, string Label, string Value);
     private sealed record Hit(double X, double Y, double Width, double Height, string Label, string Value);
     private sealed record Tick(double X, string Text, string Anchor);
 
     private readonly List<Band> _bands = [];
+    private readonly List<Segment> _segments = [];
+    private readonly List<PlacedMarker> _markers = [];
     private readonly List<Hit> _hits = [];
     private readonly List<Tick> _ticks = [];
 
@@ -208,6 +254,8 @@
     {
         _bands.Clear();
         _hits.Clear();
+        _segments.Clear();
+        _markers.Clear();
         _ticks.Clear();
         _linePath = string.Empty;
         _areaPath = string.Empty;
@@ -245,12 +293,17 @@
             var value = $"{TimeSeriesAxis.FormatCount(point.Count)} {(point.Count == 1 ? "event" : "events")}";
 
             _bands.Add(new Band(centre - bandWidth / 2, _baseline - height, bandWidth, height, point.Count, label, value));
-            _hits.Add(new Hit(centre - _slot / 2, TopPadding, _slot, _plotHeight, label, value));
+            _hits.Add(new Hit(centre - _slot / 2, TopPadding, _slot, _plotHeight, label, IsSplit ? SplitValue(index, value) : value));
+            if (IsSplit)
+                BuildSegments(index, centre - bandWidth / 2, bandWidth);
         }
+
+        foreach (var group in TimeSeriesSplit.Place(series, Markers))
+            _markers.Add(Place(group));
 
         BuildTicks(points, series.Interval);
 
-        if (Mode == TimeSeriesChartMode.Line)
+        if (Mode == TimeSeriesChartMode.Line && !IsSplit)
             BuildLine();
 
         if (_state == TimeSeriesChartState.AllZero)
@@ -266,6 +319,43 @@
             _annotationX = band.X + band.Width / 2;
             _annotationY = band.Height > 0 ? Math.Max(TopPadding + 10, band.Y - 6) : _baseline - 6;
         }
+    }
+
+    private void BuildSegments(int index, double x, double width)
+    {
+        var bottom = _baseline;
+        foreach (var part in Parts)
+        {
+            var height = _axisMax > 0 ? _plotHeight * part.Points[index].Count / _axisMax : 0;
+            if (height <= 0) continue;
+
+            var drawn = height > SegmentGap * 2 ? height - SegmentGap : height;
+            _segments.Add(new Segment(x, bottom - drawn, width, drawn, Colour(part)));
+            bottom -= height;
+        }
+    }
+
+    /// <summary>The total of a bar, followed by a line per part in it.</summary>
+    private string SplitValue(int index, string total) =>
+        string.Join('\n', Parts
+            .Where(part => part.Points[index].Count > 0)
+            .OrderByDescending(part => part.Points[index].Count)
+            .Select(part => $"{part.Name}: {TimeSeriesAxis.FormatCount(part.Points[index].Count)}")
+            .Prepend(total));
+
+    private static string Colour(TimeSeriesPart part) => part.Slot is { } slot ? $"var(--series-{slot + 1})" : "var(--muted)";
+
+    private PlacedMarker Place(TimeSeriesMarkerGroup group)
+    {
+        var names = group.Markers.Take(MaxMarkerNames).Select(m => m.Name).ToList();
+        if (group.Markers.Count > MaxMarkerNames)
+            names.Add($"and {group.Markers.Count - MaxMarkerNames} more");
+
+        return new PlacedMarker(
+            AxisGutter + (group.Index + 0.5) * _slot,
+            group.Markers.Count == 1 ? "Release" : $"{group.Markers.Count} releases",
+            string.Join('\n', names),
+            group.Markers[^1].Href);
     }
 
     /// <summary>Thins x labels to the width they can occupy without touching.</summary>

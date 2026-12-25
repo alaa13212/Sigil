@@ -76,7 +76,7 @@ else
                 {
                     <tr class="relative hover:bg-base-content/4" data-row>
                         <td>
-                            <a href="/projects/@project.Id/issues" class="stretched-link font-semibold truncate block" data-row-link>@project.Name</a>
+                            <a href="/projects/@project.Id" class="stretched-link font-semibold truncate block" data-row-link>@project.Name</a>
                             <span class="text-muted">@PlatformInfoProvider.DisplayName(project.Platform)</span>
                             @if (_unseenIssues.GetValueOrDefault(project.Id) is > 0 and var unseen)
                             {
@@ -94,7 +94,7 @@ else
                             }
                             else
                             {
-                                <a href="/projects/@project.Id/issues" class="relative z-2 underline underline-offset-4 whitespace-nowrap">Connect SDK</a>
+                                <a href="/projects/@project.Id" class="relative z-2 underline underline-offset-4 whitespace-nowrap">Connect SDK</a>
                             }
                         </td>
                     </tr>
@@ -144,8 +144,8 @@ else
             var projects = await ProjectService.GetAllProjectOverviewsAsync(ChartView.RangeDays);
             if (projects.Count == 1)
             {
-                // With a single project the overview is only a detour to its issues
-                Navigation.NavigateTo($"/projects/{projects[0].Id}/issues", replace: true);
+                // With a single project the overview is only a detour to that of the project
+                Navigation.NavigateTo($"/projects/{projects[0].Id}", replace: true);
                 return;
             }
 

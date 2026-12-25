@@ -59,7 +59,7 @@
         {
             var trail = new List<PageBreadcrumb.BreadcrumbItem>();
             if (ProjectId is not null)
-                trail.Add(new PageBreadcrumb.BreadcrumbItem(_projectName ?? "Project", $"/projects/{ProjectId}/issues"));
+                trail.Add(new PageBreadcrumb.BreadcrumbItem(_projectName ?? "Project", $"/projects/{ProjectId}"));
             trail.AddRange(Parents);
             return trail;
         }

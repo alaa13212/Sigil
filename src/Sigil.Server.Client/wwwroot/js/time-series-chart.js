@@ -8,7 +8,7 @@ function buildTooltip() {
     label.className = 'text-muted';
 
     const value = document.createElement('div');
-    value.className = 'font-semibold';
+    value.className = 'font-semibold whitespace-pre';
 
     tip.append(label, value);
     document.body.appendChild(tip);

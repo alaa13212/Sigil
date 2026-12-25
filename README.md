@@ -105,7 +105,12 @@ All four are per-project, rule-based, and applied during digestion.
 - Issues without a place in the code show the transaction, logger, release and environment of their representative event
 - Titles show the message of a representative event instead of its normalized form; the issue page also shows the pattern that groups them
 - Bulk triage: select several issues to resolve, ignore, reopen or prioritize them at once, with undo for status changes
-- "Needs attention" on the overview: open issues across your projects, by most active, new or regressed
+- "Needs attention": the most important open issues, calculated from severity, recent events, affected users and regressions, next to the latest, the regressed and the most active ones
+
+**Overviews**
+- One for every project: issues that need attention, events with a mark for each release, release health, and problems with the setup or with events that were refused, lost or failed
+- One for every team: the same across its projects, events split by project, projects that need the most attention first, and those that stopped sending events
+- One across all of your projects
 
 **Issue Detail**
 - Representative event with inline stack trace viewer (in-app frame highlighting; when the SDK marked no frame as in-app, the likely starting point stands out and logging and runtime frames are folded)

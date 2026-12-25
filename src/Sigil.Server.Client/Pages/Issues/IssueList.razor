@@ -35,7 +35,7 @@
 }
 
 <!-- Status -->
-<div class="flex gap-5 overflow-x-auto border-b border-line mb-4" role="group" aria-label="Status">
+<div class="flex gap-5 overflow-x-auto overflow-y-hidden border-b border-line mb-4" role="group" aria-label="Status">
     @foreach (var option in statusOptions)
     {
         var isActive = StatusFilter == option.Value;

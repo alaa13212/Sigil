@@ -1,6 +1,7 @@
 using System.Text;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Services;
+using Sigil.Domain.Enums;
 using Sigil.Domain.Ingestion;
 using Sigil.Domain.Interfaces;
 
@@ -17,6 +18,7 @@ public class EnvelopeReceiverTests
     private readonly IRateLimiter _limiter = Substitute.For<IRateLimiter>();
     private readonly IProjectConfigService _projectConfig = Substitute.For<IProjectConfigService>();
     private readonly ISigilMetrics _metrics = Substitute.For<ISigilMetrics>();
+    private readonly IIngestionLossRecorder _losses = Substitute.For<IIngestionLossRecorder>();
     private readonly EnvelopeReceiver _receiver;
 
     public EnvelopeReceiverTests()
@@ -26,7 +28,7 @@ public class EnvelopeReceiverTests
         _projectConfig.RateLimitMaxEventsPerWindow(1).Returns(5);
         _limiter.TryAcquire(1, 5).Returns(true);
         _worker.TryEnqueue(Arg.Any<IngestionJobItem>()).Returns(true);
-        _receiver = new EnvelopeReceiver(_worker, _limiter, _projectConfig, _metrics, clock);
+        _receiver = new EnvelopeReceiver(_worker, _limiter, _projectConfig, _metrics, _losses, clock);
     }
 
     private EnvelopeReceipt Receive(params object[] parts) =>
@@ -78,6 +80,7 @@ public class EnvelopeReceiverTests
 
         Receive(Header, Event).Should().Be(EnvelopeReceipt.RateLimited);
         Receive(Header, Transaction).Should().Be(EnvelopeReceipt.Accepted);
+        _losses.Received(1).Record(1, IngestionLossReason.RateLimited);
         _worker.ReceivedCalls().Should().BeEmpty();
     }
 
@@ -87,5 +90,6 @@ public class EnvelopeReceiverTests
         _worker.TryEnqueue(Arg.Any<IngestionJobItem>()).Returns(false);
 
         Receive(Header, Event).Should().Be(EnvelopeReceipt.QueueFull);
+        _losses.Received(1).Record(1, IngestionLossReason.QueueFull);
     }
 }

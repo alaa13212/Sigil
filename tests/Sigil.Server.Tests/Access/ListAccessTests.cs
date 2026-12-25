@@ -64,6 +64,18 @@ public class ListAccessTests(SigilHost host)
     }
 
     [Fact]
+    public async Task Inbox_OfAForeignProjectOrTeam_IsEmpty()
+    {
+        var scene = await SceneAsync();
+
+        foreach (var path in new[] { $"api/inbox?limit=50&projectId={scene.ProjectId}", $"api/inbox?limit=50&teamId={host.TeamId}" })
+        {
+            (await ReadAsync(host.Client(Caller.OtherTeam), path)).Should().NotContain(scene.Marker);
+            (await ReadAsync(host.Client(Caller.Member), path)).Should().Contain(scene.Marker);
+        }
+    }
+
+    [Fact]
     public async Task Search_InAForeignProject_FindsNothing()
     {
         var scene = await SceneAsync();

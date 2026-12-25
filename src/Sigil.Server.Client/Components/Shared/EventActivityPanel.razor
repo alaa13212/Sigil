@@ -13,7 +13,7 @@
     else
     {
         <TimeSeriesChart Data="Data" Height="140" RangeDays="View.RangeDays" Granularity="View.Granularity"
-                         Mode="View.Mode" ViewChanged="ViewChanged" ShowRange="ShowRange" Subject="@Subject" />
+                         Mode="View.Mode" ViewChanged="ViewChanged" ShowRange="ShowRange" Subject="@Subject" Parts="Parts" Markers="Markers" />
     }
 </section>
 
@@ -30,4 +30,10 @@
 
     /// <inheritdoc cref="TimeSeriesChart.Subject"/>
     [Parameter] public string? Subject { get; set; }
+
+    /// <inheritdoc cref="TimeSeriesChart.Parts"/>
+    [Parameter] public IReadOnlyList<TimeSeriesPart> Parts { get; set; } = [];
+
+    /// <inheritdoc cref="TimeSeriesChart.Markers"/>
+    [Parameter] public IReadOnlyList<TimeSeriesMarker> Markers { get; set; } = [];
 }

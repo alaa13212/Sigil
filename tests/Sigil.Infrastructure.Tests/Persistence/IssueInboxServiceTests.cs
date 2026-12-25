@@ -48,7 +48,7 @@ public class IssueInboxServiceTests(TestDatabaseFixture fixture)
         await AddIssueAsync(ctx, first.Id, daysOld: 30, recentEvents: 50, i => i.Status = IssueStatus.Resolved);
         await AddIssueAsync(ctx, hidden.Id, daysOld: 30, recentEvents: 99);
 
-        var inbox = await Create(ctx, first.Id, second.Id).GetInboxAsync(IssueInboxView.Active, Limit);
+        var inbox = await Create(ctx, first.Id, second.Id).GetInboxAsync(new IssueInboxQuery(IssueInboxView.Active, Limit));
 
         inbox.Items.Select(i => (i.Id, i.RecentEvents)).Should().Equal((busy.Id, 9), (quiet.Id, 2));
         inbox.Items[0].ProjectName.Should().Be(second.Name);
@@ -68,7 +68,7 @@ public class IssueInboxServiceTests(TestDatabaseFixture fixture)
         await ctx.Issues.Where(i => i.Id == primary.Id || i.Id == member.Id)
             .ExecuteUpdateAsync(s => s.SetProperty(i => i.MergeSetId, set.Id));
 
-        var inbox = await Create(ctx, project.Id).GetInboxAsync(IssueInboxView.Active, Limit);
+        var inbox = await Create(ctx, project.Id).GetInboxAsync(new IssueInboxQuery(IssueInboxView.Active, Limit));
 
         inbox.Items.Select(i => (i.Id, i.RecentEvents)).Should().Equal((primary.Id, 4));
     }
@@ -93,8 +93,57 @@ public class IssueInboxServiceTests(TestDatabaseFixture fixture)
         await ctx.SaveChangesAsync();
         var service = Create(ctx, project.Id);
 
-        (await service.GetInboxAsync(IssueInboxView.New, Limit)).Items.Select(i => i.Id).Should().Equal(recent.Id);
-        (await service.GetInboxAsync(IssueInboxView.Regressed, Limit)).Items.Select(i => i.Id).Should().Equal(regressed.Id);
+        (await service.GetInboxAsync(new IssueInboxQuery(IssueInboxView.New, Limit))).Items.Select(i => i.Id).Should().Equal(recent.Id);
+        (await service.GetInboxAsync(new IssueInboxQuery(IssueInboxView.Regressed, Limit))).Items.Select(i => i.Id).Should().Equal(regressed.Id);
+    }
+
+    [Fact]
+    public async Task Important_RanksBySeverityAndAffectedUsers_AndCountsTheUsers()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var noisy = await AddIssueAsync(ctx, project.Id, daysOld: 30, recentEvents: 500, i => i.Level = Severity.Info);
+        var oneUser = await AddIssueAsync(ctx, project.Id, daysOld: 30, recentEvents: 3, i => i.Level = Severity.Error);
+        var manyUsers = await AddIssueAsync(ctx, project.Id, daysOld: 30, recentEvents: 3, i => i.Level = Severity.Error);
+        await AddIssueAsync(ctx, project.Id, daysOld: 30, change: i => i.Level = Severity.Fatal);
+        var users = new List<string>();
+        for (var i = 0; i < 3; i++)
+            users.Add((await TestHelper.CreateEventUserAsync(ctx, project.Id)).UniqueIdentifier);
+        foreach (var user in users)
+        {
+            await TestHelper.CreateEventAsync(ctx, project.Id, manyUsers.Id, timestamp: Now.AddHours(-2), userId: user);
+            await TestHelper.CreateEventAsync(ctx, project.Id, oneUser.Id, timestamp: Now.AddHours(-2), userId: users[0]);
+        }
+
+        var inbox = await Create(ctx, project.Id).GetInboxAsync(new IssueInboxQuery(IssueInboxView.Important, Limit));
+
+        inbox.Items.Select(i => (i.Id, i.AffectedUsers)).Should().Equal((manyUsers.Id, 3), (oneUser.Id, 1), (noisy.Id, 0));
+        inbox.Counts[IssueInboxView.Important].Should().Be(3);
+    }
+
+    [Fact]
+    public async Task ProjectAndTeam_NarrowTheVisibleProjects()
+    {
+        await using var ctx = Ctx();
+        var inTeam = await TestHelper.CreateProjectAsync(ctx);
+        var hidden = await TestHelper.CreateProjectAsync(ctx);
+        var elsewhere = await TestHelper.CreateProjectAsync(ctx);
+        var team = new Team { Name = $"Team-{Guid.NewGuid():N}" };
+        ctx.Teams.Add(team);
+        await ctx.SaveChangesAsync();
+        inTeam.TeamId = hidden.TeamId = team.Id;
+        var expected = await AddIssueAsync(ctx, inTeam.Id, daysOld: 1);
+        await AddIssueAsync(ctx, hidden.Id, daysOld: 1);
+        await AddIssueAsync(ctx, elsewhere.Id, daysOld: 1);
+        var service = Create(ctx, inTeam.Id, elsewhere.Id);
+
+        async Task<IEnumerable<int>> IdsAsync(int? project = null, int? teamId = null) =>
+            (await service.GetInboxAsync(new IssueInboxQuery(IssueInboxView.New, Limit, project, teamId))).Items.Select(i => i.Id);
+
+        (await IdsAsync(teamId: team.Id)).Should().Equal(expected.Id);
+        (await IdsAsync(project: inTeam.Id)).Should().Equal(expected.Id);
+        (await IdsAsync(project: hidden.Id)).Should().BeEmpty();
+        (await IdsAsync(project: elsewhere.Id, teamId: team.Id)).Should().BeEmpty();
     }
 
     [Fact]
@@ -103,7 +152,7 @@ public class IssueInboxServiceTests(TestDatabaseFixture fixture)
         await using var ctx = Ctx();
         await AddIssueAsync(ctx, (await TestHelper.CreateProjectAsync(ctx)).Id, daysOld: 1, recentEvents: 3);
 
-        var inbox = await Create(ctx).GetInboxAsync(IssueInboxView.Active, Limit);
+        var inbox = await Create(ctx).GetInboxAsync(new IssueInboxQuery(IssueInboxView.Active, Limit));
 
         inbox.Items.Should().BeEmpty();
         inbox.Counts.Should().BeEmpty();

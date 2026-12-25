@@ -9,6 +9,8 @@ namespace Sigil.Infrastructure.Workers;
 
 internal class RetentionWorker(IServiceProvider services, IAppConfigService appConfig, IProjectConfigService projectConfig, IDateTime dateTime, ILogger<RetentionWorker> logger) : BackgroundService
 {
+    private static readonly TimeSpan IngestionLossMaxAge = TimeSpan.FromDays(30);
+
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         // Stagger startup to avoid competing with digestion
@@ -49,6 +51,7 @@ internal class RetentionWorker(IServiceProvider services, IAppConfigService appC
 
         await CleanFailedEnvelopesAsync(dbContext, ct);
         await CleanExpiredSharedLinksAsync(dbContext, ct);
+        await CleanIngestionLossesAsync(dbContext, ct);
 
         var projects = await dbContext.Projects.Select(p => p.Id).ToListAsync(ct);
         foreach (var projectId in projects)
@@ -63,6 +66,12 @@ internal class RetentionWorker(IServiceProvider services, IAppConfigService appC
                 projectConfig.RetentionMaxAgeDays(projectId) ?? appConfig.RetentionDefaultMaxAgeDays,
                 projectConfig.RetentionMaxEventCount(projectId) ?? appConfig.RetentionDefaultMaxEvents);
         }
+    }
+
+    private Task CleanIngestionLossesAsync(SigilDbContext dbContext, CancellationToken ct)
+    {
+        var cutoff = dateTime.UtcNow - IngestionLossMaxAge;
+        return dbContext.IngestionLosses.Where(l => l.Hour < cutoff).ExecuteDeleteAsync(ct);
     }
 
     private async Task CleanExpiredSharedLinksAsync(SigilDbContext dbContext, CancellationToken ct)

@@ -145,9 +145,13 @@ public class IssuesController(
 
     [AnySignedInUser("Lists issues of the projects the caller can see.")]
     [HttpGet("api/inbox")]
-    public async Task<IActionResult> Inbox([FromQuery] IssueInboxView view = IssueInboxView.Active, [FromQuery] int limit = 8)
+    public async Task<IActionResult> Inbox(
+        [FromQuery] IssueInboxView view = IssueInboxView.Important,
+        [FromQuery] int limit = 8,
+        [FromQuery] int? projectId = null,
+        [FromQuery] int? teamId = null)
     {
-        return Ok(await inboxService.GetInboxAsync(view, Math.Clamp(limit, 1, 50)));
+        return Ok(await inboxService.GetInboxAsync(new IssueInboxQuery(view, Math.Clamp(limit, 1, 50), projectId, teamId)));
     }
 
     [Authorize(Policy = SigilPermissions.CanViewProject)]

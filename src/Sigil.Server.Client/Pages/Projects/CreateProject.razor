@@ -126,7 +126,7 @@
             var project = await ProjectService.CreateProjectAsync(name, platform, teamId);
             Projects.Refresh();
             Access.Refresh();
-            Navigation.NavigateTo($"/projects/{project.Id}/issues");
+            Navigation.NavigateTo($"/projects/{project.Id}");
         }
         catch
         {

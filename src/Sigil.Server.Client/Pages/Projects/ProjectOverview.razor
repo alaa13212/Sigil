@@ -1,0 +1,251 @@
+@page "/projects/{ProjectId:int}"
+@attribute [Authorize]
+@using Sigil.Application.Models.Issues
+@using Sigil.Application.Models.Overview
+@using Sigil.Application.Models.Recommendations
+@using Sigil.Application.Models.Releases
+@using Sigil.Application.Models.Shared
+@using Sigil.Server.Client.Services
+@inject IIssueService IssueService
+@inject IEventService EventService
+@inject IReleaseHealthService ReleaseHealthService
+@inject IRecommendationService RecommendationService
+@inject IOverviewService OverviewService
+@inject ProjectDirectory Projects
+@inject NavigationManager Navigation
+
+<PageTitle>@(_name ?? "Overview") — Sigil</PageTitle>
+
+@if (_notFound)
+{
+    <div class="panel">
+        <EmptyState Icon="circle-dot" Title="Project not found" Description="It may have been deleted, or you do not have access to it.">
+            <a href="/" class="btn btn-sm">Back to the overview</a>
+        </EmptyState>
+    </div>
+    return;
+}
+
+<PageHeader Title="@(_name ?? "Overview")" />
+
+@if (_failed)
+{
+    <LoadError Message="Could not load the overview of this project." Retry="LoadAsync" />
+}
+else if (_openIssues is null)
+{
+    <SkeletonRows Count="6" />
+}
+else if (_awaitingFirstEvent)
+{
+    <ProjectOnboarding @key="ProjectId" ProjectId="ProjectId" FirstIssueArrived="LoadAsync" />
+}
+else
+{
+    <ProjectProblems ProjectId="ProjectId" Ingestion="_ingestion" Recommendations="_recommendations" />
+
+    <IssueInbox @key="ProjectId" ProjectId="ProjectId" />
+
+    <EventActivityPanel Data="_activity" Failed="_activityFailed" Retry="LoadActivityAsync" View="ChartView" ViewChanged="OnChartViewChanged"
+                        Subject="Events" Markers="_markers" />
+
+    <section class="panel overflow-hidden" aria-labelledby="releases-title">
+        <div class="flex items-center justify-between px-4 border-b border-line">
+            <h2 id="releases-title" class="font-semibold py-2.5">Release health</h2>
+            @if (_releases is { TotalCount: > ShownReleases })
+            {
+                <a href="/projects/@ProjectId/releases" class="text-muted hover:text-base-content">All @_releases.TotalCount.ToString("N0") releases</a>
+            }
+        </div>
+        @if (_releasesFailed)
+        {
+            <div class="flex items-center justify-between gap-3 px-4 py-3">
+                <span class="text-error">Could not load the releases.</span>
+                <button type="button" class="btn btn-sm" @onclick="LoadReleasesAsync">Retry</button>
+            </div>
+        }
+        else if (_releases is null)
+        {
+            <div class="px-4 py-5" role="status" aria-label="Loading"><div class="skeleton-line w-1/2"></div></div>
+        }
+        else if (_releases.Items.Count == 0)
+        {
+            <p class="px-4 py-5 text-muted">No release yet. Set the release option in your SDK to see which version introduced an issue.</p>
+        }
+        else
+        {
+            <table class="table table-sm table-fixed">
+                <colgroup>
+                    <col />
+                    <col class="w-28" />
+                    <col class="w-32 max-sm:hidden" />
+                    <col class="w-28 max-md:hidden" />
+                    <col class="w-32 max-sm:hidden" />
+                </colgroup>
+                <thead>
+                    <tr>
+                        <th class="pl-4!">Release</th>
+                        <th class="text-right">New issues</th>
+                        <th class="text-right max-sm:hidden">Affected issues</th>
+                        <th class="text-right max-md:hidden">Events</th>
+                        <th class="text-right pr-4! max-sm:hidden">First seen</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var release in _releases.Items.Take(ShownReleases))
+                    {
+                        <tr @key="release.Id" class="relative hover:bg-base-content/4">
+                            <td class="pl-4!"><a href="/projects/@ProjectId/releases/@release.Id" class="stretched-link block truncate font-mono font-semibold" title="@release.RawName">@release.RawName</a></td>
+                            <td class="text-right @(release.NewIssues > 0 ? "text-error font-semibold" : "text-muted")">@release.NewIssues.ToString("N0")</td>
+                            <td class="text-right max-sm:hidden">@release.AffectedIssues.ToString("N0")</td>
+                            <td class="text-right max-md:hidden">@release.TotalEvents.ToString("N0")</td>
+                            <td class="text-right pr-4! text-muted max-sm:hidden"><RelativeTime Value="release.FirstSeenAt" /></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </section>
+}
+
+@code {
+    private const int ShownReleases = 5;
+
+    /// <summary>Releases to mark on the chart, which are more than the table lists.</summary>
+    private const int MarkedReleases = 50;
+
+    [Parameter] public int ProjectId { get; set; }
+    [SupplyParameterFromQuery(Name = ChartQueryState.RangeKey)] public int? RangeParam { get; set; }
+    [SupplyParameterFromQuery(Name = ChartQueryState.BucketsKey)] public string? BucketsQuery { get; set; }
+    [SupplyParameterFromQuery(Name = ChartQueryState.ChartKey)] public string? ChartModeQuery { get; set; }
+
+    private string? _name;
+    private int? _openIssues;
+    private bool _awaitingFirstEvent;
+    private bool _failed;
+    private bool _notFound;
+    private TimeSeries? _activity;
+    private bool _activityFailed;
+    private PagedResponse<ReleaseHealthSummary>? _releases;
+    private bool _releasesFailed;
+    private IReadOnlyList<TimeSeriesMarker> _markers = [];
+    private IngestionProblems? _ingestion;
+    private List<ProjectRecommendationResponse> _recommendations = [];
+    private int _loadedProjectId;
+    private (int RangeDays, TimeSeriesGranularity Granularity) _loadedWindow;
+
+    private TimeSeriesChartView ChartView => new(
+        RangeParam is > 0 and <= 90 ? RangeParam.Value : TimeSeriesChartView.DefaultRangeDays,
+        QueryValue.Enum<TimeSeriesGranularity>(BucketsQuery) ?? TimeSeriesChartView.Default.Granularity,
+        QueryValue.Enum<TimeSeriesChartMode>(ChartModeQuery) ?? TimeSeriesChartView.Default.Mode);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedProjectId != ProjectId)
+        {
+            _loadedProjectId = ProjectId;
+            _name = await Projects.GetNameAsync(ProjectId);
+            await LoadAsync();
+        }
+        else if (_loadedWindow != (ChartView.RangeDays, ChartView.Granularity))
+        {
+            await LoadActivityAsync();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        var projectId = ProjectId;
+        _failed = _notFound = false;
+        _openIssues = null;
+        _activity = null;
+        _releases = null;
+        _markers = [];
+        _ingestion = null;
+        _recommendations = [];
+
+        try
+        {
+            var counts = await IssueService.GetStatusCountsAsync(projectId, new IssueQueryParams());
+            if (projectId != ProjectId) return;
+
+            _awaitingFirstEvent = counts.Total == 0;
+            _openIssues = counts.For(IssueStatus.Open);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode is System.Net.HttpStatusCode.NotFound)
+        {
+            _notFound = true;
+            return;
+        }
+        catch (HttpRequestException)
+        {
+            _failed = true;
+            return;
+        }
+
+        if (_awaitingFirstEvent) return;
+
+        StateHasChanged();
+        await Task.WhenAll(LoadActivityAsync(), LoadReleasesAsync(), LoadProblemsAsync());
+    }
+
+    private async Task LoadActivityAsync()
+    {
+        var projectId = ProjectId;
+        var window = (ChartView.RangeDays, ChartView.Granularity);
+        _loadedWindow = window;
+        try
+        {
+            var activity = await EventService.GetProjectEventSeriesAsync(projectId, window.RangeDays, window.Granularity);
+            if (projectId != ProjectId || window != _loadedWindow) return;
+
+            _activity = activity;
+            _activityFailed = false;
+        }
+        catch (HttpRequestException)
+        {
+            _activityFailed = true;
+        }
+    }
+
+    private async Task LoadReleasesAsync()
+    {
+        var projectId = ProjectId;
+        try
+        {
+            var releases = await ReleaseHealthService.GetReleaseHealthAsync(projectId, 1, MarkedReleases);
+            if (projectId != ProjectId) return;
+
+            _releases = releases;
+            _markers = [.. releases.Items.Select(r => new TimeSeriesMarker(
+                new DateTimeOffset(DateTime.SpecifyKind(r.FirstSeenAt, DateTimeKind.Utc)), r.RawName, $"/projects/{projectId}/releases/{r.Id}"))];
+            _releasesFailed = false;
+        }
+        catch (HttpRequestException)
+        {
+            _releasesFailed = true;
+        }
+    }
+
+    private async Task LoadProblemsAsync()
+    {
+        var projectId = ProjectId;
+        try
+        {
+            var ingestion = OverviewService.GetIngestionProblemsAsync(projectId);
+            var recommendations = RecommendationService.GetRecommendationsAsync(projectId);
+            await Task.WhenAll(ingestion, recommendations);
+            if (projectId != ProjectId) return;
+
+            _ingestion = ingestion.Result;
+            _recommendations = recommendations.Result;
+        }
+        catch (HttpRequestException)
+        {
+            // The hints are optional
+        }
+    }
+
+    private void OnChartViewChanged(TimeSeriesChartView view) =>
+        Navigation.NavigateTo(ChartQueryState.Apply(new Uri(Navigation.Uri), view).PathAndQuery, replace: true);
+}
