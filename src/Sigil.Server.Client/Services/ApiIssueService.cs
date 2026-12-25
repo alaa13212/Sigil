@@ -108,9 +108,9 @@ public class ApiIssueService(HttpClient http) : IIssueService
         };
     }
 
-    public async Task<Issue> UpdateIssueStatusAsync(int issueId, IssueStatus status, Guid? userId = null, bool ignoreFutureEvents = false)
+    public async Task<Issue> UpdateIssueStatusAsync(int issueId, IssueStatus status, Guid? userId = null, bool ignoreFutureEvents = false, IgnoreUntil? ignoreUntil = null)
     {
-        await http.PutAsJsonAsync($"api/issues/{issueId}/status", new UpdateStatusRequest(status, ignoreFutureEvents));
+        await http.PutAsJsonAsync($"api/issues/{issueId}/status", new UpdateStatusRequest(status, ignoreFutureEvents, ignoreUntil));
         return (await GetIssueByIdAsync(issueId))!;
     }
 

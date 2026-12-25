@@ -1,4 +1,5 @@
 @using Sigil.Application.Models.Alerts
+@using Sigil.Domain.Entities
 @using Sigil.Server.Client.Services
 @inject IAlertService AlertService
 @inject IAlertChannelService ChannelService
@@ -57,7 +58,7 @@
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <label class="fieldset">
                         <span class="fieldset-legend">Trigger</span>
-                        <EnumSelect TEnum="AlertTrigger" @bind-Value="form.Trigger" Class="select w-full" LabelSelector="FormatTrigger" />
+                        <EnumSelect TEnum="AlertTrigger" @bind-Value="form.Trigger" Class="select w-full" LabelSelector="AlertRuleText.Trigger" />
                     </label>
 
                     <label class="fieldset">
@@ -144,11 +145,26 @@
                     </div>
                 }
 
-                @if (form.Trigger == AlertTrigger.ThresholdExceeded)
+                @if (form.CountsEvents)
                 {
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        @if (form.Trigger == AlertTrigger.EventIncrease)
+                        {
+                            <label class="fieldset">
+                                <span class="fieldset-legend">Increase (%)</span>
+                                <input type="number" class="input w-full" @bind="form.ChangePercent" min="1" />
+                            </label>
+                            <label class="fieldset">
+                                <span class="fieldset-legend">Compared with</span>
+                                <select class="select w-full" @bind="form.ComparisonDays">
+                                    <option value="0">The period before</option>
+                                    <option value="1">A day earlier</option>
+                                    <option value="7">A week earlier</option>
+                                </select>
+                            </label>
+                        }
                         <label class="fieldset">
-                            <span class="fieldset-legend">Event count</span>
+                            <span class="fieldset-legend">@(form.Trigger switch { AlertTrigger.UsersAffected => "User count", AlertTrigger.EventIncrease => "At least this many events", _ => "Event count" })</span>
                             <input type="number" class="input w-full" @bind="form.ThresholdCount" min="1" placeholder="e.g. 100" />
                         </label>
                         <label class="fieldset">
@@ -156,7 +172,34 @@
                             <input type="number" class="input w-full" @bind="form.ThresholdWindowMinutes" min="1" placeholder="e.g. 60" />
                         </label>
                     </div>
+                    @if (form.Trigger == AlertTrigger.EventIncrease)
+                    {
+                        <p class="text-muted">Issues that did not exist in the earlier period are left out. Use “New issue” for those.</p>
+                    }
                 }
+
+                <fieldset class="fieldset">
+                    <legend class="fieldset-legend">Only events with these tags (optional)</legend>
+                    <div class="space-y-2">
+                        @foreach (var condition in form.Conditions)
+                        {
+                            <div class="flex items-center gap-2" @key="condition">
+                                <input class="input w-full font-mono text-sm" aria-label="Tag" placeholder="environment" list="alert-condition-tags" @bind="condition.Tag" />
+                                <input class="input w-full font-mono text-sm" aria-label="Value" placeholder="production" @bind="condition.Value" />
+                                <button type="button" class="btn btn-ghost btn-sm btn-square" aria-label="Remove condition" title="Remove condition" @onclick="() => form.Conditions.Remove(condition)"><Icon Name="x" /></button>
+                            </div>
+                        }
+                        <button type="button" class="btn btn-sm" @onclick="AddCondition"><Icon Name="plus" />Add condition</button>
+                        @if (form.Conditions.Count > 1)
+                        {
+                            <p class="text-muted">Different tags must all match. Of several values for one tag, any may match.</p>
+                        }
+                    </div>
+                    <datalist id="alert-condition-tags">
+                        <option value="environment" />
+                        <option value="release" />
+                    </datalist>
+                </fieldset>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <label class="fieldset">
@@ -249,6 +292,8 @@
                 ThresholdCount = tpl.ThresholdCount,
                 ThresholdWindowMinutes = tpl.ThresholdWindowMinutes,
                 CooldownMinutes = tpl.CooldownMinutes,
+                ChangePercent = tpl.ChangePercent,
+                ComparisonDays = tpl.ComparisonDays,
             };
 
         if (Channels.Count > 0)
@@ -262,6 +307,12 @@
         if (string.IsNullOrWhiteSpace(form.Name))
         {
             error = "Name is required.";
+            return;
+        }
+
+        if (AlertRuleCheck.Problem(form.ToRequest(form.SelectedChannelId)) is { } problem)
+        {
+            error = problem;
             return;
         }
 
@@ -289,37 +340,18 @@
                 channelId = newChannel.Id;
             }
 
-            AlertRuleResponse result;
-            if (EditingRule is null)
-            {
-                var request = new CreateAlertRuleRequest(
-                    form.Name, form.Trigger, channelId,
-                    form.Trigger == AlertTrigger.ThresholdExceeded ? form.ThresholdCount : null,
-                    form.Trigger == AlertTrigger.ThresholdExceeded && form.ThresholdWindowMinutes > 0
-                        ? TimeSpan.FromMinutes(form.ThresholdWindowMinutes) : null,
-                    string.IsNullOrEmpty(form.MinSeverityStr) ? null : Enum.Parse<Severity>(form.MinSeverityStr),
-                    TimeSpan.FromMinutes(form.CooldownMinutes),
-                    form.Enabled);
-                result = await AlertService.CreateRuleAsync(ProjectId, request);
-            }
-            else
-            {
-                var request = new UpdateAlertRuleRequest(
-                    form.Name, form.Trigger, channelId,
-                    form.Trigger == AlertTrigger.ThresholdExceeded ? form.ThresholdCount : null,
-                    form.Trigger == AlertTrigger.ThresholdExceeded && form.ThresholdWindowMinutes > 0
-                        ? TimeSpan.FromMinutes(form.ThresholdWindowMinutes) : null,
-                    string.IsNullOrEmpty(form.MinSeverityStr) ? null : Enum.Parse<Severity>(form.MinSeverityStr),
-                    TimeSpan.FromMinutes(form.CooldownMinutes),
-                    form.Enabled);
-                result = await AlertService.UpdateRuleAsync(ProjectId, EditingRule.Id, request)
-                         ?? throw new InvalidOperationException("Rule not found.");
-            }
+            var result = EditingRule is null
+                ? await AlertService.CreateRuleAsync(ProjectId, form.ToRequest(channelId))
+                : await AlertService.UpdateRuleAsync(ProjectId, EditingRule.Id, form.ToUpdate(channelId))
+                  ?? throw new InvalidOperationException("The rule was not saved. Check the values and try again.");
 
             await OnSaved.InvokeAsync(result);
         }, "The rule was not saved. Check the values and try again.") ?? "";
         saving = false;
     }
+
+    private void AddCondition() =>
+        form.Conditions.Add(new ConditionModel { Tag = form.Conditions.Count == 0 ? "environment" : "" });
 
     private Task Close() => OnClosed.InvokeAsync();
 
@@ -332,15 +364,6 @@
         _ => null
     };
 
-    private static string FormatTrigger(AlertTrigger t) => t switch
-    {
-        AlertTrigger.NewIssue          => "New issue",
-        AlertTrigger.IssueRegression   => "Issue regression",
-        AlertTrigger.ThresholdExceeded => "Threshold exceeded",
-        AlertTrigger.NewHighSeverity   => "New high-severity issue",
-        _                              => t.ToString()
-    };
-
     private record AlertTemplate(
         string Name,
         string Description,
@@ -349,7 +372,9 @@
         int? ThresholdCount = null,
         int ThresholdWindowMinutes = 60,
         int CooldownMinutes = 30,
-        bool IsRecommended = false);
+        bool IsRecommended = false,
+        int ChangePercent = 100,
+        int ComparisonDays = 0);
 
     private static readonly List<AlertTemplate> Templates =
     [
@@ -373,7 +398,7 @@
             CooldownMinutes: 5),
 
         new("Issue regression",
-            "Alert when a previously resolved issue starts occurring again.",
+            "Alert when a resolved issue occurs again, or an ignored one reaches its limit.",
             AlertTrigger.IssueRegression,
             CooldownMinutes: 30),
 
@@ -390,10 +415,59 @@
             ThresholdCount: 200,
             ThresholdWindowMinutes: 10,
             CooldownMinutes: 30),
+
+        new("Many users affected",
+            "Alert when an issue affects 20 or more users within an hour.",
+            AlertTrigger.UsersAffected,
+            ThresholdCount: 20,
+            ThresholdWindowMinutes: 60,
+            CooldownMinutes: 60),
+
+        new("More events than usual",
+            "Alert when an issue has twice as many events in an hour as at the same time a week earlier, and at least 50.",
+            AlertTrigger.EventIncrease,
+            ThresholdCount: 50,
+            ThresholdWindowMinutes: 60,
+            CooldownMinutes: 120,
+            ChangePercent: 100,
+            ComparisonDays: 7),
     ];
+
+    private class ConditionModel
+    {
+        public string Tag { get; set; } = "";
+        public string Value { get; set; } = "";
+    }
 
     private class FormModel
     {
+        public int ChangePercent { get; set; } = 100;
+
+        /// <summary>How many days before the window the earlier period lies, or 0 for the period right before it.</summary>
+        public int ComparisonDays { get; set; }
+
+        public List<ConditionModel> Conditions { get; set; } = [];
+
+        public bool CountsEvents => Trigger is AlertTrigger.ThresholdExceeded or AlertTrigger.UsersAffected or AlertTrigger.EventIncrease;
+
+        public CreateAlertRuleRequest ToRequest(int channelId) => new(
+            Name, Trigger, channelId,
+            CountsEvents ? ThresholdCount : null,
+            CountsEvents ? TimeSpan.FromMinutes(ThresholdWindowMinutes) : null,
+            string.IsNullOrEmpty(MinSeverityStr) ? null : Enum.Parse<Severity>(MinSeverityStr),
+            TimeSpan.FromMinutes(CooldownMinutes),
+            Enabled,
+            Trigger == AlertTrigger.EventIncrease ? ChangePercent : null,
+            Trigger == AlertTrigger.EventIncrease && ComparisonDays > 0 ? TimeSpan.FromDays(ComparisonDays) : null,
+            Conditions.Select(c => new AlertCondition(c.Tag, c.Value)).ToList());
+
+        public UpdateAlertRuleRequest ToUpdate(int channelId)
+        {
+            var rule = ToRequest(channelId);
+            return new UpdateAlertRuleRequest(rule.Name, rule.Trigger, rule.AlertChannelId, rule.ThresholdCount, rule.ThresholdWindow, rule.MinSeverity,
+                TimeSpan.FromMinutes(CooldownMinutes), rule.Enabled, rule.ChangePercent, rule.ComparisonOffset, rule.Conditions);
+        }
+
         public string Name { get; set; } = "";
         public AlertTrigger Trigger { get; set; } = AlertTrigger.NewIssue;
         public int SelectedChannelId { get; set; }
@@ -419,7 +493,10 @@
             ThresholdWindowMinutes = (int)(r.ThresholdWindow?.TotalMinutes ?? 60),
             MinSeverityStr = r.MinSeverity?.ToString() ?? "",
             CooldownMinutes = (int)r.CooldownPeriod.TotalMinutes,
-            Enabled = r.Enabled
+            Enabled = r.Enabled,
+            ChangePercent = r.ChangePercent ?? 100,
+            ComparisonDays = (int)(r.ComparisonOffset?.TotalDays ?? 0),
+            Conditions = (r.Conditions ?? []).Select(c => new ConditionModel { Tag = c.Tag, Value = c.Value }).ToList(),
         };
     }
 }

@@ -1,0 +1,125 @@
+@using Sigil.Application.Models.Issues
+
+<ModalBase IsOpen="IsOpen" Title="@(Count == 1 ? "Ignore for now" : $"Ignore {Count} issues for now")" OnClose="OnClose">
+    <form @onsubmit="Submit" @onsubmit:preventDefault>
+        <div class="space-y-4">
+            <label class="fieldset">
+                <span class="fieldset-legend">Ignore until</span>
+                <EnumSelect TEnum="Limit" Value="_limit" ValueChanged="SelectLimit" Class="select w-full" LabelSelector="Label" />
+            </label>
+            @switch (_limit)
+            {
+                case Limit.Time:
+                    <div class="grid grid-cols-2 gap-3">
+                        <label class="fieldset">
+                            <span class="fieldset-legend">Length</span>
+                            <input type="number" class="input w-full" min="1" max="365" @bind="_number" />
+                        </label>
+                        <label class="fieldset">
+                            <span class="fieldset-legend">Unit</span>
+                            <EnumSelect TEnum="TimeUnit" @bind-Value="_unit" Class="select w-full" />
+                        </label>
+                    </div>
+                    break;
+                case Limit.Events:
+                case Limit.Users:
+                    <label class="fieldset">
+                        <span class="fieldset-legend">@(_limit == Limit.Events ? "Events" : "Users")</span>
+                        <input type="number" class="input w-full" min="1" max="@IgnoreUntil.MaxCount" @bind="_number" />
+                    </label>
+                    break;
+            }
+            <p class="text-muted">@Explanation</p>
+            @if (_error is not null)
+            {
+                <div class="alert alert-error text-sm">@_error</div>
+            }
+        </div>
+        <div class="modal-action">
+            <button type="button" class="btn btn-ghost" @onclick="OnClose">Cancel</button>
+            <button type="submit" class="btn btn-primary">Ignore</button>
+        </div>
+    </form>
+</ModalBase>
+
+@code {
+    [Parameter] public bool IsOpen { get; set; }
+
+    /// <summary>How many issues are ignored.</summary>
+    [Parameter] public int Count { get; set; } = 1;
+
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback<IgnoreUntil> OnIgnore { get; set; }
+
+    private enum Limit { Time, Events, Users, Escalation }
+
+    private enum TimeUnit { Hours, Days, Weeks }
+
+    private Limit _limit;
+    private int? _number;
+    private TimeUnit _unit;
+    private string? _error;
+    private bool _wasOpen;
+
+    protected override void OnParametersSet()
+    {
+        if (IsOpen && !_wasOpen)
+        {
+            _unit = TimeUnit.Days;
+            SelectLimit(Limit.Time);
+        }
+        _wasOpen = IsOpen;
+    }
+
+    private void SelectLimit(Limit limit)
+    {
+        _limit = limit;
+        _error = null;
+        _number = limit switch { Limit.Time => 7, Limit.Events => 100, _ => 10 };
+    }
+
+    private static string Label(Limit limit) => limit switch
+    {
+        Limit.Time => "Some time has passed",
+        Limit.Events => "A number of events arrived",
+        Limit.Users => "A number of users are affected",
+        _ => "It escalates",
+    };
+
+    private string Explanation => (_limit switch
+    {
+        Limit.Time => "The issue opens again after this time.",
+        Limit.Events => "Counts the events that arrive from now on.",
+        Limit.Users => "Counts the different users in the events that arrive from now on.",
+        _ => $"The issue opens again when a day has twice as many events as its busiest day of the last week, and at least {IssueEscalation.MinimumEvents}.",
+    }) + " No alerts are sent until then, and a linked ticket stays open.";
+
+    private async Task Submit()
+    {
+        if (_limit != Limit.Escalation && _number is not > 0 || _limit == Limit.Time && _number > 365)
+        {
+            _error = _limit == Limit.Time ? "Enter a number between 1 and 365." : "Enter a number above zero.";
+            return;
+        }
+
+        var now = DateTime.UtcNow;
+        var until = _limit switch
+        {
+            Limit.Time => new IgnoreUntil(Time: now + _number!.Value * UnitLength),
+            Limit.Events => new IgnoreUntil(Events: _number),
+            Limit.Users => new IgnoreUntil(Users: _number),
+            _ => new IgnoreUntil(Escalates: true),
+        };
+
+        _error = until.Problem(now);
+        if (_error is null)
+            await OnIgnore.InvokeAsync(until);
+    }
+
+    private TimeSpan UnitLength => _unit switch
+    {
+        TimeUnit.Hours => TimeSpan.FromHours(1),
+        TimeUnit.Days => TimeSpan.FromDays(1),
+        _ => TimeSpan.FromDays(7),
+    };
+}

@@ -21,6 +21,8 @@ internal class SlackAlertSender(HttpClient http) : IAlertSender
             AlertTrigger.IssueRegression  => "Issue Regression",
             AlertTrigger.ThresholdExceeded => "Threshold Exceeded",
             AlertTrigger.NewHighSeverity  => "New High-Severity Issue",
+            AlertTrigger.UsersAffected    => "Users Affected",
+            AlertTrigger.EventIncrease    => "Event Increase",
             _                             => rule.Trigger.ToString()
         };
 

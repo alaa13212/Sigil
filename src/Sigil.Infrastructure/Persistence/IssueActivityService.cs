@@ -57,6 +57,7 @@ internal class IssueActivityService(SigilDbContext dbContext, IDateTime dateTime
             IssueId = entry.IssueId,
             UserId = userId,
             Action = entry.Action,
+            Message = entry.Message,
             Timestamp = timestamp,
         }).ToList();
 

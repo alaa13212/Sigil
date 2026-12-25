@@ -92,6 +92,7 @@ public class ReingestionWorkerTests(TestDatabaseFixture fixture)
         services.AddScoped<IIssueIngestionService, IssueService>();
         services.AddScoped<IMergeSetAggregator, MergeSetService>();
         services.AddScoped<IssueFolder>();
+        services.AddScoped<IssueIgnoreLimits>();
         services.AddScoped(sp =>
         {
             var access = Substitute.For<IProjectEntityAccess>();

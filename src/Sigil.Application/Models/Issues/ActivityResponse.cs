@@ -12,4 +12,4 @@ public record ActivityResponse(
 
 /// <param name="IssueId">Issue the activity belongs to.</param>
 /// <param name="Action">What happened.</param>
-public record IssueActivityEntry(int IssueId, IssueActivityAction Action);
+public record IssueActivityEntry(int IssueId, IssueActivityAction Action, string? Message = null);

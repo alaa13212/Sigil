@@ -23,9 +23,19 @@ public class AlertRule
     public AlertChannel? AlertChannel { get; set; }
 
     // Conditions
+    /// <summary>Number of events or users the trigger waits for. For an increase, the events needed at least.</summary>
     public int? ThresholdCount { get; set; }
     public TimeSpan? ThresholdWindow { get; set; }
     public Severity? MinSeverity { get; set; }
+
+    /// <summary>How many percent more events than in the earlier period are an increase.</summary>
+    public int? ChangePercent { get; set; }
+
+    /// <summary>How long before the window the earlier period lies. <c>null</c> is the period right before it.</summary>
+    public TimeSpan? ComparisonOffset { get; set; }
+
+    /// <summary>Tags the events must have. Several values of one tag are alternatives.</summary>
+    public List<AlertCondition>? Conditions { get; set; }
 
     // Rate limiting
     public TimeSpan CooldownPeriod { get; set; } = TimeSpan.FromMinutes(30);

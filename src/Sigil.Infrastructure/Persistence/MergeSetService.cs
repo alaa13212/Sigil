@@ -52,7 +52,7 @@ internal class MergeSetService(
         await dbContext.Issues
             .Where(i => i.MergeSetId == mergeSet.Id && i.Id != primary.Id)
             .ExecuteUpdateAsync(s => s
-                .SetProperty(i => i.Status, primary.Status)
+                .CopyStatus(primary)
                 .SetProperty(i => i.Priority, primary.Priority));
 
         foreach (var issue in issues)

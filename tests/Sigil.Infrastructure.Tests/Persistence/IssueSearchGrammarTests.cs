@@ -22,7 +22,8 @@ public class IssueSearchGrammarTests(TestDatabaseFixture fixture)
         Substitute.For<IDateTime>(),
         Substitute.For<IIssueCache>(),
         Substitute.For<IIssueActivityLogger>(),
-        Substitute.For<IEventFilterService>());
+        Substitute.For<IEventFilterService>(),
+        TestHelper.CreateIgnoreLimits(ctx, Substitute.For<IDateTime>()));
 
     private static string UniqueRelease() => $"app@{Guid.NewGuid():N}";
 

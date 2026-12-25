@@ -32,7 +32,9 @@ public interface IIssueService
     Task<IssueListChanges> GetChangesAsync(int projectId, IssueQueryParams query, DateTime? since);
 
     // Mutations
-    Task<Issue> UpdateIssueStatusAsync(int issueId, IssueStatus status, Guid? userId = null, bool ignoreFutureEvents = false);
+    /// <param name="ignoreUntil">Opens an ignored issue again when it is reached.</param>
+    /// <exception cref="InvalidOperationException"><paramref name="ignoreUntil"/> cannot be applied.</exception>
+    Task<Issue> UpdateIssueStatusAsync(int issueId, IssueStatus status, Guid? userId = null, bool ignoreFutureEvents = false, IgnoreUntil? ignoreUntil = null);
     Task<Issue> UpdateIssuePriorityAsync(int issueId, Priority priority, Guid? userId = null);
     Task<bool> DeleteIssueAsync(int issueId);
 
@@ -41,7 +43,7 @@ public interface IIssueService
     /// The batch is rejected as a whole when any issue is not in the project.
     /// </summary>
     /// <exception cref="InvalidOperationException">
-    /// The batch is empty or too large, or names no action or several.
+    /// The batch is empty or too large, names no action or several, or its limit for ignoring cannot be applied.
     /// </exception>
     Task<int> BulkUpdateIssuesAsync(int projectId, BulkIssueActionRequest request, Guid userId);
 

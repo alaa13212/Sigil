@@ -64,6 +64,7 @@ public class DigestionService(
             .ToHashSet();
 
         DateTime now = dateTime.UtcNow;
+        Dictionary<int, List<CapturedEvent>> newEvents = [];
 
         foreach (IGrouping<string, ParsedEvent> group in issueGrouping)
         {
@@ -72,6 +73,7 @@ public class DigestionService(
             UpdateIssueWithParsedEvents(group, tagValues, issue);
 
             List<CapturedEvent> eventsEntities = eventIngestion.BulkCreateEventsEntities(group, project, issue, releases, eventUsers, tagValues);
+            newEvents[issue.Id] = eventsEntities;
             issue.SuggestedEvent = eventRanker.GetMostRelevantEvent(eventsEntities.Union(issue.SuggestedEvent != null ? [issue.SuggestedEvent] : []));
         }
 
@@ -87,7 +89,9 @@ public class DigestionService(
             newIssueIds,
             regressionIssueIds,
             AggregateEventCountsByBucket(parsedEvents, issues),
-            priorityChanges));
+            priorityChanges,
+            newEvents.Where(e => e.Value.Count > 0)
+                .ToDictionary(e => e.Key, e => new EventIdRange(e.Value.Min(x => x.Id), e.Value.Max(x => x.Id)))));
     }
 
     private static bool IsReleaseRegression(Issue issue, IEnumerable<ParsedEvent> events, Dictionary<string, Release> releases)

@@ -63,7 +63,8 @@ internal class BookmarkService(SigilDbContext dbContext, IDateTime dateTime, IIs
             i.MergeSet?.FirstSeen ?? i.FirstSeen,
             i.MergeSet?.LastSeen ?? i.LastSeen,
             i.MergeSet?.OccurrenceCount ?? i.OccurrenceCount,
-            i.MergeSetId)).ToList();
+            i.MergeSetId,
+            IgnoredUntil: i.GetIgnoreUntil())).ToList();
     }
 
     public async Task RecordIssueViewAsync(int issueId, Guid userId)

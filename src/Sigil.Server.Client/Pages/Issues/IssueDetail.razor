@@ -145,6 +145,7 @@ else
                     <Trigger><Icon Name="eye-off" />Ignore</Trigger>
                     <ChildContent>
                         <MenuItem Icon="eye-off" OnClick="() => ChangeStatus(IssueStatus.Ignored)">Ignore this issue</MenuItem>
+                        <MenuItem Icon="calendar-clock" OnClick="() => showIgnoreModal = true">Ignore until…</MenuItem>
                         <MenuItem Icon="funnel" OnClick="() => ChangeStatus(IssueStatus.Ignored, ignoreFutureEvents: true)">Ignore and reject new events</MenuItem>
                     </ChildContent>
                 </Menu>
@@ -232,6 +233,7 @@ else
     </div>
 
     <CreateExternalIssueModal IsOpen="showTicketModal" Issue="issue" TrackerConfig="selectedTracker" OnClose="() => showTicketModal = false" OnCreated="OnTicketCreated" />
+    <IgnoreUntilModal IsOpen="showIgnoreModal" OnClose="() => showIgnoreModal = false" OnIgnore="IgnoreUntilAsync" />
     <ShareModal IssueId="IssueId" IsOpen="showShareModal" OnClose="() => showShareModal = false" />
 }
 
@@ -303,6 +305,7 @@ else
     private bool saving;
     private bool reingesting;
     private bool showShareModal;
+    private bool showIgnoreModal;
     private bool canEdit;
     private bool canConnectTracker;
     private int trackersProjectId;
@@ -535,15 +538,22 @@ else
         }
     }
 
-    private Task ChangeStatus(IssueStatus status, bool ignoreFutureEvents = false)
+    private Task IgnoreUntilAsync(IgnoreUntil until)
+    {
+        showIgnoreModal = false;
+        return ChangeStatus(IssueStatus.Ignored, ignoreUntil: until);
+    }
+
+    private Task ChangeStatus(IssueStatus status, bool ignoreFutureEvents = false, IgnoreUntil? ignoreUntil = null)
     {
         var previous = issue!.Status;
+        var previousUntil = issue.IgnoredUntil;
         return SaveAsync(
-            new BulkIssueActionRequest([IssueId], Status: status, IgnoreFutureEvents: ignoreFutureEvents),
-            IssueTriage.Outcome(status),
+            new BulkIssueActionRequest([IssueId], Status: status, IgnoreFutureEvents: ignoreFutureEvents, IgnoreUntil: ignoreUntil),
+            IssueTriage.Outcome(status, ignoreUntil),
             () => InvokeAsync(async () =>
             {
-                await SaveAsync(new BulkIssueActionRequest([IssueId], Status: previous), "restored");
+                await SaveAsync(new BulkIssueActionRequest([IssueId], Status: previous, IgnoreUntil: previousUntil), "restored");
                 StateHasChanged();
             }));
     }

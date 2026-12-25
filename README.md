@@ -41,21 +41,26 @@ Open **http://localhost:8080** and complete the setup wizard to create your admi
 ### Triage & Workflow
 
 - Issue status: open / resolved / ignored, with reopen
+- **Ignore until** a time, a number of events, a number of affected users, or until the issue escalates: twice as many events in a day as on its busiest day of the week before, and at least 20. The issue then opens again by itself
 - Priority per issue, set automatically and adjustable
 - No assignees or comments: work is followed in your issue tracker, and the ticket is linked from the issue
 - Activity log recording status changes, priority changes and merges
 - **Recommendations engine**: background analyzers surface project-level setup problems (see below)
 - **Shared links**: give external collaborators read-only access to a single issue via a token URL, with an expiry
-- **Issue tracker integration**: create and optionally two-way sync linked tickets
+- **Issue tracker integration**: create and optionally two-way sync linked tickets. Resolving or ignoring an issue closes its ticket, but ignoring it only until later leaves the ticket open
 
 ### Alerting
 
 - **Channels**: Slack and generic webhook
-- **Four trigger types**:
+- **Six trigger types**:
   - `NewIssue` — first occurrence of a new issue
-  - `IssueRegression` — a resolved issue starts receiving events again
+  - `IssueRegression` — a resolved issue starts receiving events again, or an ignored one reaches its limit
   - `ThresholdExceeded` — an issue exceeds N events within a time window
   - `NewHighSeverity` — a new issue at or above a minimum severity
+  - `UsersAffected` — an issue affects N different users within a time window
+  - `EventIncrease` — an issue has N percent more events than in the period before, or at the same time a day or a week earlier, with a minimum event count
+- **Conditions** per rule on the environment or any other tag, such as production only. A rule for new issues then fires when an issue first reaches production, even if it is known from staging
+- Ignored issues send no alerts
 - **Minimum severity** gate and **cooldown period** per rule, so a flapping issue does not spam a channel
 - **Delivery history**: every attempt is recorded with its delivery status and any error message, viewable from the admin area
 
@@ -119,7 +124,7 @@ All four are per-project, rule-based, and applied during digestion.
 - Event timeline with navigation between events
 - List of all events that shows what differs between them: request, user, browser, environment and release
 - Breadcrumbs viewer: vertical timeline showing the trail of actions before the error, relative timestamps, expandable data
-- Status actions: resolve, resolve in the next release, ignore, reopen
+- Status actions: resolve, resolve in the next release, ignore, ignore until, reopen
 - Previous and next issue of the filtered list, without going back to it
 - Create a ticket in the connected tracker, or open the linked one; the ticket and its status also show in the issue list
 - Priority selector

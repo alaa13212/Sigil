@@ -187,8 +187,15 @@ public class IssuesController(
     public async Task<IActionResult> UpdateStatus(int id, [FromBody] UpdateStatusRequest request)
     {
         var userId = GetUserId();
-        var issue = await issueService.UpdateIssueStatusAsync(id, request.Status, userId, request.IgnoreFutureEvents);
-        return Ok(new { issue.Id, issue.Status });
+        try
+        {
+            var issue = await issueService.UpdateIssueStatusAsync(id, request.Status, userId, request.IgnoreFutureEvents, request.IgnoreUntil);
+            return Ok(new { issue.Id, issue.Status });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
     }
 
     [Authorize(Policy = SigilPermissions.CanEditIssue)]

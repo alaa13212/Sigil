@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 using NpgsqlTypes;
+using Sigil.Domain.Entities;
 using Sigil.Infrastructure.Persistence;
 
 #nullable disable
@@ -18,7 +19,7 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225033515_AddReleaseSessions";
+    public override string LastMigrationId => "20261225040831_AddAlertConditionsAndIgnoreUntil";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -232,6 +233,15 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<int>("AlertChannelId")
                     .HasColumnType("integer");
+
+                b.Property<int?>("ChangePercent")
+                    .HasColumnType("integer");
+
+                b.Property<TimeSpan?>("ComparisonOffset")
+                    .HasColumnType("interval");
+
+                b.Property<List<AlertCondition>>("Conditions")
+                    .HasColumnType("jsonb");
 
                 b.Property<TimeSpan>("CooldownPeriod")
                     .HasColumnType("interval");
@@ -882,6 +892,21 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone");
 
                 b.Property<int?>("IgnoreFilterId")
+                    .HasColumnType("integer");
+
+                b.Property<DateTime?>("IgnoredAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTime?>("IgnoredUntil")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int?>("IgnoredUntilDailyEvents")
+                    .HasColumnType("integer");
+
+                b.Property<int?>("IgnoredUntilEvents")
+                    .HasColumnType("integer");
+
+                b.Property<int?>("IgnoredUntilUsers")
                     .HasColumnType("integer");
 
                 b.Property<DateTime>("LastChangedAt")

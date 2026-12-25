@@ -34,11 +34,12 @@ public sealed class IssueTriage(IIssueService issueService, ToastService toasts)
         }
     }
 
-    public static string Outcome(IssueStatus status) => status switch
+    public static string Outcome(IssueStatus status, IgnoreUntil? ignoreUntil = null) => status switch
     {
         IssueStatus.Open => "reopened",
         IssueStatus.Resolved => "resolved",
         IssueStatus.ResolvedInFuture => "marked as resolved in the next release",
+        IssueStatus.Ignored when ignoreUntil is not null => $"ignored {ignoreUntil.Describe()}",
         IssueStatus.Ignored => "ignored",
         _ => "updated",
     };
