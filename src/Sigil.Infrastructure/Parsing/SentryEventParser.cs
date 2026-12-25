@@ -19,7 +19,7 @@ internal partial class SentryEventParser(IEnumerable<IEventEnricher> enrichers, 
         foreach (var item in Envelope.Read(Encoding.UTF8.GetBytes(rawEnvelope)).Items.Where(i => i.Type == EnvelopeItemTypes.Event))
         {
             string payload = RemoveZeroCharacters(Encoding.UTF8.GetString(item.Payload.Span));
-            (payload, var missingSymbols) = await symbolicator.SymbolicateAsync(context.ProjectId, payload);
+            (payload, var missingSymbols) = await symbolicator.SymbolicateAsync(context.ProjectId, payload, receivedAt);
             var eventData = JsonSerializer.Deserialize<SentryEvent>(payload, jsonSerializerOptions)!;
             ParsedEvent parsedEvent = ConvertToParsedEvent(eventData, payload);
             parsedEvent.ReceivedAt = receivedAt;

@@ -14,7 +14,7 @@ internal class EventSymbolicator(IEnumerable<IStackTraceSymbolicator> symbolicat
 {
     private static readonly JsonSerializerOptions Compact = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
-    public async Task<SymbolicatedEvent> SymbolicateAsync(int projectId, string json, CancellationToken ct = default)
+    public async Task<SymbolicatedEvent> SymbolicateAsync(int projectId, string json, DateTime? receivedAt = null, CancellationToken ct = default)
     {
         // Few events have ids of their build, and reading all others twice would be slow
         if (!json.Contains("\"debug_meta\"", StringComparison.Ordinal) && !json.Contains($"\"{EventTraces.MinidumpMechanism}\"", StringComparison.Ordinal)) return new SymbolicatedEvent(json, []);
@@ -23,7 +23,7 @@ internal class EventSymbolicator(IEnumerable<IStackTraceSymbolicator> symbolicat
         try
         {
             if (JsonNode.Parse(json) is not JsonObject @event) return new SymbolicatedEvent(json, []);
-            traces = new EventTraces(@event);
+            traces = new EventTraces(@event) { ReceivedAt = receivedAt };
         }
         catch (Exception ex) when (ex is JsonException or ArgumentException)
         {

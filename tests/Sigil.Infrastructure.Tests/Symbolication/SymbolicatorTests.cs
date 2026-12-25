@@ -50,7 +50,7 @@ public class SymbolicatorTests(TestDatabaseFixture fixture)
         var client = new SymbolicatorClient(http, services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), new SymbolicatorAccess(),
             Options.Create(new SymbolicatorOptions { Url = url }), clock, NullLogger<SymbolicatorClient>.Instance);
         return new EventSymbolicator(
-            [new NativeSymbolicator(client), new JvmSymbolicator(client), new MinidumpSymbolicator(client, ctx, storage ?? Substitute.For<IFileStorage>())],
+            [new NativeSymbolicator(client), new JvmSymbolicator(client), new MinidumpSymbolicator(client, ctx, storage ?? Substitute.For<IFileStorage>(), clock)],
             NullLogger<EventSymbolicator>.Instance);
     }
 
@@ -190,6 +190,18 @@ public class SymbolicatorTests(TestDatabaseFixture fixture)
         json["threads"]!["values"]!.AsArray().Should().ContainSingle().Which!["id"]!.GetValue<int>().Should().Be(1);
         json["contexts"]!["os"]!["name"]!.GetValue<string>().Should().Be("Linux");
         _service.Requests.Should().ContainSingle().Which.Body.Should().Contain("MDMP").And.Contain("\"native\"");
+    }
+
+    [Fact]
+    public async Task MinidumpThatWasRefused_IsNotWaitedForLong()
+    {
+        await using var ctx = Ctx();
+        const string json = """{"event_id":"x","exception":{"values":[{"type":"Minidump","mechanism":{"type":"minidump"}}]}}""";
+
+        var result = await Create(ctx).SymbolicateAsync(1, json, _now.AddSeconds(-10));
+
+        result.Json.Should().Be(json);
+        _service.Requests.Should().BeEmpty();
     }
 
     [Fact]

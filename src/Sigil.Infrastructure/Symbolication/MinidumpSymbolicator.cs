@@ -9,15 +9,18 @@ using Sigil.Infrastructure.Persistence;
 namespace Sigil.Infrastructure.Symbolication;
 
 /// <summary>Reads what happened out of the memory of a crashed process, which some native SDKs send instead of a stack trace.</summary>
-internal class MinidumpSymbolicator(SymbolicatorClient symbolicator, SigilDbContext dbContext, IFileStorage storage) : IStackTraceSymbolicator
+internal class MinidumpSymbolicator(SymbolicatorClient symbolicator, SigilDbContext dbContext, IFileStorage storage, IDateTime dateTime) : IStackTraceSymbolicator
 {
-    /// <summary>The file arrives with the event but takes its own way to the storage.</summary>
+    /// <summary>
+    /// The file arrives with the event but takes its own way to the storage. Counted from the arrival, so that many crashes
+    /// whose files were refused do not hold up the others.
+    /// </summary>
     private static readonly TimeSpan MaxWait = TimeSpan.FromSeconds(10);
 
     public async Task<IReadOnlyList<MissingSymbol>> SymbolicateAsync(int projectId, EventTraces traces, CancellationToken ct)
     {
         if (!symbolicator.IsEnabled || !traces.IsMinidump || EventTraces.Text(traces.Event, "event_id") is not { } eventId) return [];
-        if (await FindAsync(projectId, SentryEventId.Normalize(eventId), ct) is not { } minidump) return [];
+        if (await FindAsync(projectId, SentryEventId.Normalize(eventId), (traces.ReceivedAt ?? dateTime.UtcNow) + MaxWait, ct) is not { } minidump) return [];
 
         var answer = await symbolicator.ReadMinidumpAsync(projectId, minidump, ct);
         var threads = (answer["stacktraces"] as JsonArray ?? []).OfType<JsonObject>().ToList();
@@ -52,10 +55,9 @@ internal class MinidumpSymbolicator(SymbolicatorClient symbolicator, SigilDbCont
         return NativeFrames.MissingOf(answer);
     }
 
-    private async Task<byte[]?> FindAsync(int projectId, string eventId, CancellationToken ct)
+    private async Task<byte[]?> FindAsync(int projectId, string eventId, DateTime deadline, CancellationToken ct)
     {
-        // Events that are processed again have had theirs for long
-        for (var waited = TimeSpan.Zero; waited <= MaxWait; waited += TimeSpan.FromSeconds(1))
+        while (true)
         {
             string? key = await dbContext.EventAttachments
                 .Where(a => a.ProjectId == projectId && a.EventId == eventId && a.Kind == AttachmentKind.Minidump)
@@ -70,11 +72,9 @@ internal class MinidumpSymbolicator(SymbolicatorClient symbolicator, SigilDbCont
                 }
             }
 
-            if (await dbContext.Events.AnyAsync(e => e.ProjectId == projectId && e.EventId == eventId, ct)) return null;
+            if (dateTime.UtcNow >= deadline) return null;
             await Task.Delay(TimeSpan.FromSeconds(1), ct);
         }
-
-        return null;
     }
 
     /// <summary>The address goes its own way, as every crash of a wild pointer has another one.</summary>

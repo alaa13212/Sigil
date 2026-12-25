@@ -44,6 +44,8 @@ internal sealed class EventTraces
 
     public JsonObject Event { get; }
 
+    public DateTime? ReceivedAt { get; init; }
+
     /// <summary>Exceptions and threads.</summary>
     public IReadOnlyList<JsonObject> Holders => _holders;
 
