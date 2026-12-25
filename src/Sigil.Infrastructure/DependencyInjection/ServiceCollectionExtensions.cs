@@ -3,6 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -37,6 +38,8 @@ public static class ServiceCollectionExtensions
             
             options.UseNpgsql(dataSource);
             options.UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking);
+            // Dictionaries are stored as jsonb and the search vector as tsvector, both on purpose
+            options.ConfigureWarnings(warnings => warnings.Ignore(CoreEventId.AccidentalScalarCollection));
         });
         
         services.AddScoped<IDatabaseMigrator, EfDatabaseMigrator>();
