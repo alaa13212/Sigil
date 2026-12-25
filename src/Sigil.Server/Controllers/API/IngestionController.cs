@@ -1,20 +1,24 @@
 using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Services;
+using Sigil.Domain.Enums;
 using Sigil.Server.Controllers.Filters;
 using Sigil.Server.Framework;
 
 namespace Sigil.Server.Controllers.API;
 
 [ApiController]
-public class IngestionController(EnvelopeReceiver receiver, IRateLimiter rateLimiter, IProjectConfigService projectConfigService) : SigilController
+public class IngestionController(EnvelopeReceiver receiver, IRateLimiter rateLimiter, IIngestionLossRecorder losses, IProjectConfigService projectConfigService) : SigilController
 {
     [EnvelopeAuthorize]
     [HttpPost("api/{projectId:int}/envelope")]
     public async Task<IActionResult> IngestEnvelope(int projectId)
     {
         if (!rateLimiter.TryAcquireRequest(projectId, projectConfigService.RateLimitMaxEventsPerWindow(projectId)))
+        {
+            losses.Record(projectId, IngestionLossReason.RateLimited);
             return TooManyRequests(TimeSpan.FromSeconds(60));
+        }
 
         using var body = new MemoryStream();
         await Request.Body.CopyToAsync(body);

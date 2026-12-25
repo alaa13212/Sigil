@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Sigil.Application.Interfaces;
+using Sigil.Domain.Enums;
 using Sigil.Domain.Ingestion;
 using Sigil.Domain.Interfaces;
 
@@ -22,6 +23,7 @@ public class EnvelopeReceiver(
     IRateLimiter rateLimiter,
     IProjectConfigService projectConfig,
     ISigilMetrics metrics,
+    IIngestionLossRecorder losses,
     IDateTime dateTime)
 {
     public EnvelopeReceipt Receive(int projectId, ReadOnlyMemory<byte> body)
@@ -47,11 +49,16 @@ public class EnvelopeReceiver(
     private EnvelopeReceipt ReceiveEvent(int projectId, string rawEnvelope)
     {
         if (!rateLimiter.TryAcquire(projectId, projectConfig.RateLimitMaxEventsPerWindow(projectId)))
+        {
+            losses.Record(projectId, IngestionLossReason.RateLimited);
             return EnvelopeReceipt.RateLimited;
+        }
 
-        return eventIngestion.TryEnqueue(new IngestionJobItem(projectId, rawEnvelope, dateTime.UtcNow))
-            ? EnvelopeReceipt.Accepted
-            : EnvelopeReceipt.QueueFull;
+        if (eventIngestion.TryEnqueue(new IngestionJobItem(projectId, rawEnvelope, dateTime.UtcNow)))
+            return EnvelopeReceipt.Accepted;
+
+        losses.Record(projectId, IngestionLossReason.QueueFull);
+        return EnvelopeReceipt.QueueFull;
     }
 
     private static string WriteEvents(ReadOnlyMemory<byte> header, List<EnvelopeItem> events)

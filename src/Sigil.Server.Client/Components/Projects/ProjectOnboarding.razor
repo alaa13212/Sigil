@@ -47,7 +47,7 @@
             <span class="loading loading-ring loading-md text-accent"></span>
             <div>
                 <div class="font-medium">@(_testSent ? "Test event sent, processing it" : "Waiting for the first event")</div>
-                <div class="text-muted">The issue appears here on its own.</div>
+                <div class="text-muted">This page updates on its own.</div>
             </div>
         </div>
         <button type="button" class="btn btn-sm" disabled="@(_project is null || _testSent || _sending)" @onclick="SendTestEventAsync">

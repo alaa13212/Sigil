@@ -37,6 +37,7 @@ public static class EndpointCases
         InProject("GET", "/config", Caller.TeamAdmin),
         new("PUT api/projects/{projectId:int}/config/{key}", Caller.TeamAdmin, s => $"api/projects/{s.ProjectId}/config/high_volume_threshold", _ => new { Value = "5" }),
         InProject("GET", "/limits", Caller.Member),
+        InProject("GET", "/ingestion-problems", Caller.Member),
         InProject("GET", "/cors-origins", Caller.Member),
         InProject("PUT", "/cors-origins", Caller.TeamAdmin, _ => new SetCorsOriginsRequest()),
 
@@ -153,6 +154,7 @@ public static class EndpointCases
     public static readonly IReadOnlyList<(string Endpoint, Caller Lowest, string Path, object? Body)> Team =
     [
         ("GET api/teams/{teamId:int}", Caller.Member, "api/teams/{0}", null),
+        ("GET api/teams/{teamId:int}/overview", Caller.Member, "api/teams/{0}/overview", null),
         ("PUT api/teams/{teamId:int}", Caller.TeamAdmin, "api/teams/{0}", new CreateTeamRequest("Renamed team")),
         ("DELETE api/teams/{teamId:int}", Caller.TeamAdmin, "api/teams/{0}", null),
         ("POST api/teams/{teamId:int}/members", Caller.TeamAdmin, "api/teams/{0}/members", new AddTeamMemberRequest(Guid.Empty)),

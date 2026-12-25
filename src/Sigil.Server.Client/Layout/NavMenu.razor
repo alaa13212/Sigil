@@ -53,7 +53,7 @@
                             var isCurrent = project.Id == _currentProjectId;
                             var unseen = counts.UnseenIssues;
                             <li @key="project.Id">
-                                <a href="/projects/@project.Id/issues" class="nav-link @(isCurrent ? "text-base-content! font-medium" : "")">
+                                <a href="/projects/@project.Id" class="nav-link @(isCurrent ? "text-base-content! font-medium" : "")">
                                     <Icon Name="@(isCurrent ? "chevron-down" : "chevron-right")" Class="size-3.5" />
                                     <span class="truncate" title="@project.Name">@project.Name</span>
                                     @if (unseen > 0 && !isCurrent)
@@ -64,6 +64,7 @@
                                 @if (isCurrent)
                                 {
                                     <ul class="mt-0.5 ml-4 pl-2 border-l border-line space-y-0.5">
+                                        @Link($"/projects/{project.Id}", "house", "Overview", match: NavLinkMatch.All)
                                         @ProjectLink(project.Id, "issues", "circle-dot", "Issues", counts.UnseenIssues)
                                         @ProjectLink(project.Id, "events", "list", "Events", 0)
                                         @ProjectLink(project.Id, "releases", "package", "Releases", counts.UnseenReleases)
@@ -140,9 +141,9 @@
         }
     }
 
-    private RenderFragment Link(string href, string icon, string label, int count = 0) =>
+    private RenderFragment Link(string href, string icon, string label, int count = 0, NavLinkMatch match = NavLinkMatch.Prefix) =>
         @<li>
-            <NavLink href="@href" class="nav-link" ActiveClass="is-active" Match="NavLinkMatch.Prefix">
+            <NavLink href="@href" class="nav-link" ActiveClass="is-active" Match="@match">
                 <Icon Name="@icon" />
                 <span class="truncate">@label</span>
                 @if (count > 0)

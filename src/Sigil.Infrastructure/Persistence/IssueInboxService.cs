@@ -12,38 +12,34 @@ internal class IssueInboxService(SigilDbContext dbContext, IProjectAccessService
 {
     private static readonly TimeSpan ActiveWindow = TimeSpan.FromHours(24);
     private static readonly TimeSpan NewWindow = TimeSpan.FromDays(7);
+    private static readonly TimeSpan ImportanceWindow = TimeSpan.FromDays(7);
 
-    public async Task<IssueInboxResponse> GetInboxAsync(IssueInboxView view, int limit)
+    /// <summary>Issues that are ranked by importance. The rest are less severe, or as severe with fewer events.</summary>
+    private const int MaxRanked = 500;
+
+    public async Task<IssueInboxResponse> GetInboxAsync(IssueInboxQuery query)
     {
-        var visible = await projectAccess.GetVisibleProjectIdsAsync();
-        if (visible.Count == 0) return new IssueInboxResponse([], []);
-
-        var activeSince = dateTime.UtcNow - ActiveWindow;
+        var projects = await projectAccess.GetVisibleProjectIdsAsync();
+        if (query.ProjectId is { } projectId)
+            projects = projects.Where(id => id == projectId).ToList();
+        if (query.TeamId is { } teamId)
+            projects = await dbContext.Projects.Where(p => p.TeamId == teamId && projects.Contains(p.Id)).Select(p => p.Id).ToListAsync();
+        if (projects.Count == 0) return new IssueInboxResponse([], []);
 
         var counts = new Dictionary<IssueInboxView, int>();
         foreach (var candidate in Enum.GetValues<IssueInboxView>())
-            counts[candidate] = await Matching(candidate, visible, activeSince).CountAsync();
+            counts[candidate] = await Matching(candidate, projects).CountAsync();
 
-        // The primary issue of a merge set stands for the events of the whole set
-        var rows = Matching(view, visible, activeSince).Select(i => new
-        {
-            i.Id,
-            i.ProjectId,
-            ProjectName = i.Project!.Name,
-            i.Title,
-            i.SuggestedEventMessage,
-            i.ExceptionType,
-            i.Culprit,
-            Level = i.MergeSet != null ? i.MergeSet.Level : i.Level,
-            FirstSeen = i.MergeSet != null ? i.MergeSet.FirstSeen : i.FirstSeen,
-            LastSeen = i.MergeSet != null ? i.MergeSet.LastSeen : i.LastSeen,
-            OccurrenceCount = i.MergeSet != null ? i.MergeSet.OccurrenceCount : i.OccurrenceCount,
-            RecentEvents = dbContext.EventBuckets
-                .Where(b => b.BucketStart >= activeSince &&
-                            (b.IssueId == i.Id || (i.MergeSetId != null && b.Issue!.MergeSetId == i.MergeSetId)))
-                .Sum(b => (int?)b.Count) ?? 0,
-        });
+        var items = query.View == IssueInboxView.Important
+            ? await GetMostImportantAsync(projects, query.Limit)
+            : await GetOrderedAsync(query.View, projects, query.Limit);
 
+        return new IssueInboxResponse(items, counts);
+    }
+
+    private async Task<List<IssueInboxItem>> GetOrderedAsync(IssueInboxView view, List<int> projects, int limit)
+    {
+        var rows = Rows(Matching(view, projects));
         rows = view switch
         {
             IssueInboxView.Active => rows.OrderByDescending(r => r.RecentEvents).ThenByDescending(r => r.LastSeen),
@@ -51,16 +47,81 @@ internal class IssueInboxService(SigilDbContext dbContext, IProjectAccessService
             _ => rows.OrderByDescending(r => r.LastSeen),
         };
 
-        var items = await rows.Take(limit).ToListAsync();
-
-        return new IssueInboxResponse(
-            items.Select(r => new IssueInboxItem(r.Id, r.ProjectId, r.ProjectName,
-                IssueTitle.Display(r.Title, r.SuggestedEventMessage), r.ExceptionType, LoggingFrames.DisplayCulprit(r.Culprit),
-                r.Level, r.FirstSeen, r.LastSeen, r.OccurrenceCount, r.RecentEvents)).ToList(),
-            counts);
+        return (await rows.Take(limit).ToListAsync()).Select(r => ToItem(r)).ToList();
     }
 
-    private IQueryable<Issue> Matching(IssueInboxView view, List<int> projectIds, DateTime activeSince)
+    private async Task<List<IssueInboxItem>> GetMostImportantAsync(List<int> projects, int limit)
+    {
+        var since = dateTime.UtcNow - ImportanceWindow;
+
+        var candidates = await Matching(IssueInboxView.Important, projects)
+            .Select(i => new
+            {
+                i.Id,
+                Level = i.MergeSet != null ? i.MergeSet.Level : i.Level,
+                LastSeen = i.MergeSet != null ? i.MergeSet.LastSeen : i.LastSeen,
+                IsRegressed = i.Tags.Any(t => t.TagValue!.TagKey!.Key == SystemTags.Regression),
+                Events = dbContext.EventBuckets
+                    .Where(b => b.BucketStart >= since &&
+                                (b.IssueId == i.Id || (i.MergeSetId != null && b.Issue!.MergeSetId == i.MergeSetId)))
+                    .Sum(b => (int?)b.Count) ?? 0,
+            })
+            .OrderByDescending(c => c.Level).ThenByDescending(c => c.Events)
+            .Take(MaxRanked)
+            .ToListAsync();
+
+        // The primary issue of a merge set stands for the users of the whole set
+        var ids = candidates.Select(c => c.Id).ToList();
+        var users = await dbContext.Events
+            .Where(e => e.Timestamp >= since && e.UserId != null)
+            .Select(e => new { IssueId = e.Issue!.MergeSetId != null ? e.Issue.MergeSet!.PrimaryIssueId : e.IssueId, e.UserId })
+            .Where(e => ids.Contains(e.IssueId))
+            .GroupBy(e => e.IssueId)
+            .Select(g => new { IssueId = g.Key, Count = g.Select(e => e.UserId).Distinct().Count() })
+            .ToDictionaryAsync(u => u.IssueId, u => u.Count);
+
+        var ranked = candidates
+            .OrderByDescending(c => IssueImportance.Score(c.Level, c.Events, users.GetValueOrDefault(c.Id), c.IsRegressed))
+            .ThenByDescending(c => c.LastSeen)
+            .Take(limit)
+            .Select(c => c.Id)
+            .ToList();
+
+        var rows = await Rows(dbContext.Issues.Where(i => ranked.Contains(i.Id))).ToDictionaryAsync(r => r.Id);
+        return ranked.Where(rows.ContainsKey).Select(id => ToItem(rows[id], users.GetValueOrDefault(id))).ToList();
+    }
+
+    /// <summary>The primary issue of a merge set stands for the events of the whole set.</summary>
+    private IQueryable<Row> Rows(IQueryable<Issue> issues)
+    {
+        var activeSince = dateTime.UtcNow - ActiveWindow;
+        return issues.Select(i => new Row
+        {
+            Id = i.Id,
+            ProjectId = i.ProjectId,
+            ProjectName = i.Project!.Name,
+            Title = i.Title,
+            SuggestedEventMessage = i.SuggestedEventMessage,
+            ExceptionType = i.ExceptionType,
+            Culprit = i.Culprit,
+            Level = i.MergeSet != null ? i.MergeSet.Level : i.Level,
+            FirstSeen = i.MergeSet != null ? i.MergeSet.FirstSeen : i.FirstSeen,
+            LastSeen = i.MergeSet != null ? i.MergeSet.LastSeen : i.LastSeen,
+            OccurrenceCount = i.MergeSet != null ? i.MergeSet.OccurrenceCount : i.OccurrenceCount,
+            IsRegressed = i.Tags.Any(t => t.TagValue!.TagKey!.Key == SystemTags.Regression),
+            RecentEvents = dbContext.EventBuckets
+                .Where(b => b.BucketStart >= activeSince &&
+                            (b.IssueId == i.Id || (i.MergeSetId != null && b.Issue!.MergeSetId == i.MergeSetId)))
+                .Sum(b => (int?)b.Count) ?? 0,
+        });
+    }
+
+    private static IssueInboxItem ToItem(Row r, int? affectedUsers = null) =>
+        new(r.Id, r.ProjectId, r.ProjectName,
+            IssueTitle.Display(r.Title, r.SuggestedEventMessage), r.ExceptionType, LoggingFrames.DisplayCulprit(r.Culprit),
+            r.Level, r.FirstSeen, r.LastSeen, r.OccurrenceCount, r.RecentEvents, r.IsRegressed, affectedUsers);
+
+    private IQueryable<Issue> Matching(IssueInboxView view, List<int> projectIds)
     {
         var open = dbContext.Issues
             .Where(i => projectIds.Contains(i.ProjectId) && i.Status == IssueStatus.Open)
@@ -69,10 +130,31 @@ internal class IssueInboxService(SigilDbContext dbContext, IProjectAccessService
         var newSince = dateTime.UtcNow - NewWindow;
         return view switch
         {
-            IssueInboxView.Active => open.Where(i => dbContext.EventBuckets.Any(b => b.BucketStart >= activeSince &&
-                (b.IssueId == i.Id || (i.MergeSetId != null && b.Issue!.MergeSetId == i.MergeSetId)))),
+            IssueInboxView.Important => WithEventsSince(open, dateTime.UtcNow - ImportanceWindow),
+            IssueInboxView.Active => WithEventsSince(open, dateTime.UtcNow - ActiveWindow),
             IssueInboxView.New => open.Where(i => (i.MergeSet != null ? i.MergeSet.FirstSeen : i.FirstSeen) >= newSince),
             _ => open.Where(i => i.Tags.Any(t => t.TagValue!.TagKey!.Key == SystemTags.Regression)),
         };
+    }
+
+    private IQueryable<Issue> WithEventsSince(IQueryable<Issue> issues, DateTime since) =>
+        issues.Where(i => dbContext.EventBuckets.Any(b => b.BucketStart >= since &&
+            (b.IssueId == i.Id || (i.MergeSetId != null && b.Issue!.MergeSetId == i.MergeSetId))));
+
+    private sealed class Row
+    {
+        public int Id { get; init; }
+        public int ProjectId { get; init; }
+        public required string ProjectName { get; init; }
+        public string? Title { get; init; }
+        public string? SuggestedEventMessage { get; init; }
+        public string? ExceptionType { get; init; }
+        public string? Culprit { get; init; }
+        public Severity Level { get; init; }
+        public DateTime FirstSeen { get; init; }
+        public DateTime LastSeen { get; init; }
+        public int OccurrenceCount { get; init; }
+        public bool IsRegressed { get; init; }
+        public int RecentEvents { get; init; }
     }
 }

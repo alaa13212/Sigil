@@ -1,7 +1,7 @@
 @typeparam TTab where TTab : struct, Enum
 @inject NavigationManager NavigationManager
 
-<nav class="flex gap-5 overflow-x-auto border-b border-line @Class">
+<nav class="flex gap-5 overflow-x-auto overflow-y-hidden border-b border-line @Class">
     @foreach (var tab in Tabs)
     {
         var isActive = EqualityComparer<TTab>.Default.Equals(tab, ActiveTab);

@@ -20,6 +20,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IEventService, ApiEventService>();
         services.AddScoped<IIssueActivityService, ApiIssueActivityService>();
         services.AddScoped<IIssueInboxService, ApiIssueInboxService>();
+        services.AddScoped<IOverviewService, ApiOverviewService>();
         services.AddScoped<IDigestionMonitorService, ApiDigestionMonitorService>();
         services.AddScoped<IPasskeyService, ApiPasskeyService>();
         services.AddScoped<IEventFilterService, ApiEventFilterService>();

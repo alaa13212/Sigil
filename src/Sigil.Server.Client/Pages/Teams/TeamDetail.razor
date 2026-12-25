@@ -4,7 +4,7 @@
 @using Sigil.Application.Authorization
 @using Sigil.Application.Models.Auth
 @using Sigil.Application.Models.Teams
-
+@using Sigil.Application.Models.Shared
 @using Sigil.Server.Client.Services
 @inject ActionRunner Actions
 @inject AccessDirectory Access
@@ -40,11 +40,20 @@ else
         }
     </PageHeader>
 
-    <div class="max-w-4xl space-y-8">
-        <TeamMembersCard TeamId="TeamId" Team="Team" AllUsers="AllUsers" CanManage="_canManage" CanManageOwners="_canManageOwners" CurrentUserId="_currentUserId" OnChanged="OnMembersChangedAsync" />
+    <TabBar TTab="Tab" Tabs="_tabs" ActiveTab="ActiveTab" TabLabel="TabLabel" Class="mb-5" />
 
-        <TeamProjectsCard TeamId="TeamId" Team="Team" CanManage="_canManage" />
-    </div>
+    @if (ActiveTab == Tab.Overview)
+    {
+        <TeamOverview TeamId="TeamId" RangeDays="RangeParam" Granularity="Granularity" />
+    }
+    else
+    {
+        <div class="max-w-4xl space-y-8">
+            <TeamMembersCard TeamId="TeamId" Team="Team" AllUsers="AllUsers" CanManage="_canManage" CanManageOwners="_canManageOwners" CurrentUserId="_currentUserId" OnChanged="OnMembersChangedAsync" />
+
+            <TeamProjectsCard TeamId="TeamId" Team="Team" CanManage="_canManage" />
+        </div>
+    }
 
     <ModalBase IsOpen="editingName" Title="Rename team" Size="ModalSize.Small" OnClose="() => editingName = false">
         <form @onsubmit="SaveName" @onsubmit:preventDefault>
@@ -63,7 +72,20 @@ else
 }
 
 @code {
+    private enum Tab { Overview, Members }
+
+    private static readonly Tab[] _tabs = [Tab.Overview, Tab.Members];
+
     [Parameter] public int TeamId { get; set; }
+    [SupplyParameterFromQuery(Name = "tab")] public string? TabParam { get; set; }
+    [SupplyParameterFromQuery(Name = ChartQueryState.RangeKey)] public int? RangeParam { get; set; }
+    [SupplyParameterFromQuery(Name = ChartQueryState.BucketsKey)] public string? BucketsQuery { get; set; }
+
+    private TimeSeriesGranularity? Granularity => QueryValue.Enum<TimeSeriesGranularity>(BucketsQuery);
+
+    private Tab ActiveTab => QueryValue.Enum<Tab>(TabParam) ?? Tab.Overview;
+
+    private static string TabLabel(Tab tab) => tab == Tab.Members ? "Members and projects" : tab.ToString();
 
     private TeamDetailResponse? Team { get; set; }
     private List<UserInfo>? AllUsers { get; set; }

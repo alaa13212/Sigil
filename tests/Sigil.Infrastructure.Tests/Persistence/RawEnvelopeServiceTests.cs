@@ -20,7 +20,7 @@ public class RawEnvelopeServiceTests(TestDatabaseFixture fixture)
         return dt;
     }
 
-    private static RawEnvelopeService Create(SigilDbContext ctx) => new(ctx, StubDateTime(), new FakeSigilMetrics(), NullLogger<RawEnvelopeService>.Instance);
+    private static RawEnvelopeService Create(SigilDbContext ctx) => new(ctx, StubDateTime(), new FakeSigilMetrics(), Substitute.For<IIngestionLossRecorder>(), NullLogger<RawEnvelopeService>.Instance);
 
     private async Task<RawEnvelope> InsertEnvelopeAsync(SigilDbContext ctx, int projectId,
         string rawData = "{}", DateTime? receivedAt = null, string? error = null, DateTime? processedAt = null)

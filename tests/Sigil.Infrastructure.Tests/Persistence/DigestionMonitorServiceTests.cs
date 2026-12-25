@@ -25,7 +25,7 @@ public class DigestionMonitorServiceTests(TestDatabaseFixture fixture)
 
         var signal = Substitute.For<IDigestionSignal>();
         var service = new DigestionMonitorService(ctx, Options.Create(new BatchWorkersConfig()),
-            new RawEnvelopeService(ctx, Substitute.For<IDateTime>(), Substitute.For<ISigilMetrics>(), NullLogger<RawEnvelopeService>.Instance), signal, Substitute.For<IDateTime>());
+            new RawEnvelopeService(ctx, Substitute.For<IDateTime>(), Substitute.For<ISigilMetrics>(), Substitute.For<IIngestionLossRecorder>(), NullLogger<RawEnvelopeService>.Instance), signal, Substitute.For<IDateTime>());
 
         var groups = (await service.GetFailureGroupsAsync(200)).Where(g => g.ProjectId == project.Id).ToList();
         groups.Select(g => (g.Error, g.Count)).Should().Equal(("boom", 2), ("bang", 1));

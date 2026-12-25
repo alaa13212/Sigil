@@ -3,10 +3,11 @@ using Microsoft.Extensions.Logging;
 using Npgsql;
 using Sigil.Application.Interfaces;
 using Sigil.Domain.Entities;
+using Sigil.Domain.Enums;
 
 namespace Sigil.Infrastructure.Persistence;
 
-internal class RawEnvelopeService(SigilDbContext context, IDateTime dateTime, ISigilMetrics metrics, ILogger<RawEnvelopeService> logger) : IRawEnvelopeService
+internal class RawEnvelopeService(SigilDbContext context, IDateTime dateTime, ISigilMetrics metrics, IIngestionLossRecorder losses, ILogger<RawEnvelopeService> logger) : IRawEnvelopeService
 {
     public async Task StoreAsync(int projectId, string rawData, DateTime receivedAt)
     {
@@ -41,6 +42,7 @@ internal class RawEnvelopeService(SigilDbContext context, IDateTime dateTime, IS
             }
             catch (DbUpdateException ex) when (IsRefused(ex))
             {
+                losses.Record(envelope.ProjectId, IngestionLossReason.NotStorable);
                 logger.LogError(ex, "Dropped an envelope of project {ProjectId} that cannot be stored", envelope.ProjectId);
             }
             finally

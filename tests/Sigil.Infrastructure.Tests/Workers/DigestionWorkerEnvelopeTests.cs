@@ -46,7 +46,7 @@ public class DigestionWorkerEnvelopeTests(TestDatabaseFixture fixture)
         var services = new ServiceCollection();
         services.AddScoped(_ => db);
         services.AddScoped<IRawEnvelopeService>(sp =>
-            new RawEnvelopeService(sp.GetRequiredService<SigilDbContext>(), new FixedDateTime(DateTime.UtcNow), new FakeSigilMetrics(), NullLogger<RawEnvelopeService>.Instance));
+            new RawEnvelopeService(sp.GetRequiredService<SigilDbContext>(), new FixedDateTime(DateTime.UtcNow), new FakeSigilMetrics(), Substitute.For<IIngestionLossRecorder>(), NullLogger<RawEnvelopeService>.Instance));
         services.AddScoped<IEventParsingContextBuilder>(_ => Substitute.For<IEventParsingContextBuilder>());
         services.AddSingleton(parser);
         services.AddScoped<IDigestionService>(_ => Substitute.For<IDigestionService>());

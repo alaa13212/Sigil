@@ -95,6 +95,15 @@
 :root {
     --line: oklch(29% 0.01 265);
     --muted: oklch(71% 0.012 265);
+    /* Parts of a chart. The order keeps neighbours apart for colour-blind readers. */
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --series-4: #d28e05;
+    --series-5: #e24d8b;
+    --series-6: #0aac23;
+    --series-7: #9887ef;
+    --series-8: #eb6263;
     --code-string: oklch(80% 0.1 150);
     --code-keyword: oklch(78% 0.11 310);
     --code-number: oklch(80% 0.1 70);
@@ -104,6 +113,14 @@
 [data-theme="sigil-light"] {
     --line: oklch(89.5% 0.006 265);
     --muted: oklch(48% 0.015 265);
+    --series-1: #257de0;
+    --series-2: #f47230;
+    --series-3: #00b894;
+    --series-4: #f2a600;
+    --series-5: #ee7fac;
+    --series-6: #008a17;
+    --series-7: #6a4ce2;
+    --series-8: #ec4647;
     --code-string: oklch(45% 0.11 150);
     --code-keyword: oklch(46% 0.17 310);
     --code-number: oklch(48% 0.12 60);

@@ -1,4 +1,4 @@
-@* Open issues to look at first, across every project the reader can see. *@
+@* Open issues to look at first, in one project, in those of a team, or in every project the reader can see. *@
 @using Sigil.Application.Services
 @using Sigil.Application.Models.Issues
 @inject IIssueInboxService InboxService
@@ -48,12 +48,30 @@
         <table class="table table-sm table-fixed transition-opacity @(_loading ? "opacity-60" : "")" aria-busy="@(_loading ? "true" : "false")">
             <colgroup>
                 <col />
-                <col class="w-44 max-md:hidden" />
+                @if (ShowsProject)
+                {
+                    <col class="w-44 max-md:hidden" />
+                }
+                @if (_shown == IssueInboxView.Important)
+                {
+                    <col class="w-24 max-lg:hidden" />
+                }
                 <col class="w-24" />
                 <col class="w-28 max-sm:hidden" />
             </colgroup>
             <thead class="sr-only">
-                <tr><th>Issue</th><th class="max-md:hidden">Project</th><th>Events, last 24 hours</th><th class="max-sm:hidden">Seen</th></tr>
+                <tr>
+                    <th>Issue</th>
+                    @if (ShowsProject)
+                    {
+                        <th class="max-md:hidden">Project</th>
+                    }
+                    @if (_shown == IssueInboxView.Important)
+                    {
+                        <th class="max-lg:hidden">Users, last 7 days</th>
+                    }
+                    <th>Events, last 24 hours</th><th class="max-sm:hidden">Seen</th>
+                </tr>
             </thead>
             <tbody>
                 @foreach (var issue in _inbox.Items)
@@ -69,14 +87,33 @@
                                         <span class="text-muted">@issue.Title</span>
                                     }
                                 </span>
+                                @if (issue.IsRegressed && _shown != IssueInboxView.Regressed)
+                                {
+                                    <span class="tint shrink-0" style="--tint: var(--color-error)">regressed</span>
+                                }
                             </a>
-                            <span class="md:hidden text-muted text-[0.8125rem]">@issue.ProjectName</span>
+                            @if (ShowsProject)
+                            {
+                                <span class="md:hidden text-muted text-[0.8125rem]">@issue.ProjectName</span>
+                            }
                         </td>
-                        <td class="text-muted truncate max-md:hidden">@issue.ProjectName</td>
+                        @if (ShowsProject)
+                        {
+                            <td class="text-muted truncate max-md:hidden">@issue.ProjectName</td>
+                        }
+                        @if (_shown == IssueInboxView.Important)
+                        {
+                            <td class="text-right whitespace-nowrap max-lg:hidden" title="Distinct users in the last 7 days">
+                                @if (issue.AffectedUsers is > 0 and var users)
+                                {
+                                    <span class="font-medium">@users.ToString("N0")</span> <span class="text-muted">@(users == 1 ? "user" : "users")</span>
+                                }
+                            </td>
+                        }
                         <td class="text-right whitespace-nowrap" title="Events in the last 24 hours">
                             <span class="font-medium">@issue.RecentEvents.ToString("N0")</span> <span class="text-muted">/ 24h</span>
                         </td>
-                        <td class="text-right pr-4! text-muted max-sm:hidden"><RelativeTime Value="@(_view == IssueInboxView.New ? issue.FirstSeen : issue.LastSeen)" /></td>
+                        <td class="text-right pr-4! text-muted max-sm:hidden"><RelativeTime Value="@(_shown == IssueInboxView.New ? issue.FirstSeen : issue.LastSeen)" /></td>
                     </tr>
                 }
             </tbody>
@@ -94,12 +131,25 @@
 
     private static readonly (IssueInboxView View, string Label, string Hint, string Empty)[] Views =
     [
-        (IssueInboxView.Active, "Most active", "Open issues with the most events in the last 24 hours", "No open issue received events in the last 24 hours."),
-        (IssueInboxView.New, "New", "Open issues first seen in the last 7 days", "No new issues in the last 7 days."),
+        (IssueInboxView.Important, "Most important", "Open issues of the last 7 days, by severity, events, affected users and whether they came back", "No open issue received events in the last 7 days."),
+        (IssueInboxView.New, "Latest", "Open issues first seen in the last 7 days", "No new issues in the last 7 days."),
         (IssueInboxView.Regressed, "Regressed", "Issues that came back after they were resolved", "No resolved issue has come back."),
+        (IssueInboxView.Active, "Most active", "Open issues with the most events in the last 24 hours", "No open issue received events in the last 24 hours."),
     ];
 
-    private IssueInboxView _view = IssueInboxView.Active;
+    /// <summary>Shows the issues of this project only.</summary>
+    [Parameter] public int? ProjectId { get; set; }
+
+    /// <summary>Shows the issues of the projects of this team only.</summary>
+    [Parameter] public int? TeamId { get; set; }
+
+    private bool ShowsProject => ProjectId is null;
+
+    private IssueInboxView _view = IssueInboxView.Important;
+
+    /// <summary>View the rows belong to, which is the previous one while another loads.</summary>
+    private IssueInboxView _shown = IssueInboxView.Important;
+
     private IssueInboxResponse? _inbox;
     private int _limit = InitialLimit;
     private bool _loading;
@@ -133,10 +183,11 @@
         _loading = true;
         try
         {
-            var inbox = await InboxService.GetInboxAsync(view, _limit);
+            var inbox = await InboxService.GetInboxAsync(new IssueInboxQuery(view, _limit, ProjectId, TeamId));
             if (view != _view) return; // another view was chosen meanwhile
 
             _inbox = inbox;
+            _shown = view;
             _failed = false;
         }
         catch (HttpRequestException)

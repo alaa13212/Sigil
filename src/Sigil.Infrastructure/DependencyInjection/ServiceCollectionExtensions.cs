@@ -67,6 +67,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IIssueService>(UseExisting<IssueService>);
         services.AddScoped<IIssueIngestionService>(UseExisting<IssueService>);
         services.AddScoped<IIssueInboxService, IssueInboxService>();
+        services.AddScoped<IOverviewService, OverviewService>();
         services.AddScoped<IReleaseService, ReleaseService>();
         services.AddScoped<IEventUserService, EventUserService>();
         services.AddScoped<ITagService, TagService>();
@@ -228,6 +229,10 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ReingestionWorker>();
         services.AddSingleton<IWorker<ReingestionWork>>(UseExisting<ReingestionWorker>);
         services.AddSingleton<IWorker>(UseExisting<ReingestionWorker>);
+
+        services.AddSingleton<IngestionLossRecorder>();
+        services.AddSingleton<IIngestionLossRecorder>(UseExisting<IngestionLossRecorder>);
+        services.AddHostedService(UseExisting<IngestionLossRecorder>);
 
         services.AddHostedService<RetentionWorker>();
         services.AddHostedService<IssueTrackerSyncWorker>();
