@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -7,6 +8,7 @@ using Sigil.Application.Interfaces;
 using Sigil.Domain.Entities;
 using Sigil.Domain.Ingestion;
 using Sigil.Domain.Interfaces;
+using Sigil.Infrastructure.Parsing;
 using Sigil.Infrastructure.Persistence;
 using Sigil.Infrastructure.Services;
 using Sigil.Infrastructure.Tests.Fixtures;
@@ -37,9 +39,9 @@ public class DigestionWorkerEnvelopeTests(TestDatabaseFixture fixture)
         await (Task)method.Invoke(worker, [ct, batch])!;
     }
 
-    private (DigestionWorker Worker, IEventParser Parser) CreateWorker(SigilDbContext db)
+    private (DigestionWorker Worker, IEventParser Parser) CreateWorker(SigilDbContext db, IEventParser? parser = null)
     {
-        var parser = Substitute.For<IEventParser>();
+        parser ??= Substitute.For<IEventParser>();
 
         var services = new ServiceCollection();
         services.AddScoped(_ => db);
@@ -68,8 +70,9 @@ public class DigestionWorkerEnvelopeTests(TestDatabaseFixture fixture)
     }
 
     [Fact]
-    public async Task ProcessBatch_DiscardsAnEnvelopeWithAnUnsupportedItemType()
+    public async Task ProcessBatch_DeletesAnEnvelopeWithoutAnEvent()
     {
+        // Earlier versions stored these, and a retry in the digestion monitor queues them again
         await using var ctx = Ctx();
         var project = await TestHelper.CreateProjectAsync(ctx);
 
@@ -82,43 +85,15 @@ public class DigestionWorkerEnvelopeTests(TestDatabaseFixture fixture)
         ctx.RawEnvelopes.Add(envelope);
         await ctx.SaveChangesAsync();
 
-        var (worker, parser) = CreateWorker(ctx);
+        var (worker, _) = CreateWorker(ctx, new SentryEventParser([], JsonSerializerOptions.Web));
         await ProcessBatchAsync(worker, [envelope], CancellationToken.None);
 
         await using var verify = Ctx();
-        var stored = await verify.RawEnvelopes.FindAsync(envelope.Id);
-
-        stored!.Error.Should().Be("unsupported envelope type: client_report");
-        stored.ProcessedAt.Should().NotBeNull();
-        parser.ReceivedCalls().Should().BeEmpty("an unsupported envelope is never parsed");
+        (await verify.RawEnvelopes.AnyAsync(r => r.Id == envelope.Id)).Should().BeFalse();
     }
 
     [Fact]
-    public async Task ProcessBatch_DiscardsAnEnvelopeWithATransactionItemType()
-    {
-        await using var ctx = Ctx();
-        var project = await TestHelper.CreateProjectAsync(ctx);
-
-        var envelope = new RawEnvelope
-        {
-            ProjectId = project.Id,
-            RawData = "{\"event_id\":\"5d1b1a1f\"}\n{\"type\":\"transaction\",\"length\":2}\n{}",
-            ReceivedAt = DateTime.UtcNow,
-        };
-        ctx.RawEnvelopes.Add(envelope);
-        await ctx.SaveChangesAsync();
-
-        var (worker, _) = CreateWorker(ctx);
-        await ProcessBatchAsync(worker, [envelope], CancellationToken.None);
-
-        await using var verify = Ctx();
-        var stored = await verify.RawEnvelopes.FindAsync(envelope.Id);
-
-        stored!.Error.Should().Be("unsupported envelope type: transaction");
-    }
-
-    [Fact]
-    public async Task ProcessBatch_DoesNotDiscardAnEnvelopeThatCarriesAnEvent()
+    public async Task ProcessBatch_ParsesAnEnvelopeThatCarriesAnEvent()
     {
         await using var ctx = Ctx();
         var project = await TestHelper.CreateProjectAsync(ctx);
@@ -143,6 +118,6 @@ public class DigestionWorkerEnvelopeTests(TestDatabaseFixture fixture)
         await using var verify = Ctx();
         var stored = await verify.RawEnvelopes.AsNoTracking().FirstOrDefaultAsync(r => r.Id == envelope.Id);
 
-        stored?.Error.Should().BeNull("an envelope with an event is not discarded for its item type");
+        stored?.Error.Should().BeNull("it did not fail");
     }
 }

@@ -15,7 +15,6 @@ public class PrometheusExpositionWriterTests
         IReadOnlyList<AlertDeliverySample>? deliveries = null,
         IReadOnlyList<NewIssueCountSample>? newIssues = null,
         IReadOnlyList<ReleaseInfoSample>? releases = null,
-        IReadOnlyList<EnvelopeDiscardSample>? discarded = null,
         IReadOnlyList<EnvelopeDiscardSample>? discardedTotals = null,
         long ingested = 0,
         long dropped = 0,
@@ -31,7 +30,6 @@ public class PrometheusExpositionWriterTests
             deliveries ?? [],
             newIssues ?? [],
             releases ?? [],
-            discarded ?? [],
             discardedTotals ?? [],
             ingested,
             dropped,
@@ -66,7 +64,6 @@ public class PrometheusExpositionWriterTests
         lines.Should().Contain("# TYPE sigil_events_dropped_total counter");
         lines.Should().Contain("# TYPE sigil_digestion_backlog gauge");
         lines.Should().Contain("# TYPE sigil_digestion_oldest_pending_seconds gauge");
-        lines.Should().Contain("# TYPE sigil_envelopes_discarded gauge");
         lines.Should().Contain("# TYPE sigil_envelopes_discarded_total counter");
         lines.Should().Contain("# TYPE sigil_alert_deliveries_total counter");
         lines.Should().Contain("# TYPE sigil_new_issues gauge");
@@ -82,8 +79,8 @@ public class PrometheusExpositionWriterTests
     {
         string[] lines = Lines(PrometheusExpositionWriter.Write(Snapshot()));
 
-        lines.Count(l => l.StartsWith("# TYPE ")).Should().Be(15);
-        lines.Count(l => l.StartsWith("# HELP ")).Should().Be(15);
+        lines.Count(l => l.StartsWith("# TYPE ")).Should().Be(14);
+        lines.Count(l => l.StartsWith("# HELP ")).Should().Be(14);
     }
 
     [Fact]
@@ -395,7 +392,7 @@ public class PrometheusExpositionWriterTests
             deliveries: [new AlertDeliverySample(AlertChannelType.Slack, AlertDeliveryStatus.Sent, 1)],
             newIssues: [new NewIssueCountSample("web", 3, Severity.Error, MetricsDefaults.OneHour, 2)],
             releases: [new ReleaseInfoSample("web", 3, "1.0.0", "abcdef1234", IngestedAt)],
-            discarded: [new EnvelopeDiscardSample("client_report", 4)],
+            discardedTotals: [new EnvelopeDiscardSample("client_report", 4)],
             ingested: 5, dropped: 2, backlog: 4, lastIngestion: IngestedAt, version: "1.0.0"));
 
         List<string> labelNames = System.Text.RegularExpressions.Regex
@@ -538,19 +535,6 @@ public class PrometheusExpositionWriterTests
     {
         PrometheusExpositionWriter.Write(Snapshot(backlog: 0, oldestPending: 0))
             .Should().Contain("sigil_digestion_oldest_pending_seconds 0");
-    }
-
-    [Fact]
-    public void Write_RendersDiscardedEnvelopesHeldInTheDatabaseAsAGauge()
-    {
-        string text = PrometheusExpositionWriter.Write(Snapshot(discarded:
-        [
-            new EnvelopeDiscardSample("client_report", 12),
-            new EnvelopeDiscardSample("transaction", 4),
-        ]));
-
-        text.Should().Contain("sigil_envelopes_discarded{type=\"client_report\"} 12");
-        text.Should().Contain("sigil_envelopes_discarded{type=\"transaction\"} 4");
     }
 
     [Fact]

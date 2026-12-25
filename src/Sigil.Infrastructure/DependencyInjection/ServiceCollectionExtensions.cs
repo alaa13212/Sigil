@@ -93,6 +93,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ITeamRoleService>(UseExisting<TeamService>);
         services.AddScoped<ISetupService, SetupService>();
         services.AddScoped<IRawEnvelopeService, RawEnvelopeService>();
+        services.AddScoped<EnvelopeReceiver>();
         services.AddScoped<IDigestionService, DigestionService>();
         services.AddScoped<IDigestionMonitorService, DigestionMonitorService>();
         services.AddScoped<IPasskeyService, PasskeyService>();

@@ -40,8 +40,6 @@ internal class MetricsQueryService(SigilDbContext dbContext, IDateTime dateTime,
 
         List<ReleaseInfoSample> releases = await BuildReleaseSamplesAsync(ct);
 
-        List<EnvelopeDiscardSample> discarded = await BuildDiscardedEnvelopeSamplesAsync(ct);
-
         SigilMetricsSnapshot counters = metrics.GetSnapshot();
 
         List<EnvelopeDiscardSample> discardedTotals = counters.EnvelopesDiscarded
@@ -66,7 +64,6 @@ internal class MetricsQueryService(SigilDbContext dbContext, IDateTime dateTime,
             deliveries,
             newIssues,
             releases,
-            discarded,
             discardedTotals,
             counters.EventsIngested,
             counters.EventsDropped,
@@ -249,29 +246,6 @@ internal class MetricsQueryService(SigilDbContext dbContext, IDateTime dateTime,
         }
 
         return samples;
-    }
-
-    /// <summary>Counts the envelopes discarded for an item type Sigil does not process.</summary>
-    private async Task<List<EnvelopeDiscardSample>> BuildDiscardedEnvelopeSamplesAsync(CancellationToken ct)
-    {
-        var grouped = await dbContext.RawEnvelopes
-            .AsNoTracking()
-            .Where(r => r.Error != null && r.Error.StartsWith(EnvelopeItemTypes.UnsupportedErrorPrefix))
-            .GroupBy(r => r.Error!)
-            .Select(g => new { g.Key, Count = g.Count() })
-            .ToListAsync(ct);
-
-        var counts = new Dictionary<string, long>(StringComparer.Ordinal);
-        foreach (var row in grouped)
-        {
-            string type = EnvelopeItemTypes.Normalize(row.Key[EnvelopeItemTypes.UnsupportedErrorPrefix.Length..]);
-            counts[type] = counts.GetValueOrDefault(type) + row.Count;
-        }
-
-        return counts
-            .OrderBy(c => c.Key, StringComparer.Ordinal)
-            .Select(c => new EnvelopeDiscardSample(c.Key, c.Value))
-            .ToList();
     }
 
     /// <summary>Age of the oldest envelope still awaiting digestion.</summary>

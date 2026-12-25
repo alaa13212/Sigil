@@ -79,15 +79,9 @@ public static class PrometheusExpositionWriter
             "Age of the oldest envelope still awaiting digestion, in seconds. Zero when the queue is empty.",
             [Sample([], snapshot.DigestionOldestPendingSeconds)]);
 
-        Family(sb, "sigil_envelopes_discarded", "gauge",
-            "Envelopes discarded because Sigil does not process their item type, by envelope item type. " +
-            "Counts the discarded envelopes still held in the database; retention removes older rows.",
-            snapshot.DiscardedEnvelopes.Select(d =>
-                Sample(new[] { Label("type", d.Type) }, d.Count)));
-
         Family(sb, "sigil_envelopes_discarded_total", "counter",
-            "Envelopes discarded because Sigil does not process their item type, by envelope item type. " +
-            "Counts the envelopes discarded since process start.",
+            "Envelope items discarded because Sigil does not process their type, by item type. " +
+            "Counts since process start.",
             snapshot.DiscardedEnvelopeTotals.Select(d =>
                 Sample(new[] { Label("type", d.Type) }, d.Count)));
 

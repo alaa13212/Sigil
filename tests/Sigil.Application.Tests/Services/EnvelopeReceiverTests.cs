@@ -1,0 +1,91 @@
+using System.Text;
+using Sigil.Application.Interfaces;
+using Sigil.Application.Services;
+using Sigil.Domain.Ingestion;
+using Sigil.Domain.Interfaces;
+
+namespace Sigil.Application.Tests.Services;
+
+public class EnvelopeReceiverTests
+{
+    private const string Header = "{\"event_id\":\"5d1b1a1e\"}\n";
+    private const string Event = "{\"type\":\"event\",\"length\":2}\n{}\n";
+    private const string Transaction = "{\"type\":\"transaction\",\"length\":2}\n{}\n";
+    private static readonly DateTime Now = new(2026, 12, 25, 0, 0, 0, DateTimeKind.Utc);
+
+    private readonly IEventIngestionWorker _worker = Substitute.For<IEventIngestionWorker>();
+    private readonly IRateLimiter _limiter = Substitute.For<IRateLimiter>();
+    private readonly IProjectConfigService _projectConfig = Substitute.For<IProjectConfigService>();
+    private readonly ISigilMetrics _metrics = Substitute.For<ISigilMetrics>();
+    private readonly EnvelopeReceiver _receiver;
+
+    public EnvelopeReceiverTests()
+    {
+        var clock = Substitute.For<IDateTime>();
+        clock.UtcNow.Returns(Now);
+        _projectConfig.RateLimitMaxEventsPerWindow(1).Returns(5);
+        _limiter.TryAcquire(1, 5).Returns(true);
+        _worker.TryEnqueue(Arg.Any<IngestionJobItem>()).Returns(true);
+        _receiver = new EnvelopeReceiver(_worker, _limiter, _projectConfig, _metrics, clock);
+    }
+
+    private EnvelopeReceipt Receive(params object[] parts) =>
+        _receiver.Receive(1, parts.SelectMany(p => p as byte[] ?? Encoding.UTF8.GetBytes((string)p)).ToArray());
+
+    [Fact]
+    public void Receive_DropsAndCountsItemsSigilDoesNotProcess()
+    {
+        Receive(Header, Transaction, "{\"type\":\"new_type\"}\n{}\n").Should().Be(EnvelopeReceipt.Accepted);
+
+        _metrics.Received(1).RecordEnvelopeItemDiscarded("transaction");
+        _metrics.Received(1).RecordEnvelopeItemDiscarded("other");
+        _worker.ReceivedCalls().Should().BeEmpty();
+        _limiter.ReceivedCalls().Should().BeEmpty("only events count towards the event limit");
+    }
+
+    [Fact]
+    public void Receive_KeepsOnlyTheEventsOfAnEnvelope()
+    {
+        Receive(Header, "{\"type\":\"attachment\",\"length\":3}\n", new byte[] { 0, 10, 0xFF }, "\n", Event, Event)
+            .Should().Be(EnvelopeReceipt.Accepted);
+
+        _worker.Received(1).TryEnqueue(new IngestionJobItem(1, Header + Event + Event, Now));
+        _limiter.Received(1).TryAcquire(1, 5);
+        _metrics.Received(1).RecordEnvelopeItemDiscarded("attachment");
+    }
+
+    [Fact]
+    public void Receive_MakesAnEventStorable()
+    {
+        Receive(Header, "{\"type\":\"event\",\"length\":11}\n", "{\"a\":\"x", new byte[] { 0, 0xFF }, "\"}");
+
+        _worker.Received(1).TryEnqueue(new IngestionJobItem(1, Header + "{\"type\":\"event\",\"length\":12}\n{\"a\":\"x\uFFFD\"}\n", Now));
+    }
+
+    [Fact]
+    public void Receive_KeepsAnUnreadableEnvelopeForTheDigestionToReport()
+    {
+        Receive("not an envelope", new byte[] { 0 }).Should().Be(EnvelopeReceipt.Accepted);
+
+        _worker.Received(1).TryEnqueue(new IngestionJobItem(1, "not an envelope", Now));
+        _limiter.Received(1).TryAcquire(1, 5);
+    }
+
+    [Fact]
+    public void Receive_RefusesAnEventOverTheLimit()
+    {
+        _limiter.TryAcquire(1, 5).Returns(false);
+
+        Receive(Header, Event).Should().Be(EnvelopeReceipt.RateLimited);
+        Receive(Header, Transaction).Should().Be(EnvelopeReceipt.Accepted);
+        _worker.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Receive_ReportsAFullQueue()
+    {
+        _worker.TryEnqueue(Arg.Any<IngestionJobItem>()).Returns(false);
+
+        Receive(Header, Event).Should().Be(EnvelopeReceipt.QueueFull);
+    }
+}

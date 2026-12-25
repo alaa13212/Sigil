@@ -11,8 +11,8 @@ public interface ISigilMetrics
     /// <summary>Adds to the running count of events discarded by the digestion pipeline.</summary>
     void RecordEventsDropped(int count);
 
-    /// <summary>Adds to the running count of envelopes discarded for one envelope item type.</summary>
-    void RecordEnvelopeDiscarded(string type);
+    /// <summary>Adds to the running count of envelope items discarded for one item type.</summary>
+    void RecordEnvelopeItemDiscarded(string type);
 
     /// <summary>Records the UTC instant of the most recent accepted ingestion batch.</summary>
     void RecordLastIngestion(DateTime receivedAtUtc);
@@ -25,7 +25,7 @@ public interface ISigilMetrics
 /// <param name="EventsIngested">Events accepted into the ingestion pipeline since process start.</param>
 /// <param name="EventsDropped">Events discarded by the digestion pipeline since process start.</param>
 /// <param name="LastIngestionUtc">Most recent accepted ingestion instant, or null when none has been accepted.</param>
-/// <param name="EnvelopesDiscarded">Envelopes discarded since process start, by envelope item type.</param>
+/// <param name="EnvelopesDiscarded">Envelope items discarded since process start, by type.</param>
 public record SigilMetricsSnapshot(
     long EventsIngested,
     long EventsDropped,

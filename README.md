@@ -88,7 +88,7 @@ All four are per-project, rule-based, and applied during digestion.
 
 ### Reliability Limits
 
-- **Ingestion rate limits**: a sliding-window limiter with a global cap, a default per-project cap, and a per-project override. Over-limit traffic is rejected rather than allowed to degrade the database.
+- **Ingestion rate limits**: a sliding-window limiter with a global cap, a default per-project cap, and a per-project override. Only events count towards these caps; a separate request cap covers everything else the SDKs send, such as traces, which Sigil counts and drops. Over-limit traffic is rejected rather than allowed to degrade the database.
 - **Retention**: a background worker enforces a maximum event age and a maximum event count, with global defaults and per-project overrides. Failed raw envelopes have their own, shorter, retention window.
 - **Prometheus metrics**: a `/metrics` endpoint exports issue counts, severity-separated event volumes over 5m/15m/1h/24h windows, ingestion counters, digestion backlog and oldest-pending age, release info, new-issue counts, alert deliveries and build info, gated by a dedicated token or a CIDR allow-list.
 
@@ -327,8 +327,9 @@ from the admin settings page and overridable per project. Defaults shown are wha
 
 | Setting | Global default | Per-project override | Description |
 |---|---|---|---|
-| `rate_limit_global_limit` | 50,000 | — | Global ingestion cap per window |
-| `rate_limit_default_project_limit` | 50,000 | `rate_limit_max_events_per_window` | Per-project ingestion cap per window |
+| `rate_limit_global_limit` | 50,000 | — | Global event cap per window |
+| `rate_limit_default_project_limit` | 50,000 | `rate_limit_max_events_per_window` | Per-project event cap per window |
+| `rate_limit_project_request_limit` | 100,000 | — | Requests per project per window, whatever they hold. Never lower than the event cap of the project |
 | `rate_limit_window_seconds` | 60 | — | Rate limit window |
 | `retention_default_max_age_days` | 90 | `retention_max_age_days` | Maximum event age |
 | `retention_default_max_events` | 250,000 | `retention_max_event_count` | Maximum events retained per project |
@@ -355,6 +356,7 @@ information:
 | `sigil_events` | gauge | `project`, `level`, `window` | Events received within the window (`5m`, `15m`, `1h`, `24h`) |
 | `sigil_events_ingested_total` | counter | — | Events accepted into the ingestion pipeline since process start |
 | `sigil_events_dropped_total` | counter | — | Events discarded during digestion since process start |
+| `sigil_envelopes_discarded_total` | counter | `type` | Items dropped on arrival since process start because Sigil does not process their type |
 | `sigil_digestion_backlog` | gauge | — | Envelopes awaiting digestion |
 | `sigil_alert_deliveries_total` | counter | `channel`, `status` | Alert deliveries recorded |
 | `sigil_last_ingestion_timestamp_seconds` | gauge | — | Unix time of the last ingested event, for staleness alerts |

@@ -84,4 +84,31 @@ public class SlidingWindowRateLimiterTests
 
         limiter.TryAcquire(projectId: 99).Should().BeTrue();
     }
+
+    [Fact]
+    public void TryAcquireRequest_LeavesTheEventLimitAlone()
+    {
+        _appConfig.RateLimitProjectRequestLimit.Returns(3);
+        _appConfig.RateLimitDefaultProjectLimit.Returns(1);
+
+        for (int i = 0; i < 3; i++)
+            _limiter.TryAcquireRequest(projectId: 1).Should().BeTrue();
+
+        _limiter.TryAcquireRequest(projectId: 1).Should().BeFalse();
+        _limiter.TryAcquireRequest(projectId: 2).Should().BeTrue();
+        _limiter.TryAcquire(projectId: 1).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(2, null)]
+    [InlineData(1, 2)]
+    public void TryAcquireRequest_IsNeverLowerThanTheEventLimit(int defaultLimit, int? projectLimit)
+    {
+        _appConfig.RateLimitProjectRequestLimit.Returns(1);
+        _appConfig.RateLimitDefaultProjectLimit.Returns(defaultLimit);
+
+        _limiter.TryAcquireRequest(1, projectLimit).Should().BeTrue();
+        _limiter.TryAcquireRequest(1, projectLimit).Should().BeTrue();
+        _limiter.TryAcquireRequest(1, projectLimit).Should().BeFalse();
+    }
 }
