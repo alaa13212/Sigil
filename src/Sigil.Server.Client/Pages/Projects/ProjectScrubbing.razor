@@ -1,0 +1,117 @@
+@page "/projects/{ProjectId:int}/settings/scrubbing"
+@attribute [Authorize]
+@using Sigil.Application.Models.Scrubbing
+@using Sigil.Application.Services.Scrubbing
+@using Sigil.Server.Client.Services
+@inject ActionRunner Actions
+@inject ToastService Toasts
+@inject IProjectScrubbingService ScrubbingService
+
+@layout ProjectSettingsLayout
+
+<PageTitle>Sensitive data — Sigil</PageTitle>
+
+@if (_saved is null && !_failed)
+{
+    <SkeletonRows Count="4" />
+}
+else if (_failed)
+{
+    <LoadError Message="Could not load the settings for sensitive data." Retry="LoadAsync" />
+}
+else
+{
+    <div class="space-y-6">
+        <SectionHeader Title="Sensitive data" Description="@($"Sensitive data is replaced with {EventScrubber.Replacement} before an event is stored. Changes apply to new events only, and attached files are not changed.")" />
+
+        <form class="panel p-4 sm:p-5 space-y-4" @onsubmit="SaveAsync" @onsubmit:preventDefault>
+            <label class="flex items-start gap-2.5 cursor-pointer">
+                <input type="checkbox" class="checkbox checkbox-sm mt-0.5" disabled="@(!CanManage)" @bind="_useDefaults" />
+                <span>
+                    <span class="font-medium">Remove what usually is a secret</span>
+                    <span class="block text-muted max-w-[70ch]">Fields named like a password, token, key, session or cookie, wherever they are in the event, as well as authorization headers, private keys and card numbers inside of any text.</span>
+                </span>
+            </label>
+
+            @Entries("scrub-fields", "More fields to remove", "One name per line, such as birth_date. Case, dashes and underscores do not matter, and * stands for any characters.", _fields, v => _fields = v)
+            @Entries("scrub-keep", "Fields to keep", "One name per line. These stay as they are, even if they look like a secret.", _keep, v => _keep = v)
+            @Entries("scrub-patterns", "Text to remove", "One regular expression per line. What it matches is removed from every text of the event.", _patterns, v => _patterns = v)
+
+            @if (_error is not null)
+            {
+                <LoadError Message="@_error" />
+            }
+
+            <ManageOnly>
+                <button type="submit" class="btn btn-primary" disabled="@_saving">@(_saving ? "Saving…" : "Save")</button>
+            </ManageOnly>
+        </form>
+
+        <SettingsSection Title="Try it" Description="See what the settings above do to a text or the JSON of an event. Nothing is sent.">
+            <textarea class="textarea w-full font-mono text-[0.8125rem]" rows="4" aria-label="Text to try" @bind="_sample" @bind:event="oninput"></textarea>
+            <pre class="text-xs font-mono whitespace-pre-wrap break-all border border-line rounded-field p-3 bg-base-200" aria-live="polite">@Result</pre>
+        </SettingsSection>
+    </div>
+}
+
+@code {
+    [Parameter] public int ProjectId { get; set; }
+    [CascadingParameter(Name = ManageOnly.Name)] private bool CanManage { get; set; }
+
+    private ScrubbingSettings? _saved;
+    private bool _useDefaults = true;
+    private string _fields = "";
+    private string _keep = "";
+    private string _patterns = "";
+    private string _sample = """{"message": "Login failed for https://example.com/?user=ada&token=abc123", "extra": {"password": "hunter2", "order": 42}}""";
+    private bool _failed;
+    private bool _saving;
+    private string? _error;
+    private int _loadedProjectId;
+
+    private ScrubbingSettings Entered => new(_useDefaults, Lines(_fields), Lines(_keep), Lines(_patterns));
+
+    private string Result => new EventScrubber(Entered).ScrubEvent(_sample);
+
+    private RenderFragment Entries(string id, string label, string help, string value, Action<string> changed) =>
+        @<div class="fieldset">
+            <label class="fieldset-legend" for="@id">@label</label>
+            <textarea id="@id" class="textarea w-full font-mono text-[0.8125rem]" rows="3" readonly="@(!CanManage)" aria-describedby="@($"{id}-help")"
+                      value="@value" @oninput="e => changed((string?)e.Value ?? string.Empty)"></textarea>
+            <p id="@($"{id}-help")" class="text-muted text-[0.8125rem] max-w-[70ch]">@help</p>
+        </div>;
+
+    protected override Task OnParametersSetAsync()
+    {
+        if (_loadedProjectId == ProjectId) return Task.CompletedTask;
+
+        _loadedProjectId = ProjectId;
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _failed = false;
+        try { Show(await ScrubbingService.GetAsync(ProjectId)); }
+        catch (HttpRequestException) { _failed = true; }
+    }
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+        _error = await Actions.TryAsync(async () => Show(await ScrubbingService.SetAsync(ProjectId, Entered)), "The settings were not saved. Try again.");
+        if (_error is null) Toasts.Success("Settings saved.");
+        _saving = false;
+    }
+
+    private void Show(ScrubbingSettings settings)
+    {
+        _saved = settings;
+        _useDefaults = settings.UseDefaults;
+        _fields = string.Join("\n", settings.Fields);
+        _keep = string.Join("\n", settings.KeepFields);
+        _patterns = string.Join("\n", settings.Patterns);
+    }
+
+    private static string[] Lines(string text) => text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+}

@@ -134,6 +134,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IAsyncStartupInitializer>(sp => (IAsyncStartupInitializer) sp.GetRequiredService<IProjectConfigService>());
         services.AddScoped<IProjectConfigEditorService, ProjectConfigEditorService>();
         services.AddScoped<IProjectLimitsService, ProjectLimitsService>();
+        services.AddScoped<IProjectScrubbingService, ProjectScrubbingService>();
         services.AddScoped<IProjectCorsService, ProjectCorsService>();
         services.AddScoped<ISearchService, SearchService>();
         services.AddScoped<IBadgeService, BadgeService>();

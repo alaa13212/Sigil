@@ -1,6 +1,7 @@
 using System.Text;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Services;
+using Sigil.Application.Services.Scrubbing;
 using Sigil.Domain.Enums;
 using Sigil.Domain.Ingestion;
 using Sigil.Domain.Interfaces;
@@ -29,6 +30,7 @@ public class EnvelopeReceiverTests
         var clock = Substitute.For<IDateTime>();
         clock.UtcNow.Returns(Now);
         _projectConfig.RateLimitMaxEventsPerWindow(1).Returns(5);
+        _projectConfig.Scrubber(1).Returns(EventScrubber.Default);
         _limiter.TryAcquire(1, 5).Returns(true);
         _worker.TryEnqueue(Arg.Any<IngestionJobItem>()).Returns(true);
         _receiver = new EnvelopeReceiver(_worker, _limiter, _projectConfig, _metrics, _losses, _sessions, _checkIns, _attachments, clock);
@@ -106,6 +108,15 @@ public class EnvelopeReceiverTests
 
         _sessions.Received(1).Record(1, Arg.Is<IReadOnlyList<SessionUpdate>>(u => u.Single().Release == "app@1"));
         _metrics.DidNotReceiveWithAnyArgs().RecordEnvelopeItemDiscarded(default!);
+    }
+
+    [Fact]
+    public void Receive_RemovesSensitiveDataBeforeItIsStored()
+    {
+        Receive(Header, "{\"type\":\"event\"}\n{\"extra\":{\"password\":\"hunter2\"}}\n");
+        Receive("no envelope, password=hunter2");
+
+        _worker.Received(2).TryEnqueue(Arg.Is<IngestionJobItem>(i => !i.RawEnvelope.Contains("hunter2") && i.RawEnvelope.Contains("[Filtered]")));
     }
 
     [Fact]

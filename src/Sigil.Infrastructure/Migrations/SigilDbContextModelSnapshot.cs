@@ -19,7 +19,7 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225044948_AddEventAttachments";
+    public override string LastMigrationId => "20261225045846_AllowLongProjectConfigValues";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1347,8 +1347,8 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone");
 
                 b.Property<string>("Value")
-                    .HasMaxLength(2000)
-                    .HasColumnType("character varying(2000)");
+                    .HasMaxLength(20000)
+                    .HasColumnType("character varying(20000)");
 
                 b.HasKey("ProjectId", "Key");
 

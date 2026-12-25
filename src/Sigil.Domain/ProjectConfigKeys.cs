@@ -15,6 +15,9 @@ public static class ProjectConfigKeys
     public const string AttachmentMaxFileMegabytes = "attachment_max_file_mb";
     public const string AttachmentMaxTotalMegabytes = "attachment_max_total_mb";
 
+    // What to remove from events before they are stored, as JSON (null = the defaults)
+    public const string Scrubbing = "scrubbing";
+
     // Comma-separated list of origins allowed to submit SDK events for this project
     public const string AllowedCorsOrigins = "allowed_cors_origins";
 }

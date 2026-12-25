@@ -6,6 +6,7 @@ using Sigil.Application.Models.IssueTrackers;
 using Sigil.Application.Models.MergeSets;
 using Sigil.Application.Models.NormalizationRules;
 using Sigil.Application.Models.Projects;
+using Sigil.Application.Models.Scrubbing;
 using Sigil.Application.Models.Shared;
 using Sigil.Application.Models.SourceCode;
 using Sigil.Application.Models.Teams;
@@ -38,6 +39,8 @@ public static class EndpointCases
         new("PUT api/projects/{projectId:int}/config/{key}", Caller.TeamAdmin, s => $"api/projects/{s.ProjectId}/config/high_volume_threshold", _ => new { Value = "5" }),
         InProject("GET", "/limits", Caller.Member),
         InProject("GET", "/ingestion-problems", Caller.Member),
+        InProject("GET", "/scrubbing", Caller.Member),
+        InProject("PUT", "/scrubbing", Caller.TeamAdmin, _ => ScrubbingSettings.Default),
         InProject("GET", "/cors-origins", Caller.Member),
         InProject("PUT", "/cors-origins", Caller.TeamAdmin, _ => new SetCorsOriginsRequest()),
 

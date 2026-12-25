@@ -69,7 +69,9 @@ Open **http://localhost:8080** and complete the setup wizard to create your admi
 
 ### Data Hygiene
 
-All four are per-project, rule-based, and applied during digestion.
+- **Sensitive data scrubbing** — passwords, tokens, keys, cookies, card numbers and the like are replaced with `[Filtered]` as an event arrives, before anything is stored. It is on by default. **Project settings → Sensitive data** adds more field names and patterns, keeps fields that only look secret, and shows what happens to a sample event. It applies to new events only. Attached files and lines of source code around a stack frame are not searched for field names, and attached files are stored as they are.
+
+The other four are per-project, rule-based, and applied during digestion.
 
 - **Normalization rules** — ordered regex `pattern` → `replacement` pairs applied to event messages before fingerprinting. This is what keeps a UUID or a memory address in a message from splitting one issue into a thousand.
 - **Inbound filters** — field/operator/value conditions that **reject** unwanted events at the door (for example dropping health-check or debug traffic). Operators: equals, contains, starts-with, ends-with, regex.

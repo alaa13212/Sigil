@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Sigil.Application.Interfaces;
+using Sigil.Application.Services.Scrubbing;
 using Sigil.Domain.Enums;
 using Sigil.Domain.Ingestion;
 using Sigil.Domain.Interfaces;
@@ -18,7 +19,8 @@ public enum EnvelopeReceipt
 /// Sorts the items of a received envelope by type. Events wait in the database for their digestion, sessions are
 /// added to the totals of their release, runs of scheduled jobs go to their monitor, files to the
 /// file storage, and items Sigil has no use for are
-/// counted and dropped. Only events take a share of the event limit.
+/// counted and dropped. Only events take a share of the event limit, and
+/// sensitive data is removed from them before anything is stored.
 /// </summary>
 public class EnvelopeReceiver(
     IEventIngestionWorker eventIngestion,
@@ -41,7 +43,7 @@ public class EnvelopeReceiver(
         catch (JsonException)
         {
             // It may hold an event, so it is kept for the digestion to report
-            return ReceiveEvent(projectId, ToStorable(body), dateTime.UtcNow);
+            return ReceiveEvent(projectId, projectConfig.Scrubber(projectId).ScrubText(ToStorable(body)), dateTime.UtcNow);
         }
 
         foreach (var item in envelope.Items.Where(i => i.Type is not (EnvelopeItemTypes.Event or EnvelopeItemTypes.Attachment)))
@@ -52,7 +54,7 @@ public class EnvelopeReceiver(
 
         var receivedAt = dateTime.UtcNow;
         var events = envelope.Items.Where(i => i.Type == EnvelopeItemTypes.Event).ToList();
-        var receipt = events.Count == 0 ? EnvelopeReceipt.Accepted : ReceiveEvent(projectId, WriteEvents(envelope.Header, events), receivedAt);
+        var receipt = events.Count == 0 ? EnvelopeReceipt.Accepted : ReceiveEvent(projectId, WriteEvents(envelope.Header, events, projectConfig.Scrubber(projectId)), receivedAt);
 
         // Files without their event are of no use
         if (receipt == EnvelopeReceipt.Accepted)
@@ -117,12 +119,12 @@ public class EnvelopeReceiver(
         return EnvelopeReceipt.QueueFull;
     }
 
-    private static string WriteEvents(ReadOnlyMemory<byte> header, List<EnvelopeItem> events)
+    private static string WriteEvents(ReadOnlyMemory<byte> header, List<EnvelopeItem> events, EventScrubber scrubber)
     {
         var text = new StringBuilder(ToStorable(header)).Append('\n');
         foreach (var item in events)
         {
-            string payload = ToStorable(item.Payload);
+            string payload = scrubber.ScrubEvent(ToStorable(item.Payload));
             text.Append($$"""{"type":"{{EnvelopeItemTypes.Event}}","length":{{Encoding.UTF8.GetByteCount(payload)}}}""")
                 .Append('\n').Append(payload).Append('\n');
         }
