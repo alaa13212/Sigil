@@ -2,7 +2,9 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
+using Sigil.Domain.Entities;
 using Sigil.Domain;
+using Sigil.Server.Auditing;
 using Sigil.Server.Auth;
 using Sigil.Server.Auth.Saml;
 using Sigil.Server.Framework;
@@ -21,6 +23,7 @@ public class AppConfigController(
     public async Task<IActionResult> GetAll()
         => Ok(await appConfigEditorService.GetAllAsync());
 
+    [Audited(typeof(AppConfig), "key")]
     [HttpPut("{key}")]
     public async Task<IActionResult> Set(string key, [FromBody] SetConfigValueRequest request)
     {

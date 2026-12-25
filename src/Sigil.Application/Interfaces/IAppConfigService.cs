@@ -19,6 +19,9 @@ public interface IAppConfigService
     int RetentionCheckIntervalMinutes { get; }
     int RetentionFailedEnvelopeMaxAgeDays { get; }
 
+    int AttachmentDefaultMaxFileMegabytes { get; }
+    int AttachmentDefaultMaxTotalMegabytes { get; }
+
     string? MetricsToken { get; }
     string? MetricsAllowedCidrs { get; }
 

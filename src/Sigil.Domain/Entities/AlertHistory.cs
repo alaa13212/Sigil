@@ -17,6 +17,11 @@ public class AlertHistory
     public int? IssueId { get; set; }
     public Issue? Issue { get; set; }
 
+    /// <summary>The scheduled job the alert was about, instead of an issue.</summary>
+    [ForeignKey(nameof(Monitor))]
+    public int? MonitorId { get; set; }
+    public CronMonitor? Monitor { get; set; }
+
     public DateTime FiredAt { get; set; }
     public AlertDeliveryStatus Status { get; set; }
 

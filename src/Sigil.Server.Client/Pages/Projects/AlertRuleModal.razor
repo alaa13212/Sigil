@@ -179,7 +179,7 @@
                 }
 
                 <fieldset class="fieldset">
-                    <legend class="fieldset-legend">Only events with these tags (optional)</legend>
+                    <legend class="fieldset-legend">@(form.Trigger == AlertTrigger.MonitorFailure ? "Only jobs in this environment (optional)" : "Only events with these tags (optional)")</legend>
                     <div class="space-y-2">
                         @foreach (var condition in form.Conditions)
                         {
@@ -202,16 +202,19 @@
                 </fieldset>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <label class="fieldset">
-                        <span class="fieldset-legend">Min severity (optional)</span>
-                        <select class="select w-full" @bind="form.MinSeverityStr">
-                            <option value="">Any</option>
-                            @foreach (Severity s in Enum.GetValues<Severity>())
-                            {
-                                <option value="@s">@s</option>
-                            }
-                        </select>
-                    </label>
+                    @if (form.Trigger != AlertTrigger.MonitorFailure)
+                    {
+                        <label class="fieldset">
+                            <span class="fieldset-legend">Min severity (optional)</span>
+                            <select class="select w-full" @bind="form.MinSeverityStr">
+                                <option value="">Any</option>
+                                @foreach (Severity s in Enum.GetValues<Severity>())
+                                {
+                                    <option value="@s">@s</option>
+                                }
+                            </select>
+                        </label>
+                    }
                     <label class="fieldset">
                         <span class="fieldset-legend">Cooldown (minutes)</span>
                         <input type="number" class="input w-full" @bind="form.CooldownMinutes" min="0" />
@@ -431,6 +434,11 @@
             CooldownMinutes: 120,
             ChangePercent: 100,
             ComparisonDays: 7),
+
+        new("Cron job fails",
+            "Alert when a scheduled job fails, does not start in time or does not finish.",
+            AlertTrigger.MonitorFailure,
+            CooldownMinutes: 60),
     ];
 
     private class ConditionModel
@@ -454,7 +462,7 @@
             Name, Trigger, channelId,
             CountsEvents ? ThresholdCount : null,
             CountsEvents ? TimeSpan.FromMinutes(ThresholdWindowMinutes) : null,
-            string.IsNullOrEmpty(MinSeverityStr) ? null : Enum.Parse<Severity>(MinSeverityStr),
+            string.IsNullOrEmpty(MinSeverityStr) || Trigger == AlertTrigger.MonitorFailure ? null : Enum.Parse<Severity>(MinSeverityStr),
             TimeSpan.FromMinutes(CooldownMinutes),
             Enabled,
             Trigger == AlertTrigger.EventIncrease ? ChangePercent : null,

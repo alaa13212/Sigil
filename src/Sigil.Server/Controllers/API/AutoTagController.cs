@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.AutoTags;
+using Sigil.Domain.Entities;
+using Sigil.Server.Auditing;
 using Sigil.Server.Framework;
 
 namespace Sigil.Server.Controllers.API;
@@ -20,6 +22,7 @@ public class AutoTagController(IAutoTagService autoTagService) : SigilController
     }
 
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [Audited(typeof(AutoTagRule), "projectId")]
     [HttpPost("api/projects/{projectId:int}/auto-tags")]
     public async Task<IActionResult> CreateRule(int projectId, [FromBody] CreateAutoTagRuleRequest request)
     {
@@ -28,6 +31,7 @@ public class AutoTagController(IAutoTagService autoTagService) : SigilController
     }
 
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [Audited(typeof(AutoTagRule), "projectId", "id")]
     [HttpPut("api/projects/{projectId:int}/auto-tags/{id:int}")]
     public async Task<IActionResult> UpdateRule(int projectId, int id, [FromBody] UpdateAutoTagRuleRequest request)
     {
@@ -36,6 +40,7 @@ public class AutoTagController(IAutoTagService autoTagService) : SigilController
     }
 
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [Audited(typeof(AutoTagRule), "projectId", "id")]
     [HttpDelete("api/projects/{projectId:int}/auto-tags/{id:int}")]
     public async Task<IActionResult> DeleteRule(int projectId, int id)
     {

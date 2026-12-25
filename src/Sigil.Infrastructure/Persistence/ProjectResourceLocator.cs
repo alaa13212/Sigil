@@ -22,6 +22,7 @@ internal class ProjectResourceLocator(SigilDbContext dbContext) : IProjectResour
         {
             ProjectResource.Issue => dbContext.Issues.Where(i => i.Id == number).Select(i => i.ProjectId),
             ProjectResource.Event => dbContext.Events.Where(e => e.Id == number).Select(e => e.ProjectId),
+            ProjectResource.Attachment => dbContext.EventAttachments.Where(a => a.Id == number).Select(a => a.ProjectId),
             ProjectResource.Release => dbContext.Releases.Where(r => r.Id == number).Select(r => r.ProjectId),
             ProjectResource.MergeSet => dbContext.MergeSets.Where(m => m.Id == number).Select(m => m.ProjectId),
             ProjectResource.ReingestionJob => dbContext.ReingestionJobs.Where(j => j.Id == number).Select(j => j.ProjectId),

@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.SourceCode;
+using Sigil.Domain.Entities;
+using Sigil.Server.Auditing;
 using Sigil.Server.Auth;
 using Sigil.Server.Framework;
 
@@ -20,6 +22,7 @@ public class SourceCodeProvidersController(ISourceCodeService sourceCodeService)
         Ok(await sourceCodeService.GetProvidersAsync());
 
     [Authorize(Policy = SigilPermissions.CanAccessAdmin)]
+    [Audited(typeof(SourceCodeProvider))]
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateProviderRequest request)
     {
@@ -29,6 +32,7 @@ public class SourceCodeProvidersController(ISourceCodeService sourceCodeService)
     }
 
     [Authorize(Policy = SigilPermissions.CanAccessAdmin)]
+    [Audited(typeof(SourceCodeProvider), "id")]
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int id)
     {
@@ -37,6 +41,7 @@ public class SourceCodeProvidersController(ISourceCodeService sourceCodeService)
     }
 
     [Authorize(Policy = SigilPermissions.CanAccessAdmin)]
+    [NotAudited("Only tries the connection.")]
     [HttpPost("{id:int}/test")]
     public async Task<IActionResult> Test(int id, [FromBody] TestConnectionRequest request)
     {

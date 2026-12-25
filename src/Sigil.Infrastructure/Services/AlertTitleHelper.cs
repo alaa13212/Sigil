@@ -1,12 +1,21 @@
 using Sigil.Application.Models.Issues;
 using Sigil.Application.Services;
 using Sigil.Domain.Entities;
+using Sigil.Domain.Enums;
 
 namespace Sigil.Infrastructure.Services;
 
 internal static class AlertTitleHelper
 {
     private const int MaxLength = 80;
+
+    /// <summary>What went wrong with a scheduled job, in a few words.</summary>
+    public static string GetMonitorProblem(CronCheckIn failure) => failure.Status switch
+    {
+        CheckInStatus.Missed => "did not start in time",
+        CheckInStatus.TimedOut => "did not finish in time",
+        _ => "failed",
+    };
 
     public static string GetAlertTitle(Issue issue)
     {

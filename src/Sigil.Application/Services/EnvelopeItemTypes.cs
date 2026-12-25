@@ -12,6 +12,15 @@ public static class EnvelopeItemTypes
     /// <summary>Sessions that the SDK added up itself, as servers do.</summary>
     public const string Sessions = "sessions";
 
+    /// <summary>A run of a scheduled job, or an update of one.</summary>
+    public const string CheckIn = "check_in";
+
+    /// <summary>What the SDK dropped before it could send it.</summary>
+    public const string ClientReport = "client_report";
+
+    /// <summary>A file that belongs to an event.</summary>
+    public const string Attachment = "attachment";
+
     /// <summary>Label of every item type outside the known set, which keeps the labels in the metrics few.</summary>
     public const string Other = "other";
 
@@ -19,10 +28,10 @@ public static class EnvelopeItemTypes
     [
         Event,
         "transaction",
-        "client_report",
+        ClientReport,
         Session,
         Sessions,
-        "attachment",
+        Attachment,
         "profile",
         "profile_chunk",
         "user_report",
@@ -30,7 +39,7 @@ public static class EnvelopeItemTypes
         "replay_event",
         "replay_recording",
         "replay_video",
-        "check_in",
+        CheckIn,
         "statsd",
         "metric_buckets",
         "trace_metric",

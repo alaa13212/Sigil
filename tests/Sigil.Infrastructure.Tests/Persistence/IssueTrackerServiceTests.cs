@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.DataProtection;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.IssueTrackers;
+using Sigil.Application.Models.SourceCode;
 using Sigil.Domain.Enums;
 using Sigil.Infrastructure.Persistence;
 using Sigil.Infrastructure.Services;
@@ -34,13 +35,16 @@ public class IssueTrackerServiceTests(TestDatabaseFixture fixture)
 
     private IssueTrackerService CreateService(
         SigilDbContext ctx,
-        IIssueTrackerClient? mockClient = null)
+        IIssueTrackerClient? mockClient = null,
+        SuspectCommitsResponse? suspects = null)
     {
+        var suspectCommits = Substitute.For<ISuspectCommitService>();
+        suspectCommits.FindAsync(Arg.Any<int>()).Returns(suspects ?? SuspectCommitsResponse.None);
         var encryption = CreateEncryption();
         var clients = mockClient != null
             ? (IEnumerable<IIssueTrackerClient>)[mockClient]
             : [];
-        return new IssueTrackerService(ctx, encryption, clients, StubDateTime(), StubAppConfig());
+        return new IssueTrackerService(ctx, encryption, clients, StubDateTime(), StubAppConfig(), suspectCommits);
     }
 
     private static string SampleConfig(TrackerType type) => type switch
@@ -205,6 +209,25 @@ public class IssueTrackerServiceTests(TestDatabaseFixture fixture)
 
         await client.Received(1).CreateIssueAsync(Arg.Any<TrackerConfig>(),
             Arg.Is<CreateExternalIssueRequest>(r => r.Title == expectedTitle && r.Description == expectedDescription));
+    }
+
+    [Fact]
+    public async Task CreateExternalIssueAsync_NamesTheLikelyCommits()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        var client = Substitute.For<IIssueTrackerClient>();
+        client.TrackerType.Returns(TrackerType.GitHub);
+        client.CreateIssueAsync(Arg.Any<TrackerConfig>(), Arg.Any<CreateExternalIssueRequest>()).Returns(new ExternalIssueResult("42", "https://github.com/acme/app/issues/42", "open"));
+        var service = CreateService(ctx, client, new SuspectCommitsResponse("shop@1", "shop@2",
+            [new SuspectCommit("abc", "Fix cart", "Ada", null, "https://github.com/acme/app/commit/abc", "src/Cart.cs", null)]));
+        var config = await service.AddConfigAsync(project.Id, new CreateTrackerConfigRequest(TrackerType.GitHub, SampleConfig(TrackerType.GitHub)));
+
+        await service.CreateExternalIssueAsync(issue.Id, new CreateExternalIssueLinkRequest(config.Id, "T", "Text"));
+
+        await client.Received(1).CreateIssueAsync(Arg.Any<TrackerConfig>(), Arg.Is<CreateExternalIssueRequest>(r =>
+            r.Description == "Text\n\nLikely commit, from the changes between shop@1 and shop@2:\n- Fix cart (Ada, src/Cart.cs) https://github.com/acme/app/commit/abc"));
     }
 
     [Fact]

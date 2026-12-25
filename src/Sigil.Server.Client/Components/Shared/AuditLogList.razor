@@ -1,0 +1,129 @@
+@using Sigil.Application.Models.AuditLog
+@inject IAuditLogService AuditLog
+@inject NavigationManager Navigation
+
+<div class="space-y-4">
+    <form @onsubmit="ApplySearch">
+        <label class="input input-sm w-full sm:max-w-xs">
+            <Icon Name="search" />
+            <input type="search" @bind="_search" aria-label="Search the audit log" placeholder="Person or setting" />
+        </label>
+    </form>
+
+    @if (_loading)
+    {
+        <SkeletonRows Count="6" />
+    }
+    else if (_entries is null)
+    {
+        <LoadError Message="Could not load the audit log." Retry="LoadAsync" />
+    }
+    else if (_entries.Items.Count == 0)
+    {
+        <div class="panel">
+            @if (string.IsNullOrEmpty(Search))
+            {
+                <EmptyState Icon="history" Title="No changes yet" Description="Changes of settings, access and keys are listed here from now on." />
+            }
+            else
+            {
+                <EmptyState Icon="search" Title="Nothing found" Description="No entry has this in the name of the person, the project or the setting." />
+            }
+        </div>
+    }
+    else
+    {
+        <ul class="panel divide-y divide-line">
+            @foreach (var entry in _entries.Items)
+            {
+                <li class="px-4 py-3 space-y-1.5" @key="entry.Id">
+                    <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                        <span class="tint" style="--tint: @ColorOf(entry.Action)">@entry.Action</span>
+                        <div class="flex-1 min-w-0 basis-52 wrap-anywhere">
+                            <span class="text-muted">@entry.Subject</span>
+                            <span class="font-medium">@entry.SubjectName</span>
+                            @if (ProjectId is null && entry.ProjectName is not null && entry.ProjectName != entry.SubjectName)
+                            {
+                                <span class="text-muted"> in @entry.ProjectName</span>
+                            }
+                        </div>
+                    </div>
+                    <div class="text-muted wrap-anywhere">by @entry.UserName, <RelativeTime Value="entry.Timestamp" /></div>
+                    @if (entry.Changes.Count > 0)
+                    {
+                        <details open="@(entry.Action == AuditAction.Changed)">
+                            <summary class="cursor-pointer text-muted">@entry.Changes.Count @(entry.Changes.Count == 1 ? "field" : "fields")</summary>
+                            <dl class="mt-1.5 grid grid-cols-1 sm:grid-cols-[10rem_minmax(0,1fr)] gap-x-4 gap-y-1">
+                                @foreach (var change in entry.Changes)
+                                {
+                                    <dt class="text-muted">@change.Field</dt>
+                                    <dd class="wrap-anywhere max-sm:mb-1">
+                                        @if (change.Before is null && change.After is null)
+                                        {
+                                            <span class="text-muted">changed, the value is secret</span>
+                                        }
+                                        else if (entry.Action == AuditAction.Changed)
+                                        {
+                                            <span class="text-muted">@Shown(change.Before)</span>
+                                            <span class="text-muted" aria-label="to"> → </span>
+                                            <span>@Shown(change.After)</span>
+                                        }
+                                        else
+                                        {
+                                            @Shown(change.After ?? change.Before)
+                                        }
+                                    </dd>
+                                }
+                            </dl>
+                        </details>
+                    }
+                </li>
+            }
+        </ul>
+
+        <Pagination Page="@Page" TotalCount="_entries.TotalCount" PageSize="PageSize" />
+    }
+</div>
+
+@code {
+    private const int PageSize = 50;
+
+    /// <summary>Limits the list to one project.</summary>
+    [Parameter] public int? ProjectId { get; set; }
+    [Parameter] public int Page { get; set; } = 1;
+    [Parameter] public string? Search { get; set; }
+
+    private PagedResponse<AuditLogEntryResponse>? _entries;
+    private string? _search;
+    private bool _loading = true;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _search = Search;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _entries = null;
+        try { _entries = await AuditLog.GetAsync(ProjectId, Search, Math.Max(1, Page), PageSize); }
+        catch (HttpRequestException) { }
+        _loading = false;
+    }
+
+    private void ApplySearch() => Navigation.NavigateTo(Navigation.GetUriWithQueryParameters(new Dictionary<string, object?>
+    {
+        ["search"] = string.IsNullOrWhiteSpace(_search) ? null : _search.Trim(),
+        ["page"] = null,
+    }));
+
+    private static string Shown(string? value) => string.IsNullOrEmpty(value) ? "empty" : value;
+
+    private static string ColorOf(AuditAction action) => action switch
+    {
+        AuditAction.Created => "var(--color-success)",
+        AuditAction.Deleted => "var(--color-error)",
+        _ => "var(--color-info)",
+    };
+}

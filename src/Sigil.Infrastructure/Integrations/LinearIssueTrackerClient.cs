@@ -70,13 +70,18 @@ internal class LinearIssueTrackerClient(IHttpClientFactory httpClientFactory)
         return new ExternalIssueStatus(externalId, issue.State.Name, isDone);
     }
 
-    public async Task<bool> CloseIssueAsync(TrackerConfig config, string externalId)
+    public Task<bool> CloseIssueAsync(TrackerConfig config, string externalId) => MoveAsync(config, externalId, "completed");
+
+    public Task<bool> ReopenIssueAsync(TrackerConfig config, string externalId) => MoveAsync(config, externalId, "unstarted", "backlog");
+
+    /// <summary>Gives a ticket a state of the first type that its team has.</summary>
+    private async Task<bool> MoveAsync(TrackerConfig config, string externalId, params string[] types)
     {
         var cfg = ParseConfig<LinearTrackerConfig>(config.DecryptedConfigJson);
         using var http = CreateHttpClient(cfg.ApiKey);
 
         const string stateQuery = @"
-            query GetCompletedState($issueId: String!) {
+            query GetStates($issueId: String!) {
               issue(id: $issueId) {
                 team {
                   states { nodes { id type } }
@@ -88,18 +93,18 @@ internal class LinearIssueTrackerClient(IHttpClientFactory httpClientFactory)
             new { query = stateQuery, variables = new { issueId = externalId } });
         if (!stateResponse.IsSuccessStatusCode) return false;
 
-        var stateResult = await stateResponse.Content.ReadFromJsonAsync<LinearCompletedStateQueryResponse>(LinearOptions);
-        var completedStateId = stateResult?.Data?.Issue?.Team?.States?.Nodes
-            ?.FirstOrDefault(s => s.Type == "completed")?.Id;
-        if (completedStateId == null) return false;
+        var stateResult = await stateResponse.Content.ReadFromJsonAsync<LinearTeamStatesQueryResponse>(LinearOptions);
+        var states = stateResult?.Data?.Issue?.Team?.States?.Nodes ?? [];
+        var stateId = types.Select(type => states.FirstOrDefault(s => s.Type == type)?.Id).FirstOrDefault(id => id is not null);
+        if (stateId == null) return false;
 
         const string updateMutation = @"
-            mutation CloseIssue($id: String!, $stateId: String!) {
+            mutation MoveIssue($id: String!, $stateId: String!) {
               issueUpdate(id: $id, input: { stateId: $stateId }) { success }
             }";
 
         var updateResponse = await http.PostAsJsonAsync("https://api.linear.app/graphql",
-            new { query = updateMutation, variables = new { id = externalId, stateId = completedStateId } });
+            new { query = updateMutation, variables = new { id = externalId, stateId } });
         return updateResponse.IsSuccessStatusCode;
     }
 
@@ -132,8 +137,8 @@ internal class LinearIssueTrackerClient(IHttpClientFactory httpClientFactory)
     private record LinearIssueQueryData(LinearIssueItem? Issue);
     private record LinearState(string Name, string Type);
 
-    private record LinearCompletedStateQueryResponse(LinearCompletedStateData? Data);
-    private record LinearCompletedStateData(LinearIssueWithTeam? Issue);
+    private record LinearTeamStatesQueryResponse(LinearTeamStatesData? Data);
+    private record LinearTeamStatesData(LinearIssueWithTeam? Issue);
     private record LinearIssueWithTeam(LinearTeam? Team);
     private record LinearTeam(LinearStateNodes? States);
     private record LinearStateNodes(List<LinearStateItem>? Nodes);

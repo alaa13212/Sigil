@@ -107,6 +107,40 @@ public class IssueTrackerSyncWorkerTests(TestDatabaseFixture fixture)
         return client;
     }
 
+    // ── Issues that came back ─────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData(true, true, 1)]
+    [InlineData(false, true, 0)] // came back before the last sync
+    [InlineData(true, false, 0)] // one-way sync leaves tickets alone
+    public async Task SyncAll_IssueCameBack_OpensItsClosedTicket(bool sinceLastSync, bool twoWaySync, int opened)
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        var lastSync = new DateTime(2026, 4, 1, 11, 0, 0, DateTimeKind.Utc);
+        issue.CameBackAt = lastSync.AddMinutes(sinceLastSync ? 1 : -1);
+        await ctx.SaveChangesAsync();
+        await CreateConfigAsync(ctx, project.Id, twoWaySync: twoWaySync);
+        var ticket = Guid.NewGuid().ToString("N");
+        var link = await CreateLinkAsync(ctx, issue.Id, externalId: ticket, externalStatus: "closed");
+        link.LastSyncedAt = lastSync;
+        await ctx.SaveChangesAsync();
+        var client = MockClient("closed", isCompleted: true);
+        client.ReopenIssueAsync(Arg.Any<TrackerConfig>(), ticket).Returns(_ =>
+        {
+            client.GetStatusAsync(Arg.Any<TrackerConfig>(), ticket).Returns(new ExternalIssueStatus(ticket, "open", false));
+            return true;
+        });
+
+        await InvokeSyncAllAsync(CreateWorker(client));
+
+        await client.Received(opened).ReopenIssueAsync(Arg.Any<TrackerConfig>(), ticket);
+        await using var verify = Ctx();
+        verify.Issues.Single(i => i.Id == issue.Id).Status.Should().Be(IssueStatus.Open);
+        verify.ExternalIssueLinks.Single(l => l.Id == link.Id).ExternalStatus.Should().Be(opened == 1 ? "open" : "closed");
+    }
+
     // ── Ignored issues ────────────────────────────────────────────────────────
 
     [Theory]

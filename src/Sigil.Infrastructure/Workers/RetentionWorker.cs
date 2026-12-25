@@ -4,6 +4,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Sigil.Application.Interfaces;
 using Sigil.Infrastructure.Persistence;
+using Sigil.Infrastructure.Uploads;
 
 namespace Sigil.Infrastructure.Workers;
 
@@ -66,6 +67,11 @@ internal class RetentionWorker(IServiceProvider services, IAppConfigService appC
                 projectConfig.RetentionMaxAgeDays(projectId) ?? appConfig.RetentionDefaultMaxAgeDays,
                 projectConfig.RetentionMaxEventCount(projectId) ?? appConfig.RetentionDefaultMaxEvents);
         }
+
+        // Last, as the events they belonged to are gone only now
+        await scope.ServiceProvider.GetRequiredService<AttachmentService>().DeleteOrphansAsync(ct);
+        await scope.ServiceProvider.GetRequiredService<ChunkStore>().DeleteOldAsync(ct);
+        await scope.ServiceProvider.GetRequiredService<DebugFileService>().DeleteOrphansAsync(ct);
     }
 
     private Task CleanIngestionLossesAsync(SigilDbContext dbContext, CancellationToken ct)
@@ -110,6 +116,8 @@ internal class RetentionWorker(IServiceProvider services, IAppConfigService appC
 
         await dbContext.ReleaseSessions.Where(s => s.Release!.ProjectId == projectId && s.Hour < cutoff).ExecuteDeleteAsync(ct);
         await dbContext.ReleaseUsers.Where(u => u.Release!.ProjectId == projectId && u.LastSeenAt < cutoff).ExecuteDeleteAsync(ct);
+
+        await dbContext.CronCheckIns.Where(c => c.Monitor!.ProjectId == projectId && c.StartedAt < cutoff).ExecuteDeleteAsync(ct);
 
         // Stryker disable once Equality,Negate,Statement,String : logging guard; observational only
         if (deleted > 0)

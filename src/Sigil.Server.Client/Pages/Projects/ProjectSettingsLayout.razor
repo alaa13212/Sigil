@@ -36,9 +36,11 @@
             Link("General", ""),
             Link("Limits and retention", "/limits"),
             Link("CORS origins", "/cors"),
+            Link("Audit log", "/audit-log"),
         ]),
         new("Processing",
         [
+            Link("Sensitive data", "/scrubbing"),
             Link("Inbound filters", "/filters"),
             Link("Stack trace filters", "/stack-trace-filters"),
             Link("Normalization", "/normalization"),
@@ -50,10 +52,15 @@
             Link("Alert rules", "/alerts"),
             Link("Alert history", "/alert-history"),
         ]),
+        new("Build files",
+        [
+            Link("Uploads", "/uploads"),
+            Link("Source maps", "/source-maps"),
+            Link("Debug files", "/debug-files"),
+        ]),
         new("Connections",
         [
             Link("Repositories", "/source-code"),
-            Link("Source maps", "/source-maps"),
             Link("Issue trackers", "/integrations"),
         ]),
     ];

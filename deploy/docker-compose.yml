@@ -36,9 +36,11 @@ services:
     pull_policy: always
     volumes:
       - sigil-keys:/root/.aspnet/DataProtection-Keys
+      - sigil-data:/app/data
     restart: unless-stopped
 
 
 volumes:
   sigil-db:
+  sigil-data:
   sigil-keys:

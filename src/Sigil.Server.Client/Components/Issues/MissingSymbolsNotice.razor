@@ -1,0 +1,43 @@
+@using Sigil.Domain.Ingestion
+
+@* Says why frames are unreadable, which otherwise looks like a fault of Sigil *@
+<div class="panel p-4" role="note">
+    <div class="flex items-center gap-2 font-medium"><Icon Name="triangle-alert" Class="size-4 text-warning" />Parts of the stack trace are not readable</div>
+    @if (Files.Count < Missing.Count)
+    {
+        <p class="text-muted mt-1">Symbolicator, which reads debug files, did not answer when this event arrived. <a class="underline underline-offset-4" href="/projects/@ProjectId/settings/reingestion">Re-ingest</a> the events once it runs again.</p>
+    }
+    @if (Files.Count > 0)
+    {
+    <p class="text-muted mt-1">
+        Nobody has uploaded the @(What) for @(Files.Count == 1 ? "this file" : "these files").
+        <a class="underline underline-offset-4" href="/projects/@ProjectId/settings/uploads">Upload</a> it from your build, then <a class="underline underline-offset-4" href="/projects/@ProjectId/settings/reingestion">re-ingest</a> the events.
+    </p>
+    <ul class="mt-2 space-y-1 font-mono text-xs">
+        @foreach (var symbol in Files.Take(MaxShown))
+        {
+            <li class="break-all">@symbol.File <span class="text-muted">@symbol.DebugId</span></li>
+        }
+        @if (Files.Count > MaxShown)
+        {
+            <li class="text-muted">and @(Files.Count - MaxShown) more</li>
+        }
+    </ul>
+    }
+</div>
+
+@code {
+    private const int MaxShown = 5;
+
+    [Parameter, EditorRequired] public List<MissingSymbol> Missing { get; set; } = [];
+    [Parameter, EditorRequired] public int ProjectId { get; set; }
+
+    private List<MissingSymbol> Files => [.. Missing.Where(m => m.Kind != SymbolKind.Service)];
+
+    private string What => string.Join(" or ", Files.Select(m => m.Kind).Distinct().Select(k => k switch
+    {
+        SymbolKind.SourceMap => "source map",
+        SymbolKind.ProguardMapping => "ProGuard mapping",
+        _ => "debug file",
+    }));
+}

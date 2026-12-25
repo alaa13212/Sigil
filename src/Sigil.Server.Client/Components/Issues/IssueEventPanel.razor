@@ -45,6 +45,11 @@
         @* Next to the trace there is room for the facts first; on a phone they would push it off the screen *@
         <div class="max-sm:order-1"><EventHighlights EventDetail="EventDetail" ProjectId="ProjectId" /></div>
 
+        @if (EventDetail.MissingSymbols is { Count: > 0 })
+        {
+            <MissingSymbolsNotice Missing="EventDetail.MissingSymbols" ProjectId="ProjectId" />
+        }
+
         @if (!RepeatsIssue || EventDetail.StackFrames.Count > 0)
         {
             <section class="panel p-4">
@@ -82,6 +87,8 @@
                 </details>
             }
         }
+
+        <EventAttachments EventId="EventDetail.Id" />
 
         @if (Breadcrumbs is { Count: > 0 })
         {

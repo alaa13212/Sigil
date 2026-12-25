@@ -7,20 +7,23 @@ using Sigil.Domain.Extensions;
 using Sigil.Domain.Ingestion;
 using Sigil.Domain.Interfaces;
 using Sigil.Infrastructure.Parsing.Models;
+using Sigil.Infrastructure.Symbolication;
 
 namespace Sigil.Infrastructure.Parsing;
 
-internal partial class SentryEventParser(IEnumerable<IEventEnricher> enrichers, JsonSerializerOptions jsonSerializerOptions) : IEventParser
+internal partial class SentryEventParser(IEnumerable<IEventEnricher> enrichers, JsonSerializerOptions jsonSerializerOptions, EventSymbolicator symbolicator) : IEventParser
 {
-    public Task<List<ParsedEvent>> Parse(EventParsingContext context, string rawEnvelope, DateTime receivedAt)
+    public async Task<List<ParsedEvent>> Parse(EventParsingContext context, string rawEnvelope, DateTime receivedAt)
     {
         List<ParsedEvent> events = [];
         foreach (var item in Envelope.Read(Encoding.UTF8.GetBytes(rawEnvelope)).Items.Where(i => i.Type == EnvelopeItemTypes.Event))
         {
             string payload = RemoveZeroCharacters(Encoding.UTF8.GetString(item.Payload.Span));
+            (payload, var missingSymbols) = await symbolicator.SymbolicateAsync(context.ProjectId, payload, receivedAt);
             var eventData = JsonSerializer.Deserialize<SentryEvent>(payload, jsonSerializerOptions)!;
             ParsedEvent parsedEvent = ConvertToParsedEvent(eventData, payload);
             parsedEvent.ReceivedAt = receivedAt;
+            parsedEvent.MissingSymbols = missingSymbols;
 
             foreach (var enricher in enrichers)
                 enricher.Enrich(parsedEvent, context);
@@ -28,7 +31,7 @@ internal partial class SentryEventParser(IEnumerable<IEventEnricher> enrichers, 
             events.Add(parsedEvent);
         }
 
-        return Task.FromResult(events);
+        return events;
     }
 
     /// <summary>Removes escaped zero characters from JSON, as PostgreSQL refuses them in any text.</summary>
@@ -50,7 +53,7 @@ internal partial class SentryEventParser(IEnumerable<IEventEnricher> enrichers, 
 
         return new ParsedEvent
         {
-            EventId = eventData.EventId,
+            EventId = SentryEventId.Normalize(eventData.EventId),
             Timestamp = eventData.Timestamp.Value.ToUniversalTime(),
             Platform = PlatformHelper.Parse(eventData.Platform),
             Level = SeverityHelper.Parse(eventData.Level),

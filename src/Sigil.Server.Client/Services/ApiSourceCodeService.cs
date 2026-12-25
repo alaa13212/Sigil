@@ -46,9 +46,9 @@ public class ApiSourceCodeService(HttpClient http) : ISourceCodeService
         return response.IsSuccessStatusCode;
     }
 
-    public async Task<SourceContextResponse?> GetSourceContextForEventAsync(long eventId, string filename, int line)
+    public async Task<SourceContextResponse?> GetSourceContextForEventAsync(long eventId, string filename, int line, int? column = null)
     {
-        var url = $"api/events/{eventId}/source-context?filename={Uri.EscapeDataString(filename)}&line={line}";
+        var url = $"api/events/{eventId}/source-context?filename={Uri.EscapeDataString(filename)}&line={line}&column={column}";
         var response = await http.GetAsync(url);
         if (!response.IsSuccessStatusCode) return null;
         return await response.Content.ReadFromJsonAsync<SourceContextResponse>();

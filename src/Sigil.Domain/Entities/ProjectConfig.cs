@@ -12,8 +12,10 @@ public class ProjectConfig
     [MaxLength(100)]
     public required string Key { get; set; }
 
-    [MaxLength(2000)]
+    [MaxLength(MaxValueLength)]
     public string? Value { get; set; }
+
+    public const int MaxValueLength = 20_000;
 
     public DateTime UpdatedAt { get; set; }
 }

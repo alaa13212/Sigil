@@ -6,6 +6,7 @@ using Sigil.Application.Models;
 using Sigil.Application.Models.Common;
 using Sigil.Application.Models.Issues;
 using Sigil.Domain.Enums;
+using Sigil.Server.Auditing;
 using Sigil.Server.Authorization;
 using Sigil.Server.Framework;
 using PageType = Sigil.Domain.Enums.PageType;
@@ -155,6 +156,7 @@ public class IssuesController(
     }
 
     [Authorize(Policy = SigilPermissions.CanViewProject)]
+    [NotAudited("Only reads.")]
     [HttpPost("api/projects/{projectId:int}/issues/affected-users")]
     public async Task<IActionResult> AffectedUsers(int projectId, [FromBody] List<int> issueIds)
     {
@@ -183,6 +185,7 @@ public class IssuesController(
 
     [Authorize(Policy = SigilPermissions.CanEditIssue)]
     [OwnedByProject(ProjectResource.Issue, "id")]
+    [NotAudited("Issue activity, which the issue shows itself.")]
     [HttpPut("api/issues/{id:int}/status")]
     public async Task<IActionResult> UpdateStatus(int id, [FromBody] UpdateStatusRequest request)
     {
@@ -200,6 +203,7 @@ public class IssuesController(
 
     [Authorize(Policy = SigilPermissions.CanEditIssue)]
     [OwnedByProject(ProjectResource.Issue, "id")]
+    [NotAudited("Issue activity, which the issue shows itself.")]
     [HttpPut("api/issues/{id:int}/priority")]
     public async Task<IActionResult> UpdatePriority(int id, [FromBody] UpdatePriorityRequest request)
     {
@@ -209,6 +213,7 @@ public class IssuesController(
     }
 
     [Authorize(Policy = SigilPermissions.CanEditIssue)]
+    [NotAudited("Issue activity, which the issue shows itself.")]
     [HttpPost("api/projects/{projectId:int}/issues/bulk")]
     public async Task<IActionResult> BulkUpdate(int projectId, [FromBody] BulkIssueActionRequest request)
     {
@@ -228,6 +233,7 @@ public class IssuesController(
 
     [Authorize(Policy = SigilPermissions.CanDeleteIssue)]
     [OwnedByProject(ProjectResource.Issue, "id")]
+    [NotAudited("Issue activity, which the issue shows itself.")]
     [HttpDelete("api/issues/{id:int}")]
     public async Task<IActionResult> Delete(int id)
     {
@@ -260,6 +266,7 @@ public class IssuesController(
     }
 
     [AnySignedInUser("Leaves out issues of projects the caller cannot see.")]
+    [NotAudited("Only reads.")]
     [HttpPost("api/issues/histogram/bulk")]
     public async Task<IActionResult> GetBulkHistograms([FromBody] List<int> issueIds, [FromQuery] int days = 14, [FromQuery] TimeSeriesGranularity granularity = TimeSeriesGranularity.Auto)
     {

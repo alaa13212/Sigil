@@ -20,6 +20,8 @@ internal class ProjectLimitsService(IProjectConfigService projectConfig, IAppCon
             appConfig.RetentionCheckIntervalMinutes,
             appConfig.RetentionFailedEnvelopeMaxAgeDays,
             projectConfig.RateLimitMaxEventsPerWindow(projectId),
-            appConfig.RateLimitDefaultProjectLimit));
+            appConfig.RateLimitDefaultProjectLimit,
+            appConfig.AttachmentDefaultMaxFileMegabytes,
+            appConfig.AttachmentDefaultMaxTotalMegabytes));
     }
 }

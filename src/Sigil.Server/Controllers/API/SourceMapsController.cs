@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
+using Sigil.Server.Auditing;
 using Sigil.Server.Framework;
 
 namespace Sigil.Server.Controllers.API;
@@ -12,6 +13,7 @@ namespace Sigil.Server.Controllers.API;
 public class SourceMapsController(ISourceMapService sourceMapService) : SigilController
 {
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [NotAudited("Output of a build, like the releases.")]
     [HttpPost]
     [RequestSizeLimit(55 * 1024 * 1024)]
     public async Task<IActionResult> Upload(
@@ -53,7 +55,13 @@ public class SourceMapsController(ISourceMapService sourceMapService) : SigilCon
 [Route("api/projects/{projectId:int}/source-maps")]
 public class SourceMapsByIdController(ISourceMapService sourceMapService) : SigilController
 {
+    /// <summary>Lists the maps that were uploaded without a release.</summary>
+    [Authorize(Policy = SigilPermissions.CanViewProject)]
+    [HttpGet]
+    public async Task<IActionResult> List(int projectId) => Ok(await sourceMapService.ListWithoutReleaseAsync(projectId));
+
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [NotAudited("Output of a build, like the releases.")]
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int projectId, int id)
     {

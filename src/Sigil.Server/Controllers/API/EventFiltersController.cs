@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.Filters;
+using Sigil.Domain.Entities;
+using Sigil.Server.Auditing;
 using Sigil.Server.Framework;
 
 namespace Sigil.Server.Controllers.API;
@@ -19,6 +21,7 @@ public class EventFiltersController(IEventFilterService filterService) : SigilCo
     }
 
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [Audited(typeof(EventFilter), "projectId")]
     [HttpPost("api/projects/{projectId:int}/filters")]
     public async Task<IActionResult> Create(int projectId, [FromBody] CreateFilterRequest request)
     {
@@ -27,6 +30,7 @@ public class EventFiltersController(IEventFilterService filterService) : SigilCo
     }
 
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [Audited(typeof(EventFilter), "projectId", "id")]
     [HttpPut("api/projects/{projectId:int}/filters/{id:int}")]
     public async Task<IActionResult> Update(int projectId, int id, [FromBody] UpdateFilterRequest request)
     {
@@ -35,6 +39,7 @@ public class EventFiltersController(IEventFilterService filterService) : SigilCo
     }
 
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [Audited(typeof(EventFilter), "projectId", "id")]
     [HttpDelete("api/projects/{projectId:int}/filters/{id:int}")]
     public async Task<IActionResult> Delete(int projectId, int id)
     {

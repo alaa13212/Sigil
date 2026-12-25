@@ -10,6 +10,9 @@ public class Release
     public required string RawName { get; set; }
     
     public DateTime FirstSeenAt { get; set; }
+
+    /// <summary>A build told Sigil about the release, but nothing has run it yet.</summary>
+    public bool AwaitsFirstEvent { get; set; }
     
     
     [MaxLength(200)]

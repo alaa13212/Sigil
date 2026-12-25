@@ -22,5 +22,10 @@ internal class AlertHistoryConfiguration : IEntityTypeConfiguration<AlertHistory
             .WithMany()
             .HasForeignKey(h => h.IssueId)
             .OnDelete(DeleteBehavior.SetNull);
+
+        builder.HasOne(h => h.Monitor)
+            .WithMany()
+            .HasForeignKey(h => h.MonitorId)
+            .OnDelete(DeleteBehavior.SetNull);
     }
 }

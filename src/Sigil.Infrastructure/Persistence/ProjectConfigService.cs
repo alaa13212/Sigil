@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Sigil.Application.Interfaces;
+using Sigil.Application.Services.Scrubbing;
 using Sigil.Domain;
 using Sigil.Domain.Cors;
 
@@ -11,6 +12,7 @@ internal class ProjectConfigService(IServiceProvider serviceProvider) : IProject
 {
     private readonly ConcurrentDictionary<int, Dictionary<string, string?>> _store = new();
     private readonly ConcurrentDictionary<int, IReadOnlyList<string>> _corsOrigins = new();
+    private readonly ConcurrentDictionary<int, EventScrubber> _scrubbers = new();
 
     public Task InitializeAsync() => LoadAsync();
     
@@ -22,6 +24,7 @@ internal class ProjectConfigService(IServiceProvider serviceProvider) : IProject
 
         _store.Clear();
         _corsOrigins.Clear();
+        _scrubbers.Clear();
         foreach (var group in all.GroupBy(c => c.ProjectId))
             _store[group.Key] = group.ToDictionary(c => c.Key, c => c.Value);
     }
@@ -36,6 +39,7 @@ internal class ProjectConfigService(IServiceProvider serviceProvider) : IProject
 
         _store[projectId] = configs;
         _corsOrigins.TryRemove(projectId, out _);
+        _scrubbers.TryRemove(projectId, out _);
     }
 
     public int HighVolumeThreshold(int projectId) =>
@@ -49,6 +53,19 @@ internal class ProjectConfigService(IServiceProvider serviceProvider) : IProject
 
     public int? RetentionMaxEventCount(int projectId) =>
         GetNullable<int>(projectId, ProjectConfigKeys.RetentionMaxEventCount);
+
+    public int? AttachmentMaxFileMegabytes(int projectId) =>
+        GetNullable<int>(projectId, ProjectConfigKeys.AttachmentMaxFileMegabytes);
+
+    public int? AttachmentMaxTotalMegabytes(int projectId) =>
+        GetNullable<int>(projectId, ProjectConfigKeys.AttachmentMaxTotalMegabytes);
+
+    public EventScrubber Scrubber(int projectId)
+    {
+        if (Get(projectId, ProjectConfigKeys.Scrubbing) is not { } settings) return EventScrubber.Default;
+
+        return _scrubbers.GetOrAdd(projectId, static (_, value) => new EventScrubber(ProjectScrubbingService.Parse(value)), settings);
+    }
 
     public IReadOnlyList<string> AllowedCorsOrigins(int projectId)
     {

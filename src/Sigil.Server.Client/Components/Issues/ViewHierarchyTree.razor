@@ -1,0 +1,22 @@
+@* One element of a view hierarchy, with those inside of it. *@
+@using Sigil.Application.Models.Attachments
+
+<details class="@(Depth == 0 ? "" : "ml-4")" open="@(Depth < 6)">
+    <summary class="cursor-pointer font-mono text-xs py-0.5 @(Node.Children.Count == 0 ? "list-none" : "")">
+        <span class="font-semibold">@Node.Type</span>
+        @if (Node.Identifier is not null)
+        {
+            <span class="ml-1">@Node.Identifier</span>
+        }
+        <span class="ml-1 text-muted">@string.Join(" ", Node.Details.Select(d => $"{d.Key}={d.Value}"))</span>
+    </summary>
+    @foreach (var child in Node.Children)
+    {
+        <ViewHierarchyTree Node="child" Depth="Depth + 1" />
+    }
+</details>
+
+@code {
+    [Parameter, EditorRequired] public ViewHierarchyNode Node { get; set; } = default!;
+    [Parameter] public int Depth { get; set; }
+}

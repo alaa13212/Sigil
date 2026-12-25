@@ -1,0 +1,16 @@
+@page "/projects/{ProjectId:int}/settings/audit-log"
+@attribute [Authorize]
+@layout ProjectSettingsLayout
+
+<PageTitle>Audit log — Sigil</PageTitle>
+
+<SectionHeader Title="Audit log" Description="Who changed which setting or key of this project, and when." />
+<ManageOnly>
+    <AuditLogList ProjectId="ProjectId" Page="@(Page ?? 1)" Search="@Search" />
+</ManageOnly>
+
+@code {
+    [Parameter] public int ProjectId { get; set; }
+    [SupplyParameterFromQuery(Name = "page")] public int? Page { get; set; }
+    [SupplyParameterFromQuery(Name = "search")] public string? Search { get; set; }
+}

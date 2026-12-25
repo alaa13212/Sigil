@@ -58,8 +58,7 @@ public class DigestionService(
         // Track alert signals before mutation
         HashSet<int> newIssueIds = issues.Values.Where(i => i.OccurrenceCount == 0).Select(i => i.Id).ToHashSet();
         HashSet<int> regressionIssueIds = issues.Values
-            .Where(i => i.Status == IssueStatus.Resolved ||
-                        (i.Status == IssueStatus.ResolvedInFuture && IsReleaseRegression(i, issueGrouping[i.Fingerprint], releases)))
+            .Where(i => IsRegression(i, issueGrouping[i.Fingerprint].Where(e => IsAfterResolving(i, e)).ToList(), releases))
             .Select(i => i.Id)
             .ToHashSet();
 
@@ -77,11 +76,17 @@ public class DigestionService(
             issue.SuggestedEvent = eventRanker.GetMostRelevantEvent(eventsEntities.Union(issue.SuggestedEvent != null ? [issue.SuggestedEvent] : []));
         }
 
+        List<Issue> regressions = issues.Values.Where(i => regressionIssueIds.Contains(i.Id)).ToList();
+        foreach (Issue issue in regressions)
+            Reopen(issue, issueGrouping[issue.Fingerprint].Where(e => IsAfterResolving(issue, e)).Min(e => e.ReceivedAt));
+
         ApplySystemTags(context, regressionIssueIds, issues, tagValues, now);
 
         List<PriorityChange> priorityChanges = ElevateIssuePriorities(context, regressionIssueIds, issues);
 
         await eventIngestion.SaveEventsAsync();
+        if (regressions.Count > 0)
+            await issueIngestion.CompleteReopeningAsync(regressions);
 
         postDigestionQueue.TryEnqueue(new PostDigestionWork(
             context.ProjectId,
@@ -92,6 +97,23 @@ public class DigestionService(
             priorityChanges,
             newEvents.Where(e => e.Value.Count > 0)
                 .ToDictionary(e => e.Key, e => new EventIdRange(e.Value.Min(x => x.Id), e.Value.Max(x => x.Id)))));
+    }
+
+    private static bool IsRegression(Issue issue, List<ParsedEvent> events, Dictionary<string, Release> releases) =>
+        events.Count > 0 &&
+        (issue.Status == IssueStatus.Resolved || (issue.Status == IssueStatus.ResolvedInFuture && IsReleaseRegression(issue, events, releases)));
+
+    /// <summary>An event that was still waiting here when the issue was resolved does not open it again.</summary>
+    private static bool IsAfterResolving(Issue issue, ParsedEvent parsedEvent) =>
+        issue.ResolvedAt is not { } resolvedAt || parsedEvent.ReceivedAt >= resolvedAt;
+
+    private static void Reopen(Issue issue, DateTime cameBackAt)
+    {
+        issue.Status = IssueStatus.Open;
+        issue.ResolvedAt = null;
+        issue.ResolvedById = null;
+        issue.ResolvedInReleaseId = null;
+        issue.CameBackAt = cameBackAt;
     }
 
     private static bool IsReleaseRegression(Issue issue, IEnumerable<ParsedEvent> events, Dictionary<string, Release> releases)

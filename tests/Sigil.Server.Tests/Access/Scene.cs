@@ -41,7 +41,18 @@ public sealed record Scene
     public required int ExternalLinkId { get; init; }
     public required int RepositoryId { get; init; }
     public required int ProviderId { get; init; }
+    public required long AttachmentId { get; init; }
+    public required int MonitorId { get; init; }
     public required int SourceMapId { get; init; }
+    public required int UploadTokenId { get; init; }
+    public required long DebugFileId { get; init; }
+
+    private static async Task<string> StoreFileAsync(IServiceScope scope)
+    {
+        var key = $"tests/{Guid.NewGuid():N}";
+        await scope.ServiceProvider.GetRequiredService<IFileStorage>().SaveAsync(key, new MemoryStream([0x89, 0x50, 0x4E, 0x47, 0]));
+        return key;
+    }
 
     public static async Task<Scene> CreateAsync(SigilHost host, int teamId)
     {
@@ -118,6 +129,8 @@ public sealed record Scene
             Marker = marker,
             IssueId = issue.Id,
             SecondIssueId = second.Id,
+            AttachmentId = (await AddAsync(new EventAttachment { ProjectId = project.Id, EventId = @event.EventId, Name = "a.txt", StorageKey = await StoreFileAsync(scope), Size = 5, ReceivedAt = now })).Id,
+            MonitorId = (await AddAsync(new CronMonitor { ProjectId = project.Id, Slug = "job", Environment = "production", CreatedAt = now })).Id,
             EventId = @event.Id,
             ReleaseId = release.Id,
             MergeSetId = mergeSet.Id,
@@ -136,7 +149,9 @@ public sealed record Scene
             ExternalLinkId = (await AddAsync(new ExternalIssueLink { IssueId = issue.Id, TrackerType = TrackerType.GitHub, ExternalId = "7", ExternalUrl = "https://tracker.example.test/7", CreatedAt = now })).Id,
             RepositoryId = (await AddAsync(new ProjectRepository { ProjectId = project.Id, ProviderId = provider.Id, RepositoryOwner = "o", RepositoryName = "n" })).Id,
             ProviderId = provider.Id,
-            SourceMapId = (await AddAsync(new SourceMap { ReleaseId = release.Id, MinifiedFilePath = "app.js", CompressedMapData = [], UploadedAt = now })).Id,
+            UploadTokenId = (await AddAsync(new UploadToken { ProjectId = project.Id, Name = marker, TokenHash = Guid.NewGuid().ToString("N"), CreatedAt = now })).Id,
+            DebugFileId = (await AddAsync(new DebugFile { ProjectId = project.Id, Name = marker, DebugId = Guid.NewGuid().ToString(), Checksum = "", StorageKey = $"debug-files/{Guid.NewGuid():N}", UploadedAt = now })).Id,
+            SourceMapId = (await AddAsync(new SourceMap { ProjectId = project.Id, ReleaseId = release.Id, MinifiedFilePath = "app.js", CompressedMapData = [], UploadedAt = now })).Id,
         };
     }
 }
