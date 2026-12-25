@@ -271,4 +271,31 @@ public class SourceMapParserTests
         pos2!.Value.Line.Should().Be(15);
         pos2.Value.Function.Should().Be("otherFunc", "C encodes nameIdx delta +1; nameIdx was 0 → now 1");
     }
+
+    // ── Parts of other maps, and the original files ───────────────────────────
+
+    [Fact]
+    public void Parse_Sections_MovesEachMapToItsPlace()
+    {
+        var parser = SourceMapParser.Parse("""
+            {"version":3,"sections":[
+              {"offset":{"line":0,"column":0},"map":{"version":3,"sources":["a.ts"],"sourcesContent":["one"],"names":["x"],"mappings":"AAAAA"}},
+              {"offset":{"line":1,"column":10},"map":{"version":3,"sources":["b.ts"],"sourcesContent":["two\nthree"],"names":["y"],"mappings":"AACAA;AAAA"}}]}
+            """)!;
+
+        parser.GetOriginalPosition(0, 5).Should().Be(("a.ts", 0, 0, "x"));
+        parser.GetOriginalPosition(1, 9).Should().BeNull();
+        parser.GetOriginalPosition(1, 12).Should().Be(("b.ts", 1, 0, "y"));
+        parser.GetOriginalPosition(2, 0).Should().Be(("b.ts", 1, 0, (string?)null));
+        parser.GetSourceLines("b.ts").Should().Equal("two", "three");
+    }
+
+    [Fact]
+    public void Parse_SourceRoot_ComesBeforeRelativeFiles()
+    {
+        var parser = SourceMapParser.Parse("""{"version":3,"sourceRoot":"src/","sources":["a.ts",null],"names":[],"mappings":"AAAA"}""")!;
+
+        parser.GetOriginalPosition(0, 0)!.Value.Filename.Should().Be("src/a.ts");
+        parser.GetSourceLines("src/a.ts").Should().BeNull();
+    }
 }

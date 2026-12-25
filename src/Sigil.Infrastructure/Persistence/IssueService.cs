@@ -480,7 +480,7 @@ internal class IssueService(
 
     private async Task<int?> GetLatestReleaseIdAsync(int projectId) =>
         await dbContext.Releases
-            .Where(r => r.ProjectId == projectId)
+            .Where(r => r.ProjectId == projectId && !r.AwaitsFirstEvent)
             .OrderByDescending(r => r.FirstSeenAt)
             .Select(r => (int?)r.Id)
             .FirstOrDefaultAsync();

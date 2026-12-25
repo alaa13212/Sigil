@@ -1,3 +1,4 @@
+using Sigil.Application.Models.Uploads;
 using Sigil.Application.Models.Alerts;
 using Sigil.Application.Models.AutoTags;
 using Sigil.Application.Models.Filters;
@@ -106,6 +107,10 @@ public static class EndpointCases
         new("GET api/releases/{id:int}", Caller.Member, s => $"api/releases/{s.ReleaseId}"),
         new("GET api/projects/{projectId:int}/releases/{releaseName}/sourcemaps", Caller.Member, s => $"api/projects/{s.ProjectId}/releases/{s.Marker}/sourcemaps"),
         new("POST api/projects/{projectId:int}/releases/{releaseName}/sourcemaps", Caller.TeamAdmin, s => $"api/projects/{s.ProjectId}/releases/{s.Marker}/sourcemaps", _ => SourceMapForm()),
+        InProject("GET", "/source-maps", Caller.Member),
+        InProject("GET", "/upload-tokens", Caller.TeamAdmin),
+        InProject("POST", "/upload-tokens", Caller.TeamAdmin, _ => new CreateUploadTokenRequest("build")),
+        InProject("DELETE", "/upload-tokens/{id:int}", Caller.TeamAdmin, id: s => s.UploadTokenId),
         InProject("DELETE", "/source-maps/{id:int}", Caller.TeamAdmin, id: s => s.SourceMapId),
 
         // Search

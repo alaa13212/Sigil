@@ -55,6 +55,11 @@ public class SourceMapsController(ISourceMapService sourceMapService) : SigilCon
 [Route("api/projects/{projectId:int}/source-maps")]
 public class SourceMapsByIdController(ISourceMapService sourceMapService) : SigilController
 {
+    /// <summary>Lists the maps that were uploaded without a release.</summary>
+    [Authorize(Policy = SigilPermissions.CanViewProject)]
+    [HttpGet]
+    public async Task<IActionResult> List(int projectId) => Ok(await sourceMapService.ListWithoutReleaseAsync(projectId));
+
     [Authorize(Policy = SigilPermissions.CanManageProject)]
     [NotAudited("Output of a build, like the releases.")]
     [HttpDelete("{id:int}")]

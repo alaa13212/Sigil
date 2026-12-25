@@ -350,6 +350,11 @@ internal class ReingestionWorker(
             }
 
             parsedBatch.Add((evt, parsed));
+
+            // Files that were uploaded since may have made its stack traces readable
+            if (parsed.RawJson != rawJson)
+                evt.RawCompressedJson = compressionService.CompressString(parsed.RawJson);
+            evt.MissingSymbols = parsed.MissingSymbols.Count > 0 ? parsed.MissingSymbols : null;
         }
 
         // Phase 2: Give issues their new fingerprint, and create an issue for each one still missing
@@ -515,7 +520,7 @@ internal class ReingestionWorker(
     {
         if (parsed.Stacktrace.Count == 0) return;
 
-        var existingFrames = evt.StackFrames.ToList();
+        var existingFrames = evt.StackFrames.OrderBy(f => f.Id).ToList();
         bool changed = existingFrames.Count != parsed.Stacktrace.Count;
 
         if (!changed)
@@ -527,7 +532,9 @@ internal class ReingestionWorker(
                 if (existing.InApp != reparsed.InApp ||
                     existing.Function != reparsed.Function ||
                     existing.Filename != reparsed.Filename ||
-                    existing.Module != reparsed.Module)
+                    existing.Module != reparsed.Module ||
+                    existing.LineNumber != reparsed.LineNumber ||
+                    existing.ContextLine != reparsed.ContextLine)
                 {
                     changed = true;
                     break;

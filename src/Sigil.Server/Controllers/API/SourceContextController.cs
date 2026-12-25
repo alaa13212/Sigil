@@ -27,9 +27,10 @@ public class SourceContextController(ISourceCodeService sourceCodeService, ISusp
     public async Task<IActionResult> GetSourceContext(
         long eventId,
         [FromQuery] string filename,
-        [FromQuery] int line)
+        [FromQuery] int line,
+        [FromQuery] int? column)
     {
-        var result = await sourceCodeService.GetSourceContextForEventAsync(eventId, filename, line);
+        var result = await sourceCodeService.GetSourceContextForEventAsync(eventId, filename, line, column);
         return result is not null ? Ok(result) : NotFound();
     }
 

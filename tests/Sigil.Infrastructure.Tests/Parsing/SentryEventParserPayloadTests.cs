@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using Sigil.Infrastructure.Symbolication;
 using System.Text.Json;
 using Sigil.Domain.Ingestion;
 using Sigil.Infrastructure.Parsing;
@@ -33,7 +35,7 @@ public class SentryEventParserPayloadTests
             {{payload}}
             """;
 
-        var parser = new SentryEventParser([], SnakeCaseOptions);
+        var parser = new SentryEventParser([], SnakeCaseOptions, new EventSymbolicator([], NullLogger<EventSymbolicator>.Instance));
         var events = await parser.Parse(MakeContext(), envelope, DateTime.UtcNow);
 
         events.Should().HaveCount(1);
@@ -260,7 +262,7 @@ public class SentryEventParserPayloadTests
         const string payload = """{"event_id":"9ec79c33ec9942ab8353589fcb2e04dc","timestamp":"2026-07-01T12:00:00Z","platform":"csharp"}""";
         string attachment = $$"""{"type":"attachment","length":{{System.Text.Encoding.UTF8.GetByteCount(content)}}}""" + $"\n{content}\n";
         string item = $$"""{"type":"event","length":{{payload.Length}}}""" + $"\n{payload}\n";
-        var parser = new SentryEventParser([], SnakeCaseOptions);
+        var parser = new SentryEventParser([], SnakeCaseOptions, new EventSymbolicator([], NullLogger<EventSymbolicator>.Instance));
 
         var before = await parser.Parse(MakeContext(), "{}\n" + attachment + item, DateTime.UtcNow);
         var after = await parser.Parse(MakeContext(), "{}\n" + item + attachment, DateTime.UtcNow);

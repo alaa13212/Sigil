@@ -82,7 +82,8 @@ The other four are per-project, rule-based, and applied during digestion.
 
 - **Source code integration**: connect GitHub, GitLab or Bitbucket, link repositories to a project, and read the offending source snippet inline in the stack trace viewer
 - **Likely commits**: with a repository linked, an issue names the commits that changed a file of its stack trace between the release it came with and the one before, with their author. A ticket created from the issue lists them too. Nobody is assigned. It needs release names that hold a commit or a tag of the repository, such as `shop@1.4.0`
-- **Source maps**: upload and resolve minified stack frames back to original files, lines and columns
+- **Source maps**: `sentry-cli` and the Sentry bundler plugins upload them with an upload token from the project settings. Events whose SDK sends debug IDs show and group by the original files, functions and lines; for others, the frames are resolved by release and path when you open them. An event says when a source map is missing, and re-ingesting it after the upload makes it readable
+- **Upload tokens**: belong to one project, only upload, and stop working when you delete them
 - **In-app frame highlighting** in the stack trace viewer
 - **Breadcrumbs viewer**: vertical timeline of the actions leading up to the error, with relative timestamps and expandable data
 - **Event timeline** with navigation between occurrences

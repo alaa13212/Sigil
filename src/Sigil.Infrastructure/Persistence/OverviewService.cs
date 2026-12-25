@@ -68,7 +68,7 @@ internal class OverviewService(SigilDbContext dbContext, IProjectAccessService p
     private async Task<Dictionary<int, LatestRelease>> GetLatestReleasesAsync(List<int> projectIds)
     {
         var releases = await dbContext.Releases
-            .Where(r => projectIds.Contains(r.ProjectId) && !dbContext.Releases.Any(later => later.ProjectId == r.ProjectId &&
+            .Where(r => projectIds.Contains(r.ProjectId) && !r.AwaitsFirstEvent && !dbContext.Releases.Any(later => later.ProjectId == r.ProjectId && !later.AwaitsFirstEvent &&
                 (later.FirstSeenAt > r.FirstSeenAt || (later.FirstSeenAt == r.FirstSeenAt && later.Id > r.Id))))
             .Select(r => new
             {

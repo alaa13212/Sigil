@@ -4,6 +4,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Sigil.Application.Interfaces;
 using Sigil.Infrastructure.Persistence;
+using Sigil.Infrastructure.Uploads;
 
 namespace Sigil.Infrastructure.Workers;
 
@@ -69,6 +70,7 @@ internal class RetentionWorker(IServiceProvider services, IAppConfigService appC
 
         // Last, as the events they belonged to are gone only now
         await scope.ServiceProvider.GetRequiredService<AttachmentService>().DeleteOrphansAsync(ct);
+        await scope.ServiceProvider.GetRequiredService<ChunkStore>().DeleteOldAsync(ct);
     }
 
     private Task CleanIngestionLossesAsync(SigilDbContext dbContext, CancellationToken ct)

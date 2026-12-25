@@ -17,6 +17,6 @@ public interface ISourceCodeService
 
     // Source context & commit info (fetched from VCS API)
     // eventId overload: server resolves projectId + commitSha from the event's release automatically
-    Task<SourceContextResponse?> GetSourceContextForEventAsync(long eventId, string filename, int line);
+    Task<SourceContextResponse?> GetSourceContextForEventAsync(long eventId, string filename, int line, int? column = null);
     Task<CommitInfo?> GetCommitInfoAsync(int projectId, string commitSha);
 }

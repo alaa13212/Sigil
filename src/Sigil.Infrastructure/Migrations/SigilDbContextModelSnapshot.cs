@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 using NpgsqlTypes;
 using Sigil.Domain.Entities;
+using Sigil.Domain.Ingestion;
 using Sigil.Infrastructure.Persistence;
 
 #nullable disable
@@ -19,7 +20,7 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225050515_AddAuditLog";
+    public override string LastMigrationId => "20261225052528_AddBuildUploads";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -489,6 +490,9 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("Message")
                     .HasMaxLength(8192)
                     .HasColumnType("character varying(8192)");
+
+                b.Property<List<MissingSymbol>>("MissingSymbols")
+                    .HasColumnType("jsonb");
 
                 b.Property<int>("Platform")
                     .HasColumnType("integer");
@@ -1593,6 +1597,9 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
 
+                b.Property<bool>("AwaitsFirstEvent")
+                    .HasColumnType("boolean");
+
                 b.Property<int?>("Build")
                     .HasColumnType("integer");
 
@@ -1754,6 +1761,9 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("bytea");
 
+                b.Property<Guid?>("DebugId")
+                    .HasColumnType("uuid");
+
                 b.Property<string>("MinifiedFilePath")
                     .IsRequired()
                     .HasMaxLength(1000)
@@ -1762,7 +1772,10 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("OriginalSize")
                     .HasColumnType("bigint");
 
-                b.Property<int>("ReleaseId")
+                b.Property<int>("ProjectId")
+                    .HasColumnType("integer");
+
+                b.Property<int?>("ReleaseId")
                     .HasColumnType("integer");
 
                 b.Property<DateTime>("UploadedAt")
@@ -1770,8 +1783,13 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
+                b.HasIndex("ProjectId", "DebugId")
+                    .IsUnique()
+                    .HasFilter("\"DebugId\" IS NOT NULL");
+
                 b.HasIndex("ReleaseId", "MinifiedFilePath")
-                    .IsUnique();
+                    .IsUnique()
+                    .HasFilter("\"DebugId\" IS NULL");
 
                 b.ToTable("SourceMaps");
             });
@@ -1997,6 +2015,72 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("ProjectId", "Priority");
 
                 b.ToTable("TextNormalizationRules");
+            });
+
+        modelBuilder.Entity("Sigil.Domain.Entities.UploadChunk", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<string>("Checksum")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)");
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("ProjectId")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.HasIndex("CreatedAt");
+
+                b.HasIndex("ProjectId", "Checksum")
+                    .IsUnique();
+
+                b.ToTable("UploadChunks");
+            });
+
+        modelBuilder.Entity("Sigil.Domain.Entities.UploadToken", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTime?>("LastUsedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<int>("ProjectId")
+                    .HasColumnType("integer");
+
+                b.Property<string>("TokenHash")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ProjectId");
+
+                b.HasIndex("TokenHash")
+                    .IsUnique();
+
+                b.ToTable("UploadTokens");
             });
 
         modelBuilder.Entity("Sigil.Domain.Entities.User", b =>
@@ -2710,11 +2794,18 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Sigil.Domain.Entities.SourceMap", b =>
             {
+                b.HasOne("Sigil.Domain.Entities.Project", "Project")
+                    .WithMany()
+                    .HasForeignKey("ProjectId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
                 b.HasOne("Sigil.Domain.Entities.Release", "Release")
                     .WithMany("SourceMaps")
                     .HasForeignKey("ReleaseId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                b.Navigation("Project");
 
                 b.Navigation("Release");
             });
@@ -2780,6 +2871,17 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
             {
                 b.HasOne("Sigil.Domain.Entities.Project", "Project")
                     .WithMany("Rules")
+                    .HasForeignKey("ProjectId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Project");
+            });
+
+        modelBuilder.Entity("Sigil.Domain.Entities.UploadToken", b =>
+            {
+                b.HasOne("Sigil.Domain.Entities.Project", "Project")
+                    .WithMany()
                     .HasForeignKey("ProjectId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();

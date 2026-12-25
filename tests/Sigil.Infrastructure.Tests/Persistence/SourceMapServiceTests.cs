@@ -19,7 +19,7 @@ public class SourceMapServiceTests(TestDatabaseFixture fixture)
     }
 
     private static SourceMapService CreateService(SigilDbContext ctx) =>
-        new(ctx, new GzipCompressionService(), StubDateTime());
+        new(ctx, new GzipCompressionService(), StubDateTime(), new ReleaseService(ctx, Substitute.For<IReleaseCache>()));
 
     private static Stream MapStream(string content = """{"version":3,"mappings":"AAAA","sources":[],"names":[]}""") =>
         new MemoryStream(Encoding.UTF8.GetBytes(content));

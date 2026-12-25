@@ -109,7 +109,7 @@ internal class SourceCodeService(
         return deleted > 0;
     }
 
-    public async Task<SourceContextResponse?> GetSourceContextForEventAsync(long eventId, string filename, int line)
+    public async Task<SourceContextResponse?> GetSourceContextForEventAsync(long eventId, string filename, int line, int? column = null)
     {
         var eventInfo = await dbContext.Events
             .Where(e => e.Id == eventId)
@@ -127,7 +127,8 @@ internal class SourceCodeService(
         // Try source map resolution first
         if (eventInfo.ReleaseId.HasValue && !string.IsNullOrEmpty(filename))
         {
-            var resolved = await sourceMapResolver.ResolveAsync(eventInfo.ReleaseId.Value, filename, line, 0);
+            // SDKs count columns from 1 and source maps from 0
+            var resolved = await sourceMapResolver.ResolveAsync(eventInfo.ReleaseId.Value, filename, line, Math.Max(0, (column ?? 1) - 1));
             if (resolved != null)
             {
                 // Try to fetch source lines for the resolved original file from VCS
@@ -137,8 +138,8 @@ internal class SourceCodeService(
                 if (vcsContext != null)
                     return vcsContext with { IsSourceMapped = true };
 
-                // No VCS — return just the resolved position info
-                return new SourceContextResponse(resolved.OriginalFilename, resolved.OriginalLine, [], null, true);
+                // No VCS — the map may contain the file
+                return new SourceContextResponse(resolved.OriginalFilename, resolved.OriginalLine, [.. resolved.Lines ?? []], null, true);
             }
         }
 

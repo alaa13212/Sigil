@@ -44,6 +44,7 @@ public sealed record Scene
     public required long AttachmentId { get; init; }
     public required int MonitorId { get; init; }
     public required int SourceMapId { get; init; }
+    public required int UploadTokenId { get; init; }
 
     private static async Task<string> StoreFileAsync(IServiceScope scope)
     {
@@ -147,7 +148,8 @@ public sealed record Scene
             ExternalLinkId = (await AddAsync(new ExternalIssueLink { IssueId = issue.Id, TrackerType = TrackerType.GitHub, ExternalId = "7", ExternalUrl = "https://tracker.example.test/7", CreatedAt = now })).Id,
             RepositoryId = (await AddAsync(new ProjectRepository { ProjectId = project.Id, ProviderId = provider.Id, RepositoryOwner = "o", RepositoryName = "n" })).Id,
             ProviderId = provider.Id,
-            SourceMapId = (await AddAsync(new SourceMap { ReleaseId = release.Id, MinifiedFilePath = "app.js", CompressedMapData = [], UploadedAt = now })).Id,
+            UploadTokenId = (await AddAsync(new UploadToken { ProjectId = project.Id, Name = marker, TokenHash = Guid.NewGuid().ToString("N"), CreatedAt = now })).Id,
+            SourceMapId = (await AddAsync(new SourceMap { ProjectId = project.Id, ReleaseId = release.Id, MinifiedFilePath = "app.js", CompressedMapData = [], UploadedAt = now })).Id,
         };
     }
 }

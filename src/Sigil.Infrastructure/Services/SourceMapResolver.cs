@@ -2,7 +2,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Sigil.Application.Interfaces;
+using Sigil.Application.Models.SourceCode;
 using Sigil.Application.Models.SourceMaps;
+using Sigil.Domain.Extensions;
 using Sigil.Infrastructure.Persistence;
 
 namespace Sigil.Infrastructure.Services;
@@ -11,50 +13,69 @@ internal class SourceMapResolver(
     IServiceProvider serviceProvider,
     IMemoryCache cache) : ISourceMapResolver
 {
+    /// <summary>Lines shown before and after the line of a frame.</summary>
+    private const int ContextLines = 5;
+
+    private static readonly TimeSpan MapLifetime = TimeSpan.FromMinutes(30);
+
+    /// <summary>Looking through the paths of a release takes long, and a page asks for every frame.</summary>
+    private static readonly TimeSpan MissLifetime = TimeSpan.FromSeconds(30);
+
     public async Task<ResolvedFrame?> ResolveAsync(int releaseId, string filename, int line, int column)
     {
-        var cacheKey = $"smap:{releaseId}:{NormalizePath(filename)}";
-        if (!cache.TryGetValue(cacheKey, out SourceMapParser? parser))
-        {
-            parser = await LoadParserAsync(releaseId, filename);
-            var opts = new MemoryCacheEntryOptions()
-                .SetSlidingExpiration(TimeSpan.FromMinutes(30))
-                .SetSize(1);
-            cache.Set(cacheKey, parser, opts);
-        }
-
-        if (parser == null) return null;
-
-        // Source map uses 0-based lines; our data is 1-based
-        var result = parser.GetOriginalPosition(line - 1, column);
-        if (result == null) return null;
-
-        var (origFilename, origLine, origCol, origFunc) = result.Value;
-        if (origFilename == null) return null;
-
-        return new ResolvedFrame(origFilename, origLine + 1, origCol, origFunc);
+        string path = NormalizePath(filename);
+        var parser = await GetAsync($"smap:{releaseId}:{path}", dbContext => FindByPathAsync(dbContext, releaseId, path), keepMiss: true);
+        return parser is null ? null : Resolve(parser, line, column);
     }
 
-    private async Task<SourceMapParser?> LoadParserAsync(int releaseId, string filename)
+    /// <summary>Finds the map of the build an event comes from. A new map is found at once, so events can be processed again right after an upload.</summary>
+    public Task<SourceMapParser?> FindByDebugIdAsync(int projectId, Guid debugId) =>
+        GetAsync($"smap-id:{projectId}:{debugId}", dbContext => dbContext.SourceMaps
+            .Where(s => s.ProjectId == projectId && s.DebugId == debugId).Select(s => s.CompressedMapData).FirstOrDefaultAsync(), keepMiss: false);
+
+    /// <param name="line">Line in the minified file, from 1.</param>
+    /// <param name="column">Column in the minified file, from 0.</param>
+    public static ResolvedFrame? Resolve(SourceMapParser parser, int line, int column)
     {
-        var normalizedFilename = NormalizePath(filename);
+        if (parser.GetOriginalPosition(line - 1, column) is not ({ } filename, var originalLine, var originalColumn, var function)) return null;
+
+        int first = Math.Max(0, originalLine - ContextLines);
+        var lines = parser.GetSourceLines(filename)?.Skip(first).Take(originalLine - first + ContextLines + 1)
+            .Select((text, i) => new SourceLine(first + i + 1, text.TrimEnd('\r').Truncate(MaxLineLength))).ToList();
+        return new ResolvedFrame(filename, originalLine + 1, originalColumn, function, lines);
+    }
+
+    private async Task<SourceMapParser?> GetAsync(string cacheKey, Func<SigilDbContext, Task<byte[]?>> load, bool keepMiss)
+    {
+        if (cache.TryGetValue(cacheKey, out SourceMapParser? parser)) return parser;
 
         // Use a scope to access scoped DbContext from the singleton resolver
         using var scope = serviceProvider.CreateScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<SigilDbContext>();
-        var compression = scope.ServiceProvider.GetRequiredService<ICompressionService>();
+        byte[]? data = await load(scope.ServiceProvider.GetRequiredService<SigilDbContext>());
+        parser = data is null ? null : SourceMapParser.Parse(scope.ServiceProvider.GetRequiredService<ICompressionService>().DecompressToString(data));
 
+        var options = new MemoryCacheEntryOptions().SetSize(1);
+        if (parser is null && data is null && !keepMiss) return null;
+
+        cache.Set(cacheKey, parser, parser is null ? options.SetAbsoluteExpiration(MissLifetime) : options.SetSlidingExpiration(MapLifetime));
+        return parser;
+    }
+
+    private static async Task<byte[]?> FindByPathAsync(SigilDbContext dbContext, int releaseId, string path)
+    {
         var maps = await dbContext.SourceMaps
             .Where(s => s.ReleaseId == releaseId)
-            .Select(s => new { s.MinifiedFilePath, s.CompressedMapData })
+            .OrderByDescending(s => s.UploadedAt)
+            .Select(s => new { s.Id, s.MinifiedFilePath })
             .ToListAsync();
 
-        var match = maps.FirstOrDefault(m => NormalizePath(m.MinifiedFilePath) == normalizedFilename);
-        if (match == null) return null;
-
-        var json = compression.DecompressToString(match.CompressedMapData);
-        return SourceMapParser.Parse(json);
+        return maps.FirstOrDefault(m => NormalizePath(m.MinifiedFilePath) == path) is { } match
+            ? await dbContext.SourceMaps.Where(s => s.Id == match.Id).Select(s => s.CompressedMapData).FirstOrDefaultAsync()
+            : null;
     }
+
+    /// <summary>A minified file can be one line of a megabyte.</summary>
+    private const int MaxLineLength = 500;
 
     private static string NormalizePath(string path)
     {

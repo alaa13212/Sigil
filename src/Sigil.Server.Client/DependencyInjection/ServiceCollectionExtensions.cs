@@ -48,6 +48,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ISuspectCommitService, ApiSuspectCommitService>();
         services.AddScoped<IReingestionService, ApiReingestionService>();
         services.AddScoped<ISourceMapService, ApiSourceMapService>();
+        services.AddScoped<IUploadTokenService, ApiUploadTokenService>();
         services.AddScoped<IIssueTrackerService, ApiIssueTrackerService>();
         services.AddScoped<IApiTokenService, ApiTokenClient>();
         services.AddScoped<ICliLoginApprovalService, ApiCliLoginApprovalService>();

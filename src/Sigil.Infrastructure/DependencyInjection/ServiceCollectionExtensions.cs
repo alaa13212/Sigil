@@ -18,6 +18,8 @@ using Sigil.Infrastructure.Parsing;
 using Sigil.Infrastructure.Persistence;
 using Sigil.Infrastructure.Services;
 using Sigil.Infrastructure.Storage;
+using Sigil.Infrastructure.Symbolication;
+using Sigil.Infrastructure.Uploads;
 using Sigil.Infrastructure.Workers;
 
 namespace Sigil.Infrastructure.DependencyInjection;
@@ -156,8 +158,17 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ISourceCodeService, SourceCodeService>();
         services.AddScoped<ISuspectCommitService, SuspectCommitService>();
         services.AddAllImplementations<ISourceCodeClient>(lifetime: ServiceLifetime.Singleton);
-        services.AddScoped<ISourceMapService, SourceMapService>();
-        services.AddSingleton<ISourceMapResolver, SourceMapResolver>();
+        services.AddScoped<SourceMapService>();
+        services.AddScoped<ISourceMapService>(UseExisting<SourceMapService>);
+        services.AddSingleton<SourceMapResolver>();
+        services.AddSingleton<ISourceMapResolver>(UseExisting<SourceMapResolver>);
+        services.AddScoped<EventSymbolicator>();
+        services.AddScoped<IStackTraceSymbolicator, JavaScriptSymbolicator>();
+        services.AddScoped<UploadTokenService>();
+        services.AddScoped<IUploadTokenService>(UseExisting<UploadTokenService>);
+        services.AddScoped<IUploadAuthenticator>(UseExisting<UploadTokenService>);
+        services.AddScoped<ChunkStore>();
+        services.AddScoped<IBuildUploadService, BuildUploadService>();
         services.AddScoped<IIssueTrackerService, IssueTrackerService>();
         services.AddAllImplementations<IIssueTrackerClient>(lifetime: ServiceLifetime.Singleton);
         services.AddMemoryCache();

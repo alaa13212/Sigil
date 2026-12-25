@@ -19,6 +19,9 @@ public class ApiSourceMapService(HttpClient http) : ISourceMapService
             $"api/projects/{projectId}/releases/{encoded}/sourcemaps") ?? [];
     }
 
+    public async Task<List<SourceMapInfo>> ListWithoutReleaseAsync(int projectId) =>
+        await http.GetFromJsonAsync<List<SourceMapInfo>>($"api/projects/{projectId}/source-maps") ?? [];
+
     public async Task<bool> DeleteAsync(int projectId, int sourceMapId)
     {
         var response = await http.DeleteAsync($"api/projects/{projectId}/source-maps/{sourceMapId}");

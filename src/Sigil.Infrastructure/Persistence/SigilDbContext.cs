@@ -53,6 +53,8 @@ internal class SigilDbContext(DbContextOptions<SigilDbContext> options) : Identi
     public DbSet<CronMonitor> CronMonitors => Set<CronMonitor>();
     public DbSet<CronCheckIn> CronCheckIns => Set<CronCheckIn>();
     public DbSet<ApiToken> ApiTokens => Set<ApiToken>();
+    public DbSet<UploadToken> UploadTokens => Set<UploadToken>();
+    public DbSet<UploadChunk> UploadChunks => Set<UploadChunk>();
     public DbSet<AuditLogEntry> AuditLog => Set<AuditLogEntry>();
     public DbSet<IdentityProviderLink> IdentityProviderLinks => Set<IdentityProviderLink>();
     public DbSet<IdentityProviderConnection> IdentityProviderConnections => Set<IdentityProviderConnection>();
