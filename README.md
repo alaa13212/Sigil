@@ -365,6 +365,8 @@ An event says which debug files are missing. Re-ingest it after uploading them.
 
 - Frames of the system libraries of Apple and Android stay addresses unless you upload their symbols as well, for iOS from
   `~/Library/Developer/Xcode/iOS DeviceSupport` on the Mac that built the app.
+- For lines in C#, Unity has to build with the IL2CPP argument `--emit-source-mapping`, and with debug symbols set to
+  **Full**. Jobs that Burst compiled show their names only.
 - Crashpad can send minidumps to `/api/<project id>/minidump/?sentry_key=<public key>`, the address of Sentry.
 - Symbolicator is made by Sentry and comes under its own licence, [FSL-1.1-MIT](https://github.com/getsentry/symbolicator/blob/master/LICENSE.md).
   It allows everything but offering a competing product, and is not part of Sigil.
