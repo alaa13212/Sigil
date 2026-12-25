@@ -242,7 +242,7 @@ public class AlertServiceTests(TestDatabaseFixture fixture)
         dt.UtcNow.Returns(now);
         var service = new AlertService(ctx, dt, [sender], StubAppConfig());
 
-        await service.EvaluateThresholdAsync(issue);
+        await service.EvaluateFrequencyAsync(issue);
 
         await sender.DidNotReceive().SendAsync(Arg.Any<AlertRule>(), Arg.Any<Issue>(), Arg.Any<string>());
     }
@@ -270,7 +270,7 @@ public class AlertServiceTests(TestDatabaseFixture fixture)
         dt.UtcNow.Returns(now);
         var service = new AlertService(ctx, dt, [sender], StubAppConfig());
 
-        await service.EvaluateThresholdAsync(issue);
+        await service.EvaluateFrequencyAsync(issue);
 
         await sender.Received().SendAsync(Arg.Any<AlertRule>(), Arg.Any<Issue>(), Arg.Any<string>());
     }
@@ -299,7 +299,7 @@ public class AlertServiceTests(TestDatabaseFixture fixture)
         dt.UtcNow.Returns(now);
         var service = new AlertService(ctx, dt, [sender], StubAppConfig());
 
-        await service.EvaluateThresholdAsync(issue);
+        await service.EvaluateFrequencyAsync(issue);
 
         await sender.DidNotReceive().SendAsync(Arg.Any<AlertRule>(), Arg.Any<Issue>(), Arg.Any<string>());
     }
@@ -503,7 +503,7 @@ public class AlertServiceTests(TestDatabaseFixture fixture)
         var sender = StubSender();
         var service = new AlertService(ctx, StubDateTime(), [sender], StubAppConfig());
 
-        await service.EvaluateThresholdAsync(issue);
+        await service.EvaluateFrequencyAsync(issue);
 
         await sender.DidNotReceive().SendAsync(Arg.Any<AlertRule>(), Arg.Any<Issue>(), Arg.Any<string>());
     }
@@ -526,7 +526,7 @@ public class AlertServiceTests(TestDatabaseFixture fixture)
         var sender = StubSender();
         var service = new AlertService(ctx, StubDateTime(), [sender], StubAppConfig());
 
-        await service.EvaluateThresholdAsync(issue);
+        await service.EvaluateFrequencyAsync(issue);
 
         await sender.DidNotReceive().SendAsync(Arg.Any<AlertRule>(), Arg.Any<Issue>(), Arg.Any<string>());
     }

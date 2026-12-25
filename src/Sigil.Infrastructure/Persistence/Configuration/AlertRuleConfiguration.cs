@@ -12,6 +12,8 @@ internal class AlertRuleConfiguration : IEntityTypeConfiguration<AlertRule>
     {
         builder.HasIndex(r => r.ProjectId);
 
+        builder.Property(r => r.Conditions).HasColumnType("jsonb");
+
         builder.HasOne(r => r.Project)
             .WithMany()
             .HasForeignKey(r => r.ProjectId)

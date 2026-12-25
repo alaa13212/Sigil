@@ -39,7 +39,7 @@
                         <button type="button" class="btn btn-ghost btn-xs" @onclick="() => TestRule(rule)" disabled="@(testingId == rule.Id)">@(testingId == rule.Id ? "Sending…" : "Send test")</button>
                     </Actions>
                     <ChildContent>
-                        <div class="text-muted">@Summary(rule)</div>
+                        <div class="text-muted">@AlertRuleText.Summary(rule)</div>
                     </ChildContent>
                 </SettingRow>
             }
@@ -148,37 +148,5 @@
         await Actions.RunAsync(() => AlertService.SendTestAlertAsync(ProjectId, rule.Id),
             $"The test alert could not be sent. Check the settings of the {rule.AlertChannelName} channel.", $"Test alert sent to {rule.AlertChannelName}.");
         testingId = 0;
-    }
-
-    /// <summary>What the rule waits for and where it sends the alert, in one line.</summary>
-    private static string Summary(AlertRuleResponse rule)
-    {
-        List<string> parts =
-        [
-            rule is { ThresholdCount: { } count, ThresholdWindow: { } window }
-                ? $"{FormatTrigger(rule.Trigger)}: {count:N0} events in {FormatWindow(window)}"
-                : FormatTrigger(rule.Trigger),
-        ];
-        if (rule.MinSeverity is { } severity)
-            parts.Add($"{severity} or worse");
-        parts.Add($"to {rule.AlertChannelName}");
-        parts.Add($"at most every {FormatWindow(rule.CooldownPeriod)}");
-        return string.Join(", ", parts);
-    }
-
-    private static string FormatTrigger(AlertTrigger t) => t switch
-    {
-        AlertTrigger.NewIssue          => "New issue",
-        AlertTrigger.IssueRegression   => "Issue regression",
-        AlertTrigger.ThresholdExceeded => "Threshold exceeded",
-        AlertTrigger.NewHighSeverity   => "New high-severity issue",
-        _                              => t.ToString()
-    };
-
-    private static string FormatWindow(TimeSpan ts)
-    {
-        if (ts.TotalDays >= 1) return $"{ts.TotalDays:F0}d";
-        if (ts.TotalHours >= 1) return $"{ts.TotalHours:F0}h";
-        return $"{ts.TotalMinutes:F0}m";
     }
 }

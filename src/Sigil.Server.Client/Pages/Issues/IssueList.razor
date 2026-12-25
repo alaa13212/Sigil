@@ -160,6 +160,7 @@ else
                 {
                     <button type="button" class="btn btn-sm btn-primary" disabled="@updating" data-shortcut="e" @onclick="() => ChangeStatus(IssueStatus.Resolved)"><Icon Name="check" />Resolve</button>
                     <button type="button" class="btn btn-sm btn-ghost" disabled="@updating" data-shortcut="i" @onclick="() => ChangeStatus(IssueStatus.Ignored)"><Icon Name="eye-off" />Ignore</button>
+                    <button type="button" class="btn btn-sm btn-ghost" disabled="@updating" @onclick="() => showIgnoreModal = true"><Icon Name="calendar-clock" />Ignore until…</button>
                 }
                 <Menu TriggerClass="btn btn-sm btn-ghost" Disabled="updating">
                     <Trigger><Icon Name="flame" />Priority</Trigger>
@@ -292,7 +293,10 @@ else
     <Pagination Page="currentPage" TotalCount="Response.TotalCount" PageSize="PageSize"/>
 }
 
+<IgnoreUntilModal IsOpen="showIgnoreModal" Count="selectedIds.Count" OnClose="() => showIgnoreModal = false" OnIgnore="IgnoreUntilAsync" />
+
 @code {
+    private bool showIgnoreModal;
     [Parameter] public int ProjectId { get; set; }
     [SupplyParameterFromQuery(Name = "page")] public int PageParam { get; set; } = 1;
     [SupplyParameterFromQuery(Name = "q")] public string? SearchParam { get; set; }
@@ -773,18 +777,24 @@ else
             selectedIds.UnionWith(Response!.Items.Select(i => i.Id));
     }
 
-    private Task ChangeStatus(IssueStatus status)
+    private Task IgnoreUntilAsync(IgnoreUntil until)
+    {
+        showIgnoreModal = false;
+        return ChangeStatus(IssueStatus.Ignored, until);
+    }
+
+    private Task ChangeStatus(IssueStatus status, IgnoreUntil? ignoreUntil = null)
     {
         var previous = Response!.Items
             .Where(i => selectedIds.Contains(i.Id) && i.Status != status)
-            .GroupBy(i => i.Status, i => i.Id)
+            .GroupBy(i => (i.Status, i.IgnoredUntil), i => i.Id)
             .ToDictionary(g => g.Key, g => g.ToList());
 
-        return ApplyToSelection(ids => new BulkIssueActionRequest(ids, Status: status), IssueTriage.Outcome(status),
+        return ApplyToSelection(ids => new BulkIssueActionRequest(ids, Status: status, IgnoreUntil: ignoreUntil), IssueTriage.Outcome(status, ignoreUntil),
             async () =>
             {
-                foreach (var (oldStatus, ids) in previous)
-                    await Triage.ApplyAsync(ProjectId, new BulkIssueActionRequest(ids, Status: oldStatus), "restored");
+                foreach (var ((oldStatus, oldUntil), ids) in previous)
+                    await Triage.ApplyAsync(ProjectId, new BulkIssueActionRequest(ids, Status: oldStatus, IgnoreUntil: oldUntil), "restored");
                 await InvokeAsync(ReloadAsync);
             });
     }

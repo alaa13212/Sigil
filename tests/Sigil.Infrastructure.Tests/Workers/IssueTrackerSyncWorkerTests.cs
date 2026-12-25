@@ -22,6 +22,8 @@ public class IssueTrackerSyncWorkerTests(TestDatabaseFixture fixture)
     // Share one provider per test so all encrypt/decrypt calls within a test use the same key
     private readonly EphemeralDataProtectionProvider _dpProvider = new();
 
+    private readonly IIssueCache _issueCache = Substitute.For<IIssueCache>();
+
     private TokenEncryptionService CreateEncryption() => new(_dpProvider);
 
     private static Task InvokeSyncAllAsync(IssueTrackerSyncWorker worker)
@@ -41,6 +43,7 @@ public class IssueTrackerSyncWorkerTests(TestDatabaseFixture fixture)
         services.AddScoped(_ => Ctx());
         services.AddScoped(_ => CreateEncryption());
         services.AddSingleton(clients);
+        services.AddSingleton(_issueCache);
         var sp = services.BuildServiceProvider();
 
         var dt = Substitute.For<IDateTime>();
@@ -102,6 +105,54 @@ public class IssueTrackerSyncWorkerTests(TestDatabaseFixture fixture)
         client.CloseIssueAsync(Arg.Any<TrackerConfig>(), Arg.Any<string>())
             .Returns(true);
         return client;
+    }
+
+    // ── Ignored issues ────────────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public async Task SyncAll_IgnoredIssue_ClosesTheTicketOnlyWhenItIsIgnoredForGood(bool untilLater, int closed)
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        issue.Status = IssueStatus.Ignored;
+        issue.IgnoredUntilEvents = untilLater ? 100 : null;
+        await ctx.SaveChangesAsync();
+        await CreateConfigAsync(ctx, project.Id);
+        var ticket = Guid.NewGuid().ToString("N");
+        await CreateLinkAsync(ctx, issue.Id, externalId: ticket);
+        var client = MockClient("open", isCompleted: false);
+
+        await InvokeSyncAllAsync(CreateWorker(client));
+
+        await client.Received(closed).CloseIssueAsync(Arg.Any<TrackerConfig>(), ticket);
+        await using var verify = Ctx();
+        verify.Issues.Single(i => i.Id == issue.Id).Status.Should().Be(IssueStatus.Ignored);
+    }
+
+    [Fact]
+    public async Task SyncAll_TicketClosedWhileIgnoredForNow_ResolvesTheIssue()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        issue.Status = IssueStatus.Ignored;
+        issue.IgnoredAt = DateTime.UtcNow;
+        issue.IgnoredUntilEvents = 100;
+        await ctx.SaveChangesAsync();
+        await CreateConfigAsync(ctx, project.Id);
+        await CreateLinkAsync(ctx, issue.Id, externalStatus: "open");
+
+        await InvokeSyncAllAsync(CreateWorker(MockClient("closed", isCompleted: true)));
+
+        await using var verify = Ctx();
+        var updated = verify.Issues.Single(i => i.Id == issue.Id);
+        updated.Status.Should().Be(IssueStatus.Resolved);
+        updated.IgnoredAt.Should().BeNull();
+        updated.IgnoredUntilEvents.Should().BeNull();
+        _issueCache.Received().InvalidateAll();
     }
 
     // ── External closed → Sigil issue resolved ────────────────────────────────

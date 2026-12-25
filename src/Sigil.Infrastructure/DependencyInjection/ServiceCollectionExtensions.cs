@@ -136,6 +136,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ISharedLinkService, SharedLinkService>();
         services.AddScoped<IReingestionService, ReingestionService>();
         services.AddScoped<IssueFolder>();
+        services.AddScoped<IssueIgnoreLimits>();
         services.AddSingleton<IRateLimiter, SlidingWindowRateLimiter>();
         services.AddSingleton<ISigilMetrics, SigilMetrics>();
         services.AddScoped<IMetricsQueryService, MetricsQueryService>();
@@ -222,6 +223,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<PostDigestionWorker>();
         services.AddSingleton<IWorker<PostDigestionWork>>(UseExisting<PostDigestionWorker>);
         services.AddSingleton<IWorker>(UseExisting<PostDigestionWorker>);
+
+        services.AddSingleton<IWorker, IgnoreExpiryWorker>();
 
         services.AddSingleton<RecommendationAnalysisWorker>();
         services.AddSingleton<IWorker>(UseExisting<RecommendationAnalysisWorker>);

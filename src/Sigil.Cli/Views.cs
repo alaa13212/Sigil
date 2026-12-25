@@ -74,7 +74,7 @@ internal static class Views
         screen.Fields(
             ("Issue", issue.Id.ToString()),
             ("Link", new Uri(server, $"projects/{issue.ProjectId}/issues/{issue.Id}").ToString()),
-            ("Status", issue.Status.ToString()),
+            ("Status", issue.IgnoredUntil is { } until ? $"{issue.Status} {until.Describe()}" : issue.Status.ToString()),
             ("Level", issue.Level.ToString()),
             ("Priority", issue.Priority.ToString()),
             ("Culprit", issue.Culprit),

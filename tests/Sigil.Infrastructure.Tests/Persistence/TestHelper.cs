@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using Sigil.Application.Interfaces;
 using Sigil.Application.Models;
 using Sigil.Application.Services;
 using Sigil.Domain.Entities;
@@ -225,6 +226,9 @@ internal static class TestHelper
         await context.SaveChangesAsync();
         return rule;
     }
+
+    public static IssueIgnoreLimits CreateIgnoreLimits(SigilDbContext context, IDateTime dateTime, IIssueCache? cache = null) =>
+        new(context, new IssueActivityService(context, dateTime), cache ?? Substitute.For<IIssueCache>(), dateTime);
 
     public static PlatformInfo GetPlatformInfo(Platform platform = Platform.CSharp)
     {

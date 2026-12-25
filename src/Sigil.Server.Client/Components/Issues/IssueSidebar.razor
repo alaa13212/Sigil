@@ -13,6 +13,11 @@
             <dt class="text-muted">Status</dt>
             <dd class="justify-self-end"><StatusBadge Status="Issue.Status" /></dd>
 
+            @if (Issue.IgnoredUntil is { } until)
+            {
+                <dd class="col-span-2 -mt-1 text-right text-[0.8125rem] text-muted">@until.Describe()</dd>
+            }
+
             <dt class="text-muted">Severity</dt>
             <dd class="justify-self-end"><SeverityBadge Level="Issue.Level" /></dd>
 

@@ -1,4 +1,3 @@
-using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Services;
@@ -23,7 +22,8 @@ internal class IssueService(
     IDateTime dateTime,
     IIssueCache issueCache,
     IIssueActivityLogger activityService,
-    IEventFilterService eventFilterService) : IIssueService, IIssueIngestionService
+    IEventFilterService eventFilterService,
+    IssueIgnoreLimits ignoreLimits) : IIssueService, IIssueIngestionService
 {
     public async Task<List<Issue>> BulkGetOrCreateIssuesAsync(Project project, IEnumerable<IGrouping<string, ParsedEvent>> eventsByFingerprint)
     {
@@ -267,26 +267,25 @@ internal class IssueService(
             throw new ArgumentException($"The date range cannot span more than {MaxDateRangeDays} days.", nameof(query));
     }
 
-    public async Task<Issue> UpdateIssueStatusAsync(int issueId, IssueStatus status, Guid? userId = null, bool ignoreFutureEvents = false)
+    public async Task<Issue> UpdateIssueStatusAsync(int issueId, IssueStatus status, Guid? userId = null, bool ignoreFutureEvents = false, IgnoreUntil? ignoreUntil = null)
     {
+        ValidateIgnoreUntil(ignoreUntil, status, ignoreFutureEvents);
+
         var issue = await dbContext.Issues.AsTracking().FirstAsync(i => i.Id == issueId);
 
         int? releaseId = status == IssueStatus.ResolvedInFuture
             ? await GetLatestReleaseIdAsync(issue.ProjectId)
             : null;
 
-        await ApplyStatusAsync(issue, status, userId, ignoreFutureEvents, releaseId);
+        await ApplyStatusAsync(issue, status, userId, ignoreFutureEvents, releaseId, ignoreUntil);
 
         await dbContext.SaveChangesAsync();
 
-        if (issue.MergeSetId.HasValue)
-            await dbContext.Issues
-                .Where(i => i.MergeSetId == issue.MergeSetId && i.Id != issueId)
-                .ExecuteUpdateAsync(s => s.SetProperty(i => i.Status, status));
+        await PropagateStatusToMergeSiblingsAsync([issue]);
 
         // Log activity
         if (userId.HasValue)
-            await activityService.LogActivityAsync(issueId, StatusActivityAction(status), userId.Value);
+            await activityService.LogActivityAsync(issueId, StatusActivityAction(status), userId.Value, IgnoreMessage(ignoreUntil));
 
         issueCache.InvalidateAll();
         return issue;
@@ -314,7 +313,7 @@ internal class IssueService(
             throw new InvalidOperationException("One or more issues not found in this project.");
 
         if (request.Status is { } status)
-            return await BulkSetStatusAsync(issues, projectId, status, request.IgnoreFutureEvents, userId);
+            return await BulkSetStatusAsync(issues, projectId, status, request.IgnoreFutureEvents, request.IgnoreUntil, userId);
 
         if (request.Priority is { } priority)
         {
@@ -326,22 +325,24 @@ internal class IssueService(
         return await BulkSetBookmarkAsync(issues, request.Bookmarked!.Value, userId);
     }
 
-    private async Task<int> BulkSetStatusAsync(List<Issue> issues, int projectId, IssueStatus status, bool ignoreFutureEvents, Guid userId)
+    private async Task<int> BulkSetStatusAsync(List<Issue> issues, int projectId, IssueStatus status, bool ignoreFutureEvents, IgnoreUntil? ignoreUntil, Guid userId)
     {
+        ValidateIgnoreUntil(ignoreUntil, status, ignoreFutureEvents);
+
         int? releaseId = status == IssueStatus.ResolvedInFuture
             ? await GetLatestReleaseIdAsync(projectId)
             : null;
 
         foreach (var issue in issues)
-            await ApplyStatusAsync(issue, status, userId, ignoreFutureEvents, releaseId);
+            await ApplyStatusAsync(issue, status, userId, ignoreFutureEvents, releaseId, ignoreUntil);
 
         await dbContext.SaveChangesAsync();
 
-        await PropagateToMergeSiblingsAsync(issues, i => i.Status, status);
+        await PropagateStatusToMergeSiblingsAsync(issues);
 
         var action = StatusActivityAction(status);
         await activityService.LogActivitiesAsync(
-            issues.Select(issue => new IssueActivityEntry(issue.Id, action)).ToList(), userId);
+            issues.Select(issue => new IssueActivityEntry(issue.Id, action, IgnoreMessage(ignoreUntil))).ToList(), userId);
 
         issueCache.InvalidateAll();
         return issues.Count;
@@ -378,9 +379,18 @@ internal class IssueService(
         return issues.Count;
     }
 
-    private async Task ApplyStatusAsync(Issue issue, IssueStatus status, Guid? userId, bool ignoreFutureEvents, int? resolvedInReleaseId)
+    private async Task ApplyStatusAsync(Issue issue, IssueStatus status, Guid? userId, bool ignoreFutureEvents, int? resolvedInReleaseId, IgnoreUntil? ignoreUntil)
     {
         issue.Status = status;
+        issue.ClearIgnore();
+        if (status == IssueStatus.Ignored)
+        {
+            issue.IgnoredAt = dateTime.UtcNow;
+            issue.IgnoredUntil = ignoreUntil?.Time?.ToUniversalTime();
+            issue.IgnoredUntilEvents = ignoreUntil?.Events;
+            issue.IgnoredUntilUsers = ignoreUntil?.Users;
+            issue.IgnoredUntilDailyEvents = ignoreUntil is { Escalates: true } ? await ignoreLimits.GetEscalationThresholdAsync(issue) : null;
+        }
 
         if (status == IssueStatus.Resolved)
         {
@@ -399,13 +409,13 @@ internal class IssueService(
             issue.ResolvedAt = null;
             issue.ResolvedById = null;
             issue.ResolvedInReleaseId = null;
+        }
 
-            // Remove ignore filter when reopening
-            if (issue.IgnoreFilterId.HasValue)
-            {
-                await eventFilterService.DeleteFilterAsync(issue.ProjectId, issue.IgnoreFilterId.Value);
-                issue.IgnoreFilterId = null;
-            }
+        // An open issue receives its events again, and one that opens by itself has to see them
+        if ((status == IssueStatus.Open || ignoreUntil is not null) && issue.IgnoreFilterId.HasValue)
+        {
+            await eventFilterService.DeleteFilterAsync(issue.ProjectId, issue.IgnoreFilterId.Value);
+            issue.IgnoreFilterId = null;
         }
 
         // Create fingerprint filter when ignoring with "ignore future events"
@@ -421,22 +431,33 @@ internal class IssueService(
         }
     }
 
-    private async Task PropagateToMergeSiblingsAsync<TValue>(List<Issue> issues, Expression<Func<Issue, TValue>> property, TValue value)
+    /// <summary>Gives the issues merged with <paramref name="issues"/> the same status.</summary>
+    private async Task PropagateStatusToMergeSiblingsAsync(List<Issue> issues)
     {
         var batchIds = issues.Select(issue => issue.Id).ToList();
-        var mergeSetIds = issues
-            .Where(issue => issue.MergeSetId.HasValue)
-            .Select(issue => issue.MergeSetId!.Value)
-            .Distinct()
-            .ToList();
-
-        foreach (var mergeSetId in mergeSetIds)
+        foreach (var source in issues.Where(issue => issue.MergeSetId.HasValue).DistinctBy(issue => issue.MergeSetId))
         {
             await dbContext.Issues
-                .Where(i => i.MergeSetId == mergeSetId && !batchIds.Contains(i.Id))
-                .ExecuteUpdateAsync(s => s.SetProperty(property, value));
+                .Where(i => i.MergeSetId == source.MergeSetId && !batchIds.Contains(i.Id))
+                .ExecuteUpdateAsync(s => s.CopyStatus(source));
         }
     }
+
+    private void ValidateIgnoreUntil(IgnoreUntil? ignoreUntil, IssueStatus status, bool ignoreFutureEvents)
+    {
+        if (ignoreUntil is null) return;
+
+        if (status != IssueStatus.Ignored)
+            throw new InvalidOperationException("Only an ignored issue can be ignored until something happens.");
+        if (ignoreFutureEvents)
+            throw new InvalidOperationException("New events cannot be rejected while an issue waits to open again.");
+        if (ignoreUntil.Problem(dateTime.UtcNow) is { } problem)
+            throw new InvalidOperationException(problem);
+    }
+
+    /// <summary>Tells in the activity log until when an issue is ignored.</summary>
+    private static string? IgnoreMessage(IgnoreUntil? ignoreUntil) =>
+        ignoreUntil?.Describe() is { } text ? $"{char.ToUpperInvariant(text[0])}{text[1..]}." : null;
 
     private async Task<int?> GetLatestReleaseIdAsync(int projectId) =>
         await dbContext.Releases
@@ -564,7 +585,8 @@ internal class IssueService(
                 stags,
                 isUnviewed,
                 contexts.GetValueOrDefault(i.Id),
-                links.GetValueOrDefault(i.Id));
+                links.GetValueOrDefault(i.Id),
+                i.GetIgnoreUntil());
         }).ToList();
 
         return new PagedResponse<IssueSummary>(summaries, totalCount, query.Page, query.PageSize);
@@ -665,7 +687,8 @@ internal class IssueService(
             releaseInfo?.FirstRelease, releaseInfo?.LastRelease,
             mergeSetResponse,
             externalLinks,
-            IssueTitle.Pattern(issue.Title, issue.SuggestedEventMessage));
+            IssueTitle.Pattern(issue.Title, issue.SuggestedEventMessage),
+            issue.GetIgnoreUntil());
     }
 
     public async Task<List<IssueSummary>> GetSimilarIssuesAsync(int issueId)
@@ -694,7 +717,7 @@ internal class IssueService(
         return similar.Select(i => new IssueSummary(
             i.Id, IssueTitle.Display(i.Title, i.SuggestedEventMessage), i.ExceptionType, LoggingFrames.DisplayCulprit(i.Culprit),
             i.Status, i.Priority, i.Level,
-            i.FirstSeen, i.LastSeen, i.OccurrenceCount)).ToList();
+            i.FirstSeen, i.LastSeen, i.OccurrenceCount, IgnoredUntil: i.GetIgnoreUntil())).ToList();
     }
 
     public async Task<TimeSeries> GetHistogramAsync(int issueId, int days = 14, TimeSeriesGranularity granularity = TimeSeriesGranularity.Auto)

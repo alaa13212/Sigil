@@ -86,7 +86,8 @@ internal class IssueFolder(SigilDbContext dbContext, IIssueActivityLogger activi
                     .SetProperty(i => i.Status, IssueStatus.Open)
                     .SetProperty(i => i.ResolvedAt, (DateTime?)null)
                     .SetProperty(i => i.ResolvedById, (Guid?)null)
-                    .SetProperty(i => i.ResolvedInReleaseId, (int?)null), ct);
+                    .SetProperty(i => i.ResolvedInReleaseId, (int?)null)
+                    .ClearIgnore(), ct);
     }
 
     private async Task FoldUserStatesAsync(int sourceId, int targetId, CancellationToken ct)

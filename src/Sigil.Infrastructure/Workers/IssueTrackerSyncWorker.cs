@@ -58,6 +58,7 @@ internal class IssueTrackerSyncWorker(
                           c.Enabled))
             .ToListAsync(ct);
 
+        var resolved = false;
         foreach (var link in links)
         {
             // Stryker disable once Statement : cancellation check; removing it only affects cancellation-mid-iteration which is not a unit-test concern
@@ -77,26 +78,31 @@ internal class IssueTrackerSyncWorker(
                 var status = await client.GetStatusAsync(trackerConfig, link.ExternalId);
                 if (status == null) continue;
 
-                var sigilResolved = link.Issue?.Status is Domain.Enums.IssueStatus.Resolved
+                // An issue that opens again by itself is not dealt with, so its ticket stays open
+                var ignoredTemporarily = link.Issue is { IsIgnoredTemporarily: true };
+                var closedInSigil = !ignoredTemporarily && link.Issue?.Status is Domain.Enums.IssueStatus.Resolved
                     or Domain.Enums.IssueStatus.Ignored;
 
-                // Sigil → external: if Sigil issue is resolved but external is still open, close it
-                if (config.TwoWaySync && sigilResolved && !status.IsCompleted)
+                // Sigil → external: if Sigil issue is closed but external is still open, close it
+                if (config.TwoWaySync && closedInSigil && !status.IsCompleted)
                 {
                     await client.CloseIssueAsync(trackerConfig, link.ExternalId);
                     // Re-fetch status after closing
                     status = await client.GetStatusAsync(trackerConfig, link.ExternalId) ?? status;
                 }
 
-                // External → Sigil: if external was closed and Sigil issue is still open, resolve it
+                // External → Sigil: if external was closed and Sigil issue is still open or will be again, resolve it
                 var changed = link.ExternalStatus != status.Status;
                 link.ExternalStatus = status.Status;
                 link.LastSyncedAt = dateTime.UtcNow;
 
-                if (config.TwoWaySync && changed && status.IsCompleted && link.Issue?.Status == Domain.Enums.IssueStatus.Open)
+                if (config.TwoWaySync && changed && status.IsCompleted && link.Issue is not null
+                    && (ignoredTemporarily || link.Issue.Status == Domain.Enums.IssueStatus.Open))
                 {
+                    link.Issue.ClearIgnore();
                     link.Issue.Status = Domain.Enums.IssueStatus.Resolved;
                     dbContext.Issues.Update(link.Issue);
+                    resolved = true;
                 }
 
                 dbContext.ExternalIssueLinks.Update(link);
@@ -109,5 +115,9 @@ internal class IssueTrackerSyncWorker(
         }
 
         await dbContext.SaveChangesAsync(ct);
+
+        // Digestion has to see the new status to notice a regression
+        if (resolved)
+            scope.ServiceProvider.GetRequiredService<IIssueCache>().InvalidateAll();
     }
 }

@@ -53,7 +53,10 @@ internal class PostDigestionWorker(
         await UpdateSearchColumnsAsync(work.IssueIds, dbContext, ct);
         await UpdateEventBucketsAsync(work.BucketIncrements, dbContext, ct);
         await RefreshMergeSetAggregates(issues, scope.ServiceProvider);
-        await FireIssueAlerts(work, issues, scope.ServiceProvider);
+        var reopened = await scope.ServiceProvider.GetRequiredService<IssueIgnoreLimits>().ReopenReachedAsync(work.IssueIds, ct);
+        foreach (var issue in issues.Where(i => reopened.Contains(i.Id)))
+            issue.Status = IssueStatus.Open;
+        await FireIssueAlerts(work, issues, reopened, scope.ServiceProvider);
         await LogPriorityChangesAsync(work.PriorityChanges, scope.ServiceProvider);
     }
 
@@ -128,17 +131,21 @@ internal class PostDigestionWorker(
         }
     }
 
-    private static async Task FireIssueAlerts(PostDigestionWork work, List<Issue> issues, IServiceProvider serviceProvider)
+    private static async Task FireIssueAlerts(PostDigestionWork work, List<Issue> issues, HashSet<int> reopened, IServiceProvider serviceProvider)
     {
         var alertEvaluator = serviceProvider.GetRequiredService<IAlertEvaluationService>();
         foreach (Issue issue in issues)
         {
-            if (work.NewIssueIds.Contains(issue.Id))
-                await alertEvaluator.EvaluateNewIssueAsync(issue);
-            else if (work.RegressionIssueIds.Contains(issue.Id))
-                await alertEvaluator.EvaluateRegressionAsync(issue);
+            // An ignored issue is silent until it opens again
+            if (issue.Status == IssueStatus.Ignored) continue;
 
-            await alertEvaluator.EvaluateThresholdAsync(issue);
+            var newEvents = work.NewEvents.GetValueOrDefault(issue.Id);
+            var isNew = work.NewIssueIds.Contains(issue.Id);
+            await alertEvaluator.EvaluateNewIssueAsync(issue, isNew, newEvents);
+            if (!isNew && (work.RegressionIssueIds.Contains(issue.Id) || reopened.Contains(issue.Id)))
+                await alertEvaluator.EvaluateRegressionAsync(issue, newEvents);
+
+            await alertEvaluator.EvaluateFrequencyAsync(issue);
         }
     }
 }

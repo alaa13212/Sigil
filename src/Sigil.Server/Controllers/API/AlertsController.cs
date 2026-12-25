@@ -23,6 +23,9 @@ public class AlertsController(IAlertService alertService) : SigilController
         if (!await MayUseChannelAsync(projectId, request.AlertChannelId))
             return BadRequest(new { error = ChannelRefusal });
 
+        if (AlertRuleCheck.Problem(request) is { } problem)
+            return BadRequest(new { error = problem });
+
         var rule = await alertService.CreateRuleAsync(projectId, request);
         return CreatedAtAction(nameof(ListRules), new { projectId }, rule);
     }
@@ -33,6 +36,9 @@ public class AlertsController(IAlertService alertService) : SigilController
     {
         if (!await MayUseChannelAsync(projectId, request.AlertChannelId))
             return BadRequest(new { error = ChannelRefusal });
+
+        if (AlertRuleCheck.Problem(request) is { } problem)
+            return BadRequest(new { error = problem });
 
         var rule = await alertService.UpdateRuleAsync(projectId, id, request);
         return rule is not null ? Ok(rule) : NotFound();

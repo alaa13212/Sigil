@@ -63,6 +63,21 @@ public class Issue
     public int? IgnoreFilterId { get; set; }
     public EventFilter? IgnoreFilter { get; set; }
 
+    /// <summary>When the issue was ignored. Events that arrive later count towards the limits below.</summary>
+    public DateTime? IgnoredAt { get; set; }
+
+    // What opens an ignored issue again. At most one is set, and none when it is ignored for good.
+    public DateTime? IgnoredUntil { get; set; }
+    public int? IgnoredUntilEvents { get; set; }
+    public int? IgnoredUntilUsers { get; set; }
+
+    /// <summary>Events within 24 hours that count as an escalation, going by how frequent the issue was before.</summary>
+    public int? IgnoredUntilDailyEvents { get; set; }
+
+    /// <summary>Whether the issue opens again without anybody doing so, so its cause still has to be fixed.</summary>
+    public bool IsIgnoredTemporarily => Status == IssueStatus.Ignored &&
+        (IgnoredUntil ?? (object?)IgnoredUntilEvents ?? IgnoredUntilUsers ?? IgnoredUntilDailyEvents) is not null;
+
     // Denormalized for full-text search
     [MaxLength(8192)]
     public string? SuggestedEventMessage { get; set; }

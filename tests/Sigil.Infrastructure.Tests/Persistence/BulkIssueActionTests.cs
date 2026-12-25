@@ -43,7 +43,8 @@ public class BulkIssueActionTests(TestDatabaseFixture fixture)
     private IssueService Create(SigilDbContext ctx, IIssueActivityLogger? activityLogger = null, IEventFilterService? filterService = null)
         => new(ctx, StubRanker(), StubDateTime(), StubCache(),
                activityLogger ?? new IssueActivityService(ctx, StubDateTime()),
-               filterService ?? StubFilterService(ctx));
+               filterService ?? StubFilterService(ctx),
+               TestHelper.CreateIgnoreLimits(ctx, StubDateTime()));
 
     private static async Task<MergeSet> CreateMergeSetAsync(SigilDbContext ctx, int projectId, params int[] issueIds)
     {
@@ -257,7 +258,8 @@ public class BulkIssueActionTests(TestDatabaseFixture fixture)
         var user = await TestHelper.CreateUserAsync(ctx);
         var cache = StubCache();
         var service = new IssueService(ctx, StubRanker(), StubDateTime(), cache,
-            new IssueActivityService(ctx, StubDateTime()), StubFilterService(ctx));
+            new IssueActivityService(ctx, StubDateTime()), StubFilterService(ctx),
+            TestHelper.CreateIgnoreLimits(ctx, StubDateTime()));
 
         await service.BulkUpdateIssuesAsync(project.Id,
             new BulkIssueActionRequest([issue.Id], Status: IssueStatus.Resolved), user.Id);

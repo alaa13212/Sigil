@@ -55,7 +55,8 @@ public class IssueServiceTests(TestDatabaseFixture fixture)
         IIssueActivityLogger? activityLogger = null,
         IEventFilterService? filterService = null)
         => new(ctx, StubRanker(), dateTime ?? StubDateTime(), cache ?? MissCache(),
-               activityLogger ?? StubActivityLogger(), filterService ?? StubFilterService());
+               activityLogger ?? StubActivityLogger(), filterService ?? StubFilterService(),
+               TestHelper.CreateIgnoreLimits(ctx, dateTime ?? StubDateTime(), cache));
 
     private static ParsedEvent MakeParsedEvent(string fingerprint, string? message = null) => new()
     {
