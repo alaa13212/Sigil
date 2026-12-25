@@ -264,4 +264,31 @@ public class ReleaseServiceTests(TestDatabaseFixture fixture)
         inSecond.Should().ContainSingle().Which.ProjectId.Should().Be(second.Id);
         inSecond[0].Id.Should().NotBe(inFirst[0].Id);
     }
+
+    [Fact]
+    public async Task GetOrCreate_AtTheSameTime_CreatesTheReleaseOnce()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(async _ =>
+        {
+            await using var own = Ctx();
+            return (await Create(own).GetOrCreateReleasesAsync(project.Id, new Dictionary<string, DateTime> { ["9.0.0"] = DateTime.UtcNow })).Single().Id;
+        }));
+
+        results.Distinct().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task GetOrCreate_LeavesOutAVersionThatIsTooLong()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var name = "1.2.3-" + new string('x', 60);
+
+        var result = await Create(ctx).GetOrCreateReleasesAsync(project.Id, new Dictionary<string, DateTime> { [name] = DateTime.UtcNow });
+
+        result.Single().SemanticVersion.Should().BeNull();
+    }
 }

@@ -9,36 +9,38 @@ namespace Sigil.Infrastructure.Persistence;
 
 internal partial class ReleaseService(SigilDbContext dbContext, IReleaseCache releaseCache) : IReleaseService
 {
-    public async Task<List<Release>> BulkGetOrCreateReleasesAsync(int projectId, List<ParsedEvent> parsedEvents)
+    /// <summary>Length of the column of the version.</summary>
+    private const int MaxVersionLength = 50;
+
+    public Task<List<Release>> BulkGetOrCreateReleasesAsync(int projectId, List<ParsedEvent> parsedEvents) =>
+        GetOrCreateReleasesAsync(projectId, parsedEvents
+            .Where(e => e.Release != null)
+            .GroupBy(e => e.Release!)
+            .ToDictionary(g => g.Key, g => g.Min(e => e.Timestamp)));
+
+    public async Task<List<Release>> GetOrCreateReleasesAsync(int projectId, IReadOnlyDictionary<string, DateTime> firstSeen)
     {
-        IEnumerable<string> rawValues = parsedEvents.Where(e => e.Release != null).Select(e => e.Release!).Distinct();
-        var (results, misses) = releaseCache.TryGetMany(rawValues, 
+        var (results, misses) = releaseCache.TryGetMany(firstSeen.Keys,
             rawValue => releaseCache.TryGet(projectId, rawValue, out Release? cached) ? cached : null);
+        if (misses.Count == 0) return results;
 
-        if (misses.Count > 0)
+        var fromDb = await FindAsync(projectId, misses);
+        var missing = misses.Except(fromDb.Select(r => r.RawName)).ToList();
+        if (missing.Count > 0)
         {
-            var fromDb = new List<Release>();
-            fromDb.AddRange(
-                await dbContext.Releases
-                    .Where(r => r.ProjectId == projectId && misses.Contains(r.RawName))
-                    .ToListAsync());
-
-            List<string> existingRawValues = fromDb.Select(r => r.RawName).ToList();
-            List<string> newRawValues = misses.Except(existingRawValues).ToList();
-
-            if (newRawValues.Any())
+            var created = new List<string>();
+            foreach (string rawValue in missing)
             {
-                List<Release> newReleases = newRawValues.Select(rawValue => ParseAndCreateReleaseAsync(projectId, rawValue)).ToList();
-                newReleases.ForEach(release => release.FirstSeenAt = parsedEvents.Where(e => e.Release == release.RawName).Min(e => e.Timestamp));
-                dbContext.Releases.AddRange(newReleases);
-                await dbContext.SaveChangesAsync();
-                fromDb.AddRange(newReleases);
+                if (await TryCreateAsync(projectId, rawValue, firstSeen[rawValue]))
+                    created.Add(rawValue);
+            }
 
-                foreach (Release newRelease in newReleases)
-                    dbContext.Entry(newRelease).State = EntityState.Detached;
+            fromDb.AddRange(await FindAsync(projectId, missing));
 
+            if (created.Count > 0)
+            {
                 // A new release has shipped — auto-transition "resolved in next release" issues to Resolved
-                var newReleaseIds = newReleases.Select(r => r.Id).ToList();
+                var newReleaseIds = fromDb.Where(r => created.Contains(r.RawName)).Select(r => r.Id).ToList();
                 await dbContext.Issues
                     .Where(i => i.ProjectId == projectId &&
                                 i.Status == IssueStatus.ResolvedInFuture &&
@@ -46,34 +48,30 @@ internal partial class ReleaseService(SigilDbContext dbContext, IReleaseCache re
                     .ExecuteUpdateAsync(s => s.SetProperty(i => i.Status, IssueStatus.Resolved)
                                               .SetProperty(i => i.ResolvedInReleaseId, (int?)null));
             }
-
-            foreach (Release release in fromDb)
-                releaseCache.Set(projectId, release);
-
-            results.AddRange(fromDb);
         }
 
+        foreach (Release release in fromDb)
+            releaseCache.Set(projectId, release);
+
+        results.AddRange(fromDb);
         return results;
     }
 
-    private Release ParseAndCreateReleaseAsync(int projectId, string rawValue)
+    private Task<List<Release>> FindAsync(int projectId, List<string> rawNames) =>
+        dbContext.Releases.AsNoTracking().Where(r => r.ProjectId == projectId && rawNames.Contains(r.RawName)).ToListAsync();
+
+    /// <summary>Creates a release, unless the events or the sessions that arrive at the same time already did.</summary>
+    private async Task<bool> TryCreateAsync(int projectId, string rawValue, DateTime firstSeen)
     {
         (string? package, string? version, int? build, string? commitSha) = ParseReleaseComponents(rawValue);
 
-        var release = new Release
-        {
-            ProjectId = projectId,
-            RawName = rawValue,
-            Package = package,
-            SemanticVersion = version,
-            Build = build,
-            CommitSha = commitSha,
-        };
-
-        dbContext.Releases.Add(release);
-        return release;
+        return await dbContext.Database.ExecuteSqlAsync(
+            $"""
+             INSERT INTO "Releases" ("ProjectId", "RawName", "FirstSeenAt", "Package", "SemanticVersion", "Build", "CommitSha")
+             VALUES ({projectId}, {rawValue}, {firstSeen}, {package}, {version}, {build}, {commitSha})
+             ON CONFLICT ("ProjectId", "RawName") DO NOTHING
+             """) > 0;
     }
-
 
     private static (string? package, string? version, int? build, string? commitSha) ParseReleaseComponents(string rawValue)
     {
@@ -89,7 +87,7 @@ internal partial class ReleaseService(SigilDbContext dbContext, IReleaseCache re
         }
 
         var semVerMatch = SemVerRegex().Match(rawValue);
-        if (semVerMatch.Success)
+        if (semVerMatch is { Success: true, Length: <= MaxVersionLength })
         {
             version = semVerMatch.Value;
         }

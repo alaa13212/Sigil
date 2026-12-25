@@ -70,13 +70,15 @@ else
         }
         else if (_releases.Items.Count == 0)
         {
-            <p class="px-4 py-5 text-muted">No release yet. Set the release option in your SDK to see which version introduced an issue.</p>
+            <p class="px-4 py-5 text-muted">No release yet. Set the release option in your SDK to see which version introduced an issue, and how many of its sessions crash.</p>
         }
         else
         {
             <table class="table table-sm table-fixed">
                 <colgroup>
                     <col />
+                    <col class="w-28" />
+                    <col class="w-24 max-lg:hidden" />
                     <col class="w-28" />
                     <col class="w-32 max-sm:hidden" />
                     <col class="w-28 max-md:hidden" />
@@ -85,6 +87,8 @@ else
                 <thead>
                     <tr>
                         <th class="pl-4!">Release</th>
+                        <th class="text-right" title="Sessions that did not end with a crash">Crash-free</th>
+                        <th class="text-right max-lg:hidden" title="Share of the sessions of the project in the last 24 hours">Adoption</th>
                         <th class="text-right">New issues</th>
                         <th class="text-right max-sm:hidden">Affected issues</th>
                         <th class="text-right max-md:hidden">Events</th>
@@ -96,6 +100,8 @@ else
                     {
                         <tr @key="release.Id" class="relative hover:bg-base-content/4">
                             <td class="pl-4!"><a href="/projects/@ProjectId/releases/@release.Id" class="stretched-link block truncate font-mono font-semibold" title="@release.RawName">@release.RawName</a></td>
+                            <td class="text-right @(release.Health is null ? "text-muted" : "font-semibold")" title="@(release.Health is { } h ? $"{h.CrashedSessions:N0} of {h.Sessions:N0} sessions crashed" : "This release reported no sessions")">@SessionHealth.Format(release.Health?.CrashFreeSessions)</td>
+                            <td class="text-right text-muted max-lg:hidden">@SessionHealth.FormatAdoption(release.Health?.Adoption)</td>
                             <td class="text-right @(release.NewIssues > 0 ? "text-error font-semibold" : "text-muted")">@release.NewIssues.ToString("N0")</td>
                             <td class="text-right max-sm:hidden">@release.AffectedIssues.ToString("N0")</td>
                             <td class="text-right max-md:hidden">@release.TotalEvents.ToString("N0")</td>
@@ -169,7 +175,11 @@ else
             var counts = await IssueService.GetStatusCountsAsync(projectId, new IssueQueryParams());
             if (projectId != ProjectId) return;
 
-            _awaitingFirstEvent = counts.Total == 0;
+            // An application without errors still reports its sessions
+            _awaitingFirstEvent = counts.Total == 0 &&
+                (await ReleaseHealthService.GetReleaseHealthAsync(projectId, 1, MarkedReleases)).Items.All(r => r.Health is null);
+            if (projectId != ProjectId) return;
+
             _openIssues = counts.For(IssueStatus.Open);
         }
         catch (HttpRequestException ex) when (ex.StatusCode is System.Net.HttpStatusCode.NotFound)

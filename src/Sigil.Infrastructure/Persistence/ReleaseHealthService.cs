@@ -6,7 +6,7 @@ using Sigil.Application.Models.Releases;
 
 namespace Sigil.Infrastructure.Persistence;
 
-internal class ReleaseHealthService(SigilDbContext dbContext) : IReleaseHealthService
+internal class ReleaseHealthService(SigilDbContext dbContext, IDateTime dateTime) : IReleaseHealthService
 {
     public async Task<PagedResponse<ReleaseHealthSummary>> GetReleaseHealthAsync(int projectId, int page = 1, int pageSize = 20)
     {
@@ -30,10 +30,11 @@ internal class ReleaseHealthService(SigilDbContext dbContext) : IReleaseHealthSe
         if (rows.Count == 0)
             return new PagedResponse<ReleaseHealthSummary>([], total, page, pageSize);
 
+        var health = await dbContext.ReadSessionHealthAsync(rows.Select(r => r.Id).ToList(), dateTime.UtcNow);
         var summaries = rows
             .Select(r => new ReleaseHealthSummary(
                 r.Id, r.RawName, r.SemanticVersion, r.FirstSeenAt, r.TotalEvents, r.NewIssues, 0,
-                r.AffectedIssues, r.LastEventAt))
+                r.AffectedIssues, r.LastEventAt, health.GetValueOrDefault(r.Id)))
             .ToList();
 
         return new PagedResponse<ReleaseHealthSummary>(summaries, total, page, pageSize);
@@ -76,10 +77,12 @@ internal class ReleaseHealthService(SigilDbContext dbContext) : IReleaseHealthSe
             })
             .ToList();
 
+        var health = await dbContext.ReadSessionHealthAsync([releaseId], dateTime.UtcNow);
         return new ReleaseDetailResponse(
             data.Id, data.RawName, data.SemanticVersion, data.Package,
             data.Build?.ToString(), data.CommitSha,
             data.FirstSeenAt, data.TotalEvents, data.NewIssues, 0,
-            data.AffectedIssues, topIssues);
+            data.AffectedIssues, topIssues,
+            health.GetValueOrDefault(releaseId), await dbContext.ReadEnvironmentHealthAsync(releaseId, dateTime.UtcNow));
     }
 }

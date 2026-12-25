@@ -124,4 +124,22 @@ public class OverviewServiceTests(TestDatabaseFixture fixture)
 
         overview.Quiet.Should().Be(quiet ? new QuietProject(60) : null);
     }
+
+    [Fact]
+    public async Task TeamProjects_AreNotQuiet_WhileSessionsArrive()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var team = await AddTeamAsync(ctx, project);
+        var issue = await AddIssueAsync(ctx, project.Id, daysOld: 30);
+        var release = await TestHelper.CreateReleaseAsync(ctx, project.Id, "app@1");
+        ctx.EventBuckets.AddRange(Enumerable.Range(2, 6).Select(day => new EventBucket { IssueId = issue.Id, BucketStart = Now.AddDays(-day), Count = 10 }));
+        ctx.ReleaseSessions.Add(new ReleaseSessions { ReleaseId = release.Id, Environment = "", Hour = Now.AddHours(-1), Started = 10, Crashed = 1 });
+        await ctx.SaveChangesAsync();
+
+        var overview = (await Create(ctx, project.Id).GetTeamProjectsAsync(team.Id)).Single();
+
+        overview.Quiet.Should().BeNull();
+        overview.LatestRelease!.Health!.CrashFreeSessions.Should().Be(0.9m);
+    }
 }

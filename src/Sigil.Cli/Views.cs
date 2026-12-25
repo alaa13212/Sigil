@@ -29,9 +29,10 @@ internal static class Views
         }));
 
     public static void Releases(Screen screen, List<ReleaseHealthSummary> releases) =>
-        screen.Table(["ID", "FIRST SEEN", "EVENTS", "NEW ISSUES", "REGRESSIONS", "AFFECTED ISSUES", "NAME"], releases.Select(r => new[]
+        screen.Table(["ID", "FIRST SEEN", "CRASH-FREE", "ADOPTION", "EVENTS", "NEW ISSUES", "REGRESSIONS", "AFFECTED ISSUES", "NAME"], releases.Select(r => new[]
         {
-            r.Id.ToString(), screen.Ago(r.FirstSeenAt), r.TotalEvents.ToString(), r.NewIssues.ToString(),
+            r.Id.ToString(), screen.Ago(r.FirstSeenAt), SessionHealth.Format(r.Health?.CrashFreeSessions), SessionHealth.FormatAdoption(r.Health?.Adoption),
+            r.TotalEvents.ToString(), r.NewIssues.ToString(),
             r.RegressionCount.ToString(), r.AffectedIssues.ToString(), r.RawName,
         }));
 
@@ -45,6 +46,9 @@ internal static class Views
             ("Build", release.Build),
             ("Commit", release.CommitSha),
             ("First seen", screen.Moment(release.FirstSeenAt)),
+            ("Crash-free sessions", Rate(release.Health?.CrashFreeSessions)),
+            ("Crash-free users", Rate(release.Health?.CrashFreeUsers)),
+            ("Adoption", release.Health is { } health ? SessionHealth.FormatAdoption(health.Adoption) : null),
             ("Events", release.TotalEvents.ToString()),
             ("New issues", release.NewIssues.ToString()),
             ("Regressions", release.RegressionCount.ToString()),
@@ -58,6 +62,8 @@ internal static class Views
             i.IssueId.ToString(), i.Level.ToString(), i.IsNew ? "yes" : "", i.EventCount.ToString(), Title(i.ExceptionType, i.Title),
         }));
     }
+
+    private static string? Rate(decimal? rate) => rate is null ? null : SessionHealth.Format(rate);
 
     public static void Issue(Screen screen, IssueView view, Uri server, bool allFrames)
     {

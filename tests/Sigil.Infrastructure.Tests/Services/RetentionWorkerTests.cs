@@ -445,4 +445,31 @@ public class RetentionWorkerTests(TestDatabaseFixture fixture)
         verifyCtx.Events.Count(e => e.ProjectId == project1.Id).Should().Be(3);
         verifyCtx.Events.Count(e => e.ProjectId == project2.Id).Should().Be(5, "project2 should be unaffected");
     }
+
+    [Fact]
+    public async Task EnforceAge_DeletesOldSessionsOfTheProject()
+    {
+        var now = new DateTime(2025, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var other = await TestHelper.CreateProjectAsync(ctx);
+        foreach (var owner in new[] { project, other })
+        {
+            var release = await TestHelper.CreateReleaseAsync(ctx, owner.Id, "app@1");
+            foreach (var time in new[] { now.AddDays(-31), now.AddDays(-29) })
+            {
+                ctx.ReleaseSessions.Add(new ReleaseSessions { ReleaseId = release.Id, Environment = "", Hour = time, Started = 1 });
+                ctx.ReleaseUsers.Add(new ReleaseUser { ReleaseId = release.Id, Environment = "", UserHash = time.Ticks, LastSeenAt = time });
+            }
+        }
+        await ctx.SaveChangesAsync();
+
+        await using var ctx2 = Ctx();
+        await InvokeAsync(CreateWorker(projectConfig: StubProjectConfig(maxAgeDays: 30), utcNow: now), "EnforceAgeRetentionAsync", ctx2, project.Id);
+
+        await using var verifyCtx = Ctx();
+        verifyCtx.ReleaseSessions.Count(s => s.Release!.ProjectId == project.Id).Should().Be(1);
+        verifyCtx.ReleaseUsers.Count(u => u.Release!.ProjectId == project.Id).Should().Be(1);
+        verifyCtx.ReleaseSessions.Count(s => s.Release!.ProjectId == other.Id).Should().Be(2);
+    }
 }

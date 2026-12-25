@@ -25,6 +25,7 @@ Open **http://localhost:8080** and complete the setup wizard to create your admi
 - **Sentry-compatible ingestion API**: accepts envelopes from any Sentry SDK
 - **Message normalization**: Customized regex rules to strip dynamic values (UUIDs, IPs, numbers, hashes) for consistent issue grouping
 - **Multi-level LRU caching**: Projects, Releases, Issues, Tags, EventUsers cached to reduce a database load
+- **Release health**: sessions reported by the SDKs are added to hourly totals per release and environment; no single session is stored
 - **Two-phase pipeline**: envelopes are buffered and written in batches, then digested asynchronously into issues, buckets and tag aggregates
 - **Crash-safe**: raw envelopes are retained and can be replayed through re-ingestion if processing fails
 - **Failure visibility**: a digestion monitor groups the envelopes that failed to process by error, and retries them per group
@@ -89,8 +90,8 @@ All four are per-project, rule-based, and applied during digestion.
 
 ### Reliability Limits
 
-- **Ingestion rate limits**: a sliding-window limiter with a global cap, a default per-project cap, and a per-project override. Only events count towards these caps; a separate request cap covers everything else the SDKs send, such as traces, which Sigil counts and drops. Over-limit traffic is rejected rather than allowed to degrade the database.
-- **Retention**: a background worker enforces a maximum event age and a maximum event count, with global defaults and per-project overrides. Failed raw envelopes have their own, shorter, retention window.
+- **Ingestion rate limits**: a sliding-window limiter with a global cap, a default per-project cap, and a per-project override. Only events count towards these caps; a separate request cap covers everything else the SDKs send, such as sessions, or traces, which Sigil counts and drops. Over-limit traffic is rejected rather than allowed to degrade the database.
+- **Retention**: a background worker enforces a maximum age for events and session totals and a maximum event count, with global defaults and per-project overrides. Failed raw envelopes have their own, shorter, retention window.
 - **Prometheus metrics**: a `/metrics` endpoint exports issue counts, severity-separated event volumes over 5m/15m/1h/24h windows, ingestion counters, digestion backlog and oldest-pending age, release info, new-issue counts, alert deliveries and build info, gated by a dedicated token or a CIDR allow-list.
 
 ### Web UI
@@ -138,7 +139,8 @@ All four are per-project, rule-based, and applied during digestion.
 - Project settings, split into focused pages for alerts, normalization, inbound filters, auto-tags, stack trace filters, source code, source maps, issue tracker integrations, re-ingestion, limits and recommendations
 - Guided SDK setup on a new project, with a test event and a live wait for the first real one
 - DSN display and copy, API key rotation
-- Releases list and release detail with per-issue activity
+- Releases list and release detail with per-issue activity, crash-free sessions and users, and adoption in the last 24 hours
+- A release that crashes clearly more often than the one before it, in the same environment, is flagged under "Needs attention"
 - Command palette (`Ctrl+K`) for issues, releases, tags and pages
 - Home dashboard: activity, events, open issues and last event of every project
 - Keyboard shortcuts for triage: `J`/`K` to move, `X` to select, `E` to resolve, `I` to ignore, `N`/`P` for the next and previous issue; press `?` for the full list

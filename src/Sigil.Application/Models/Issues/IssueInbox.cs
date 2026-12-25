@@ -1,3 +1,4 @@
+using Sigil.Application.Models.Releases;
 using Sigil.Domain.Enums;
 
 namespace Sigil.Application.Models.Issues;
@@ -26,7 +27,8 @@ public record IssueInboxQuery(IssueInboxView View, int Limit, int? ProjectId = n
 
 /// <param name="Items">The first issues of the requested view, most urgent first.</param>
 /// <param name="Counts">Issues in every view, including the ones not requested.</param>
-public record IssueInboxResponse(List<IssueInboxItem> Items, Dictionary<IssueInboxView, int> Counts);
+/// <param name="Drops">Releases that crash clearly more often than the one before, the worst first.</param>
+public record IssueInboxResponse(List<IssueInboxItem> Items, Dictionary<IssueInboxView, int> Counts, List<CrashFreeDrop> Drops);
 
 /// <param name="RecentEvents">Events received in the last 24 hours.</param>
 /// <param name="IsRegressed">Whether the issue came back after it was resolved.</param>

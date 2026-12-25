@@ -157,4 +157,33 @@ public class IssueInboxServiceTests(TestDatabaseFixture fixture)
         inbox.Items.Should().BeEmpty();
         inbox.Counts.Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task Drops_CompareTheLatestReleaseWithTheOneBefore_InTheSameEnvironmentAndPackage()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var hidden = await TestHelper.CreateProjectAsync(ctx);
+
+        await AddAsync(project, "app@1", null, daysOld: 9, ("production", 1000, 5), ("staging", 1000, 200));
+        await AddAsync(project, "app@2", null, daysOld: 5, ("production", 1000, 50), ("staging", 1000, 200));
+        await AddAsync(project, "app@3", null, daysOld: 1, ("production", 20, 20)); // too few sessions to tell
+        await AddAsync(project, "tool@1", "tool", daysOld: 1, ("production", 1000, 500)); // has nothing before it
+        await AddAsync(hidden, "app@1", null, daysOld: 9, ("production", 1000, 0));
+        await AddAsync(hidden, "app@2", null, daysOld: 5, ("production", 1000, 500));
+
+        var inbox = await Create(ctx, project.Id).GetInboxAsync(new IssueInboxQuery(IssueInboxView.Important, Limit));
+
+        inbox.Drops.Should().ContainSingle().Which.Should().Match<Sigil.Application.Models.Releases.CrashFreeDrop>(d =>
+            d.Release == "app@2" && d.Environment == "production" && d.CrashFree == 0.95m && d.PreviousRelease == "app@1" && d.PreviousCrashFree == 0.995m);
+
+        async Task AddAsync(Project owner, string name, string? package, int daysOld, params (string Environment, int Started, int Crashed)[] sessions)
+        {
+            var release = await TestHelper.CreateReleaseAsync(ctx, owner.Id, name, firstSeen: Now.AddDays(-daysOld));
+            release.Package = package;
+            ctx.ReleaseSessions.AddRange(sessions.Select(s => new ReleaseSessions
+                { ReleaseId = release.Id, Environment = s.Environment, Hour = Now.AddHours(-1), Started = s.Started, Crashed = s.Crashed }));
+            await ctx.SaveChangesAsync();
+        }
+    }
 }

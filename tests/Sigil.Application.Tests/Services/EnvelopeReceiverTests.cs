@@ -19,6 +19,7 @@ public class EnvelopeReceiverTests
     private readonly IProjectConfigService _projectConfig = Substitute.For<IProjectConfigService>();
     private readonly ISigilMetrics _metrics = Substitute.For<ISigilMetrics>();
     private readonly IIngestionLossRecorder _losses = Substitute.For<IIngestionLossRecorder>();
+    private readonly ISessionRecorder _sessions = Substitute.For<ISessionRecorder>();
     private readonly EnvelopeReceiver _receiver;
 
     public EnvelopeReceiverTests()
@@ -28,7 +29,7 @@ public class EnvelopeReceiverTests
         _projectConfig.RateLimitMaxEventsPerWindow(1).Returns(5);
         _limiter.TryAcquire(1, 5).Returns(true);
         _worker.TryEnqueue(Arg.Any<IngestionJobItem>()).Returns(true);
-        _receiver = new EnvelopeReceiver(_worker, _limiter, _projectConfig, _metrics, _losses, clock);
+        _receiver = new EnvelopeReceiver(_worker, _limiter, _projectConfig, _metrics, _losses, _sessions, clock);
     }
 
     private EnvelopeReceipt Receive(params object[] parts) =>
@@ -91,5 +92,26 @@ public class EnvelopeReceiverTests
 
         Receive(Header, Event).Should().Be(EnvelopeReceipt.QueueFull);
         _losses.Received(1).Record(1, IngestionLossReason.QueueFull);
+    }
+
+    [Fact]
+    public void Receive_RecordsSessions_EvenWhenTheEventBesideThemIsRefused()
+    {
+        _limiter.TryAcquire(1, 5).Returns(false);
+
+        Receive(Header, "{\"type\":\"session\"}\n",
+            "{\"init\":true,\"started\":\"2026-12-25T00:00:00Z\",\"attrs\":{\"release\":\"app@1\"}}\n", Event).Should().Be(EnvelopeReceipt.RateLimited);
+
+        _sessions.Received(1).Record(1, Arg.Is<IReadOnlyList<SessionUpdate>>(u => u.Single().Release == "app@1"));
+        _metrics.DidNotReceiveWithAnyArgs().RecordEnvelopeItemDiscarded(default!);
+    }
+
+    [Fact]
+    public void Receive_CountsAnUnreadableSessionAsDiscarded()
+    {
+        Receive(Header, "{\"type\":\"session\"}\n{}\n").Should().Be(EnvelopeReceipt.Accepted);
+
+        _metrics.Received(1).RecordEnvelopeItemDiscarded("session");
+        _sessions.ReceivedCalls().Should().BeEmpty();
     }
 }
