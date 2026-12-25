@@ -62,6 +62,12 @@ public static class EndpointCases
         new("POST api/issues/{issueId:int}/external-links", Caller.Member, s => $"api/issues/{s.SecondIssueId}/external-links", s => new CreateExternalIssueLinkRequest(s.TrackerConfigId)),
         InProject("DELETE", "/external-links/{id:int}", Caller.Member, id: s => s.ExternalLinkId),
 
+        // Cron jobs
+        InProject("GET", "/monitors", Caller.Member),
+        InProject("GET", "/monitors/{id:int}", Caller.Member, id: s => s.MonitorId),
+        InProject("GET", "/monitors/{id:int}/check-ins", Caller.Member, id: s => s.MonitorId),
+        InProject("DELETE", "/monitors/{id:int}", Caller.TeamAdmin, id: s => s.MonitorId),
+
         // Events
         InProject("GET", "/events", Caller.Member),
         InProject("GET", "/events/activity", Caller.Member),

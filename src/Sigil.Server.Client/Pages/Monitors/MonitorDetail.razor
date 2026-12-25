@@ -1,0 +1,147 @@
+@page "/projects/{ProjectId:int}/monitors/{MonitorId:int}"
+@attribute [Authorize]
+@using Sigil.Application.Authorization
+@using Sigil.Application.Models.Monitors
+@using Sigil.Server.Client.Services
+@inject ICronMonitorService MonitorService
+@inject AccessDirectory Access
+@inject ActionRunner Actions
+@inject NavigationManager Navigation
+
+<PageTitle>@(_monitor?.Slug ?? "Cron job") — Sigil</PageTitle>
+
+@if (_failed)
+{
+    <LoadError Message="Could not load this cron job." Retry="LoadAsync" />
+}
+else if (_notFound)
+{
+    <div class="panel">
+        <EmptyState Icon="calendar-clock" Title="Cron job not found" Description="It may have been deleted.">
+            <a href="/projects/@ProjectId/monitors" class="btn btn-sm">All cron jobs</a>
+        </EmptyState>
+    </div>
+}
+else if (_monitor is null || _runs is null)
+{
+    <SkeletonRows Count="6" />
+}
+else
+{
+    <PageHeader Title="@_monitor.Slug" ProjectId="ProjectId" Parents="@([new("Cron jobs", $"/projects/{ProjectId}/monitors")])">
+        @if (_canManage)
+        {
+            <button type="button" class="btn btn-sm" @onclick="DeleteAsync"><Icon Name="trash-2" />Delete</button>
+        }
+    </PageHeader>
+
+    @if (_monitor.Schedule is null)
+    {
+        <div class="alert mb-5"><Icon Name="info" /><span>This job reports no schedule, so Sigil only notices failed runs. Add the schedule to its monitor configuration in the SDK to be told about missed runs too.</span></div>
+    }
+    else if (_monitor.NextExpectedAt is null)
+    {
+        <div class="alert alert-warning mb-5"><Icon Name="triangle-alert" /><span>The schedule <code>@_monitor.Schedule</code> could not be read, so Sigil cannot notice missed runs.</span></div>
+    }
+
+    <dl class="panel grid grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-4 px-4 py-4 mb-5">
+        <div>
+            <dt class="text-muted">Status</dt>
+            <dd>
+                <span class="tint" style="--tint: @CronMonitorText.StatusColor(_monitor.Status)">@CronMonitorText.Status(_monitor.Status)</span>
+                @if (_monitor.FailingSince is { } since)
+                {
+                    <span class="text-muted">since <RelativeTime Value="since" /></span>
+                }
+            </dd>
+        </div>
+        <div><dt class="text-muted">Environment</dt><dd class="break-words">@_monitor.Environment</dd></div>
+        <div><dt class="text-muted">Schedule</dt><dd class="break-words">@CronMonitorText.Schedule(_monitor)</dd></div>
+        <div><dt class="text-muted">Next run</dt><dd>@(_monitor.NextExpectedAt is { } next ? $"{next:yyyy-MM-dd HH:mm} UTC" : "Unknown")</dd></div>
+        <div><dt class="text-muted">May start late by</dt><dd>@Minutes(_monitor.MarginMinutes)</dd></div>
+        <div><dt class="text-muted">May run for</dt><dd>@Minutes(_monitor.MaxRuntimeMinutes)</dd></div>
+        <div><dt class="text-muted">Failing after</dt><dd>@Runs(_monitor.FailureThreshold, "failed")</dd></div>
+        <div><dt class="text-muted">OK again after</dt><dd>@Runs(_monitor.RecoveryThreshold, "successful")</dd></div>
+    </dl>
+
+    <div class="panel overflow-x-auto">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Run</th>
+                    <th>Started (UTC)</th>
+                    <th class="text-right max-sm:hidden">Duration</th>
+                    <th class="max-md:hidden w-full">Release</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var run in _runs.Items)
+                {
+                    <tr @key="run.Id">
+                        <td class="whitespace-nowrap">
+                            <span class="tint" style="--tint: @CronMonitorText.RunColor(run.Status)">@CronMonitorText.Run(run.Status)</span>
+                            @if (run.IsLate)
+                            {
+                                <span class="tint" style="--tint: var(--color-warning)" title="@($"Expected at {run.ExpectedAt:yyyy-MM-dd HH:mm} UTC")">late</span>
+                            }
+                        </td>
+                        <td class="whitespace-nowrap">@run.StartedAt.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                        <td class="text-right whitespace-nowrap max-sm:hidden">@(run.DurationSeconds is { } seconds ? CronMonitorText.Duration(seconds) : "—")</td>
+                        <td class="font-mono break-all max-md:hidden">@run.Release</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <Pagination Page="Page" TotalCount="_runs.TotalCount" PageSize="PageSize" />
+}
+
+@code {
+    private const int PageSize = 50;
+
+    [Parameter] public int ProjectId { get; set; }
+    [Parameter] public int MonitorId { get; set; }
+    [SupplyParameterFromQuery(Name = "page")] public int Page { get; set; } = 1;
+
+    private CronMonitorResponse? _monitor;
+    private PagedResponse<CronCheckInResponse>? _runs;
+    private bool _canManage;
+    private bool _failed;
+    private bool _notFound;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        Page = Math.Max(1, Page);
+        _canManage = (await Access.GetAsync()).OnProject(ProjectId, SigilPermissions.CanManageProject);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _failed = _notFound = false;
+        try
+        {
+            var monitor = MonitorService.GetMonitorAsync(ProjectId, MonitorId);
+            var runs = MonitorService.GetCheckInsAsync(ProjectId, MonitorId, Page, PageSize);
+            await Task.WhenAll(monitor, runs);
+            _monitor = monitor.Result;
+            _runs = runs.Result;
+            _notFound = _monitor is null;
+        }
+        catch (HttpRequestException) { _failed = true; }
+    }
+
+    private async Task DeleteAsync()
+    {
+        var deleted = await Actions.ConfirmAndRunAsync(
+            new ConfirmRequest("Delete this cron job?", $"The history of {_monitor!.Slug} in {_monitor.Environment} is deleted. The job appears again if it still reports its runs.", "Delete job"),
+            () => MonitorService.DeleteAsync(ProjectId, MonitorId),
+            "The cron job was not deleted. Try again.",
+            "Cron job deleted.");
+        if (deleted) Navigation.NavigateTo($"/projects/{ProjectId}/monitors");
+    }
+
+    private static string Minutes(int minutes) => minutes == 1 ? "1 minute" : $"{minutes:N0} minutes";
+    private static string Runs(int count, string kind) => count == 1 ? $"1 {kind} run" : $"{count:N0} {kind} runs in a row";
+}

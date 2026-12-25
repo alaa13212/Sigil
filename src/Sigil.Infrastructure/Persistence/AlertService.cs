@@ -106,6 +106,16 @@ internal class AlertService(
 
         if (rule is null) throw new InvalidOperationException($"Alert rule {ruleId} not found.");
 
+        var sender = GetSender(rule.AlertChannel!.Type);
+        var baseUrl = GetBaseUrl();
+        if (rule.Trigger == AlertTrigger.MonitorFailure)
+        {
+            var now = dateTime.UtcNow;
+            var fakeMonitor = new CronMonitor { ProjectId = rule.ProjectId, Project = rule.Project, Slug = "test-job", Environment = "production" };
+            await sender.SendAsync(rule, fakeMonitor, new CronCheckIn { Status = CheckInStatus.Missed, StartedAt = now, ExpectedAt = now }, $"{baseUrl}/projects/{rule.ProjectId}/monitors");
+            return;
+        }
+
         var fakeIssue = new Issue
         {
             Id = 0,
@@ -121,8 +131,6 @@ internal class AlertService(
             LastSeen = dateTime.UtcNow
         };
 
-        var sender = GetSender(rule.AlertChannel!.Type);
-        var baseUrl = GetBaseUrl();
         await sender.SendAsync(rule, fakeIssue, $"{baseUrl}/projects/{rule.ProjectId}/issues/0");
     }
 
@@ -169,6 +177,18 @@ internal class AlertService(
 
             if (reached)
                 await FireAsync(rule, issue);
+        }
+    }
+
+    public async Task EvaluateMonitorAsync(CronMonitor monitor, CronCheckIn failure)
+    {
+        monitor.Project ??= await dbContext.Projects.AsNoTracking().FirstAsync(p => p.Id == monitor.ProjectId);
+        var url = $"{GetBaseUrl()}/projects/{monitor.ProjectId}/monitors/{monitor.Id}";
+        foreach (var rule in await GetEnabledRulesAsync(monitor.ProjectId, AlertTrigger.MonitorFailure))
+        {
+            if (HasConditions(rule) && !rule.Conditions!.Any(c => c.Value.Equals(monitor.Environment, StringComparison.OrdinalIgnoreCase))) continue;
+
+            await FireAsync(rule, new AlertHistory { AlertRuleId = rule.Id, MonitorId = monitor.Id }, sender => sender.SendAsync(rule, monitor, failure, url));
         }
     }
 
@@ -222,6 +242,7 @@ internal class AlertService(
             .Where(h => h.AlertRule!.ProjectId == projectId)
             .Include(h => h.AlertRule)
             .Include(h => h.Issue)
+            .Include(h => h.Monitor)
             .OrderByDescending(h => h.FiredAt);
 
         var total = await query.CountAsync();
@@ -235,7 +256,9 @@ internal class AlertService(
             IssueTitle.Display(h.Issue?.Title, h.Issue?.SuggestedEventMessage),
             h.FiredAt,
             h.Status,
-            h.ErrorMessage)).ToList();
+            h.ErrorMessage,
+            h.MonitorId,
+            h.Monitor?.Slug)).ToList();
 
         return new PagedResponse<AlertHistoryResponse>(responses, total, page, pageSize);
     }
@@ -250,54 +273,59 @@ internal class AlertService(
     /// <summary>Rules with one of the triggers that the severity of the issue is high enough for.</summary>
     private async Task<List<AlertRule>> GetEnabledRulesAsync(Issue issue, params AlertTrigger[] triggers)
     {
-        var rules = await dbContext.AlertRules
-            .Include(r => r.AlertChannel)
-            .Where(r => r.ProjectId == issue.ProjectId && r.Enabled && triggers.Contains(r.Trigger))
-            .OrderBy(r => r.Id)
-            .ToListAsync();
+        var rules = await GetEnabledRulesAsync(issue.ProjectId, triggers);
         return rules.Where(r => r.MinSeverity is not { } minimum || issue.Level.IsAtLeast(minimum)).ToList();
     }
 
-    private async Task FireAsync(AlertRule rule, Issue issue)
+    private Task<List<AlertRule>> GetEnabledRulesAsync(int projectId, params AlertTrigger[] triggers) =>
+        dbContext.AlertRules.AsNoTracking()
+            .Include(r => r.AlertChannel)
+            .Where(r => r.ProjectId == projectId && r.Enabled && triggers.Contains(r.Trigger))
+            .OrderBy(r => r.Id)
+            .ToListAsync();
+
+    private Task FireAsync(AlertRule rule, Issue issue)
+    {
+        var issueUrl = issue.Id > 0 ? $"{GetBaseUrl()}/projects/{issue.ProjectId}/issues/{issue.Id}" : "";
+        return FireAsync(rule, new AlertHistory { AlertRuleId = rule.Id, IssueId = issue.Id > 0 ? issue.Id : null }, sender => sender.SendAsync(rule, issue, issueUrl));
+    }
+
+    /// <summary>Sends an alert, unless the rule sent one about the same subject lately.</summary>
+    /// <param name="entry">Names the rule and the subject. It is stored with the result.</param>
+    private async Task FireAsync(AlertRule rule, AlertHistory entry, Func<IAlertSender, Task<bool>> send)
     {
         // Cooldown check. Alerts that were held back must not prolong it, or a steady issue would stay silent for good
         var cutoff = dateTime.UtcNow - rule.CooldownPeriod;
         var recentFire = await dbContext.AlertHistory
-            .AnyAsync(h => h.AlertRuleId == rule.Id && h.IssueId == issue.Id && h.FiredAt >= cutoff
+            .AnyAsync(h => h.AlertRuleId == rule.Id && h.IssueId == entry.IssueId && h.MonitorId == entry.MonitorId && h.FiredAt >= cutoff
                            && h.Status != AlertDeliveryStatus.Throttled);
 
         if (recentFire)
         {
-            await RecordAsync(rule, issue, AlertDeliveryStatus.Throttled, null);
+            await RecordAsync(entry, AlertDeliveryStatus.Throttled, null);
             return;
         }
 
-        var baseUrl = GetBaseUrl();
-        var issueUrl = issue.Id > 0 ? $"{baseUrl}/projects/{issue.ProjectId}/issues/{issue.Id}" : "";
         var sender = GetSender(rule.AlertChannel!.Type);
 
         try
         {
-            var success = await sender.SendAsync(rule, issue, issueUrl);
-            await RecordAsync(rule, issue, success ? AlertDeliveryStatus.Sent : AlertDeliveryStatus.Failed,
+            var success = await send(sender);
+            await RecordAsync(entry, success ? AlertDeliveryStatus.Sent : AlertDeliveryStatus.Failed,
                 success ? null : "Sender returned failure.");
         }
         catch (Exception ex)
         {
-            await RecordAsync(rule, issue, AlertDeliveryStatus.Failed, ex.Message);
+            await RecordAsync(entry, AlertDeliveryStatus.Failed, ex.Message);
         }
     }
 
-    private async Task RecordAsync(AlertRule rule, Issue issue, AlertDeliveryStatus status, string? error)
+    private async Task RecordAsync(AlertHistory entry, AlertDeliveryStatus status, string? error)
     {
-        dbContext.AlertHistory.Add(new AlertHistory
-        {
-            AlertRuleId = rule.Id,
-            IssueId = issue.Id > 0 ? issue.Id : null,
-            FiredAt = dateTime.UtcNow,
-            Status = status,
-            ErrorMessage = error
-        });
+        entry.FiredAt = dateTime.UtcNow;
+        entry.Status = status;
+        entry.ErrorMessage = error;
+        dbContext.AlertHistory.Add(entry);
         await dbContext.SaveChangesAsync();
     }
 

@@ -16,8 +16,8 @@ public enum EnvelopeReceipt
 
 /// <summary>
 /// Sorts the items of a received envelope by type. Events wait in the database for their digestion, sessions are
-/// added to the totals of their release, and items Sigil has no use for are counted and dropped. Only events take a share
-/// of the event limit.
+/// added to the totals of their release, runs of scheduled jobs go to their monitor, and items Sigil has no use for are
+/// counted and dropped. Only events take a share of the event limit.
 /// </summary>
 public class EnvelopeReceiver(
     IEventIngestionWorker eventIngestion,
@@ -26,6 +26,7 @@ public class EnvelopeReceiver(
     ISigilMetrics metrics,
     IIngestionLossRecorder losses,
     ISessionRecorder sessions,
+    ICheckInRecorder checkIns,
     IDateTime dateTime)
 {
     public EnvelopeReceipt Receive(int projectId, ReadOnlyMemory<byte> body)
@@ -43,7 +44,7 @@ public class EnvelopeReceiver(
 
         foreach (var item in envelope.Items.Where(i => i.Type != EnvelopeItemTypes.Event))
         {
-            if (!TryRecordSessions(projectId, item))
+            if (!TryRecord(projectId, item))
                 metrics.RecordEnvelopeItemDiscarded(item.Type);
         }
 
@@ -51,14 +52,28 @@ public class EnvelopeReceiver(
         return events.Count == 0 ? EnvelopeReceipt.Accepted : ReceiveEvent(projectId, WriteEvents(envelope.Header, events));
     }
 
-    private bool TryRecordSessions(int projectId, EnvelopeItem item)
+    /// <summary>Hands an item other than an event to the code for its type, if there is any and it can be read.</summary>
+    private bool TryRecord(int projectId, EnvelopeItem item)
     {
-        if (item.Type is not (EnvelopeItemTypes.Session or EnvelopeItemTypes.Sessions)) return false;
-
         try
         {
-            sessions.Record(projectId, SessionUpdate.Read(item));
-            return true;
+            switch (item.Type)
+            {
+                case EnvelopeItemTypes.Session or EnvelopeItemTypes.Sessions:
+                    sessions.Record(projectId, SessionUpdate.Read(item));
+                    return true;
+
+                case EnvelopeItemTypes.CheckIn:
+                    return checkIns.Record(projectId, CheckInUpdate.Read(item));
+
+                case EnvelopeItemTypes.ClientReport:
+                    foreach (var (reason, count) in ClientReport.ReadLostEvents(item))
+                        losses.Record(projectId, reason, count);
+                    return true;
+
+                default:
+                    return false;
+            }
         }
         catch (JsonException)
         {

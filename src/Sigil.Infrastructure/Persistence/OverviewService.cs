@@ -18,12 +18,17 @@ internal class OverviewService(SigilDbContext dbContext, IProjectAccessService p
         var losses = await dbContext.IngestionLosses
             .Where(l => l.ProjectId == projectId && l.Hour >= since)
             .GroupBy(l => l.Reason)
-            .Select(g => new { Reason = g.Key, Count = g.Sum(l => l.Count) })
-            .ToDictionaryAsync(g => g.Reason, g => g.Count);
+            .Select(g => new { Reason = g.Key, Count = g.Sum(l => (long)l.Count) })
+            .ToDictionaryAsync(g => g.Reason, g => (int)Math.Min(g.Count, int.MaxValue));
 
         return new IngestionProblems(failed,
             losses.GetValueOrDefault(IngestionLossReason.RateLimited),
-            losses.GetValueOrDefault(IngestionLossReason.QueueFull) + losses.GetValueOrDefault(IngestionLossReason.NotStorable));
+            losses.GetValueOrDefault(IngestionLossReason.QueueFull) + losses.GetValueOrDefault(IngestionLossReason.NotStorable),
+            new SdkLosses(
+                losses.GetValueOrDefault(IngestionLossReason.SdkRateLimited),
+                losses.GetValueOrDefault(IngestionLossReason.SdkNotSent),
+                losses.GetValueOrDefault(IngestionLossReason.SdkOverflow),
+                losses.GetValueOrDefault(IngestionLossReason.SdkOther)));
     }
 
     public async Task<List<TeamProjectOverview>> GetTeamProjectsAsync(int teamId, int days = 7)
@@ -90,11 +95,11 @@ internal class OverviewService(SigilDbContext dbContext, IProjectAccessService p
             .Select(g => new { g.Key.ProjectId, g.Key.IsRecent, Events = g.Sum(b => b.Count) })
             .ToListAsync();
 
-        // Sessions still arrive, so the project is connected and has no errors
+        // Sessions or reports of scheduled jobs still arrive, so the project is connected and has no errors
         var inUse = await dbContext.ReleaseSessions
             .Where(s => projectIds.Contains(s.Release!.ProjectId) && s.Hour >= silentSince)
             .Select(s => s.Release!.ProjectId)
-            .Distinct()
+            .Union(dbContext.CronMonitors.Where(m => projectIds.Contains(m.ProjectId) && m.LastCheckInAt >= silentSince).Select(m => m.ProjectId))
             .ToListAsync();
 
         return days

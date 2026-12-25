@@ -41,6 +41,7 @@ public sealed record Scene
     public required int ExternalLinkId { get; init; }
     public required int RepositoryId { get; init; }
     public required int ProviderId { get; init; }
+    public required int MonitorId { get; init; }
     public required int SourceMapId { get; init; }
 
     public static async Task<Scene> CreateAsync(SigilHost host, int teamId)
@@ -118,6 +119,7 @@ public sealed record Scene
             Marker = marker,
             IssueId = issue.Id,
             SecondIssueId = second.Id,
+            MonitorId = (await AddAsync(new CronMonitor { ProjectId = project.Id, Slug = "job", Environment = "production", CreatedAt = now })).Id,
             EventId = @event.Id,
             ReleaseId = release.Id,
             MergeSetId = mergeSet.Id,

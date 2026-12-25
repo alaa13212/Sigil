@@ -26,6 +26,8 @@ Open **http://localhost:8080** and complete the setup wizard to create your admi
 - **Message normalization**: Customized regex rules to strip dynamic values (UUIDs, IPs, numbers, hashes) for consistent issue grouping
 - **Multi-level LRU caching**: Projects, Releases, Issues, Tags, EventUsers cached to reduce a database load
 - **Release health**: sessions reported by the SDKs are added to hourly totals per release and environment; no single session is stored
+- **Cron monitoring**: scheduled jobs that report through the SDK (`Sentry.withMonitor`, `captureCheckIn`) appear by themselves, with the schedule the SDK sends. Sigil notices runs that fail, start late, never start or never end
+- **SDK losses**: events an SDK dropped before sending, as its client reports count them, are listed with the other ingestion problems of the project
 - **Two-phase pipeline**: envelopes are buffered and written in batches, then digested asynchronously into issues, buckets and tag aggregates
 - **Crash-safe**: raw envelopes are retained and can be replayed through re-ingestion if processing fails
 - **Failure visibility**: a digestion monitor groups the envelopes that failed to process by error, and retries them per group
@@ -52,13 +54,14 @@ Open **http://localhost:8080** and complete the setup wizard to create your admi
 ### Alerting
 
 - **Channels**: Slack and generic webhook
-- **Six trigger types**:
+- **Seven trigger types**:
   - `NewIssue` — first occurrence of a new issue
   - `IssueRegression` — a resolved issue starts receiving events again, or an ignored one reaches its limit
   - `ThresholdExceeded` — an issue exceeds N events within a time window
   - `NewHighSeverity` — a new issue at or above a minimum severity
   - `UsersAffected` — an issue affects N different users within a time window
   - `EventIncrease` — an issue has N percent more events than in the period before, or at the same time a day or a week earlier, with a minimum event count
+  - `MonitorFailure` — a scheduled job fails, does not start in time or does not finish
 - **Conditions** per rule on the environment or any other tag, such as production only. A rule for new issues then fires when an issue first reaches production, even if it is known from staging
 - Ignored issues send no alerts
 - **Minimum severity** gate and **cooldown period** per rule, so a flapping issue does not spam a channel

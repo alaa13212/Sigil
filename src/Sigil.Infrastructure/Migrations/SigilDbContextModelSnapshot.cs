@@ -19,7 +19,7 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225042812_AddIssueCameBackAt";
+    public override string LastMigrationId => "20261225044025_AddCronMonitors";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -209,6 +209,9 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
                 b.Property<int?>("IssueId")
                     .HasColumnType("integer");
 
+                b.Property<int?>("MonitorId")
+                    .HasColumnType("integer");
+
                 b.Property<int>("Status")
                     .HasColumnType("integer");
 
@@ -219,6 +222,8 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("FiredAt");
 
                 b.HasIndex("IssueId");
+
+                b.HasIndex("MonitorId");
 
                 b.ToTable("AlertHistory");
             });
@@ -476,6 +481,130 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
                     .IsDescending(false, false, true);
 
                 b.ToTable("Events");
+            });
+
+        modelBuilder.Entity("Sigil.Domain.Entities.CronCheckIn", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<Guid?>("CheckInId")
+                    .HasColumnType("uuid");
+
+                b.Property<double?>("DurationSeconds")
+                    .HasColumnType("double precision");
+
+                b.Property<DateTime?>("ExpectedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTime?>("FinishedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<bool>("IsLate")
+                    .HasColumnType("boolean");
+
+                b.Property<int>("MonitorId")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Release")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)");
+
+                b.Property<DateTime>("StartedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("Status")
+                    .HasColumnType("integer");
+
+                b.HasKey("Id");
+
+                b.HasIndex("StartedAt")
+                    .HasDatabaseName("IX_CronCheckIns_Running")
+                    .HasFilter("\"Status\" = 0");
+
+                b.HasIndex("MonitorId", "CheckInId");
+
+                b.HasIndex("MonitorId", "StartedAt");
+
+                b.ToTable("CronCheckIns");
+            });
+
+        modelBuilder.Entity("Sigil.Domain.Entities.CronMonitor", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Environment")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)");
+
+                b.Property<DateTime?>("FailingSince")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("FailureThreshold")
+                    .HasColumnType("integer");
+
+                b.Property<int>("FailuresInARow")
+                    .HasColumnType("integer");
+
+                b.Property<DateTime?>("LastCheckInAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("MarginMinutes")
+                    .HasColumnType("integer");
+
+                b.Property<int>("MaxRuntimeMinutes")
+                    .HasColumnType("integer");
+
+                b.Property<DateTime?>("NextExpectedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("ProjectId")
+                    .HasColumnType("integer");
+
+                b.Property<int>("RecoveryThreshold")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Schedule")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)");
+
+                b.Property<int>("ScheduleType")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Slug")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)");
+
+                b.Property<int>("Status")
+                    .HasColumnType("integer");
+
+                b.Property<int>("SuccessesInARow")
+                    .HasColumnType("integer");
+
+                b.Property<string>("TimeZone")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("NextExpectedAt");
+
+                b.HasIndex("ProjectId", "Slug", "Environment")
+                    .IsUnique();
+
+                b.ToTable("CronMonitors");
             });
 
         modelBuilder.Entity("Sigil.Domain.Entities.DigestBatchMetric", b =>
@@ -2006,9 +2135,16 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("IssueId")
                     .OnDelete(DeleteBehavior.SetNull);
 
+                b.HasOne("Sigil.Domain.Entities.CronMonitor", "Monitor")
+                    .WithMany()
+                    .HasForeignKey("MonitorId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
                 b.Navigation("AlertRule");
 
                 b.Navigation("Issue");
+
+                b.Navigation("Monitor");
             });
 
         modelBuilder.Entity("Sigil.Domain.Entities.AlertRule", b =>
@@ -2081,6 +2217,28 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Release");
 
                 b.Navigation("User");
+            });
+
+        modelBuilder.Entity("Sigil.Domain.Entities.CronCheckIn", b =>
+            {
+                b.HasOne("Sigil.Domain.Entities.CronMonitor", "Monitor")
+                    .WithMany("CheckIns")
+                    .HasForeignKey("MonitorId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Monitor");
+            });
+
+        modelBuilder.Entity("Sigil.Domain.Entities.CronMonitor", b =>
+            {
+                b.HasOne("Sigil.Domain.Entities.Project", "Project")
+                    .WithMany()
+                    .HasForeignKey("ProjectId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Project");
             });
 
         modelBuilder.Entity("Sigil.Domain.Entities.DigestBatchMetric", b =>
@@ -2567,6 +2725,11 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("Sigil.Domain.Entities.CapturedEvent", b =>
             {
                 b.Navigation("StackFrames");
+            });
+
+        modelBuilder.Entity("Sigil.Domain.Entities.CronMonitor", b =>
+            {
+                b.Navigation("CheckIns");
             });
 
         modelBuilder.Entity("Sigil.Domain.Entities.EventUser", b =>

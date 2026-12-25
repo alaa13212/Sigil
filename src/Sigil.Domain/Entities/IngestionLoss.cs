@@ -2,7 +2,7 @@ using Sigil.Domain.Enums;
 
 namespace Sigil.Domain.Entities;
 
-/// <summary>Requests of a project that were turned away within one hour, for one reason.</summary>
+/// <summary>Requests of a project that were turned away within one hour, or events its SDKs dropped, for one reason.</summary>
 public class IngestionLoss
 {
     public int ProjectId { get; set; }

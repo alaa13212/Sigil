@@ -20,6 +20,7 @@ public class EnvelopeReceiverTests
     private readonly ISigilMetrics _metrics = Substitute.For<ISigilMetrics>();
     private readonly IIngestionLossRecorder _losses = Substitute.For<IIngestionLossRecorder>();
     private readonly ISessionRecorder _sessions = Substitute.For<ISessionRecorder>();
+    private readonly ICheckInRecorder _checkIns = Substitute.For<ICheckInRecorder>();
     private readonly EnvelopeReceiver _receiver;
 
     public EnvelopeReceiverTests()
@@ -29,7 +30,7 @@ public class EnvelopeReceiverTests
         _projectConfig.RateLimitMaxEventsPerWindow(1).Returns(5);
         _limiter.TryAcquire(1, 5).Returns(true);
         _worker.TryEnqueue(Arg.Any<IngestionJobItem>()).Returns(true);
-        _receiver = new EnvelopeReceiver(_worker, _limiter, _projectConfig, _metrics, _losses, _sessions, clock);
+        _receiver = new EnvelopeReceiver(_worker, _limiter, _projectConfig, _metrics, _losses, _sessions, _checkIns, clock);
     }
 
     private EnvelopeReceipt Receive(params object[] parts) =>
@@ -104,6 +105,25 @@ public class EnvelopeReceiverTests
 
         _sessions.Received(1).Record(1, Arg.Is<IReadOnlyList<SessionUpdate>>(u => u.Single().Release == "app@1"));
         _metrics.DidNotReceiveWithAnyArgs().RecordEnvelopeItemDiscarded(default!);
+    }
+
+    [Fact]
+    public void Receive_RecordsCheckIns()
+    {
+        _checkIns.Record(1, Arg.Any<CheckInUpdate>()).Returns(true);
+
+        Receive(Header, "{\"type\":\"check_in\"}\n{\"monitor_slug\":\"nightly\",\"status\":\"ok\"}\n").Should().Be(EnvelopeReceipt.Accepted);
+
+        _checkIns.Received(1).Record(1, Arg.Is<CheckInUpdate>(u => u.Slug == "nightly"));
+        _metrics.DidNotReceiveWithAnyArgs().RecordEnvelopeItemDiscarded(default!);
+    }
+
+    [Fact]
+    public void Receive_RecordsWhatTheSdkLost()
+    {
+        Receive(Header, "{\"type\":\"client_report\"}\n{\"discarded_events\":[{\"reason\":\"network_error\",\"category\":\"error\",\"quantity\":7}]}\n");
+
+        _losses.Received(1).Record(1, IngestionLossReason.SdkNotSent, 7);
     }
 
     [Fact]

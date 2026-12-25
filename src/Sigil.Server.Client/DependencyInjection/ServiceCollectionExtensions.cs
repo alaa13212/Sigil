@@ -31,6 +31,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IAutoTagService, ApiAutoTagService>();
         services.AddScoped<INormalizationRuleService, ApiNormalizationRuleService>();
         services.AddScoped<IReleaseHealthService, ApiReleaseHealthService>();
+        services.AddScoped<ICronMonitorService, ApiCronMonitorService>();
         services.AddScoped<IBadgeService, ApiBadgeService>();
         services.AddScoped<ISearchService, ApiSearchService>();
         services.AddScoped<IStackTraceFilterService, ApiStackTraceFilterService>();

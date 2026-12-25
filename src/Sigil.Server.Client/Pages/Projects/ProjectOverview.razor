@@ -11,6 +11,7 @@
 @inject IReleaseHealthService ReleaseHealthService
 @inject IRecommendationService RecommendationService
 @inject IOverviewService OverviewService
+@inject ICronMonitorService MonitorService
 @inject ProjectDirectory Projects
 @inject NavigationManager Navigation
 
@@ -175,9 +176,10 @@ else
             var counts = await IssueService.GetStatusCountsAsync(projectId, new IssueQueryParams());
             if (projectId != ProjectId) return;
 
-            // An application without errors still reports its sessions
+            // An application without errors still reports its sessions and scheduled jobs
             _awaitingFirstEvent = counts.Total == 0 &&
-                (await ReleaseHealthService.GetReleaseHealthAsync(projectId, 1, MarkedReleases)).Items.All(r => r.Health is null);
+                (await ReleaseHealthService.GetReleaseHealthAsync(projectId, 1, MarkedReleases)).Items.All(r => r.Health is null) &&
+                (await MonitorService.GetMonitorsAsync(projectId)).Count == 0;
             if (projectId != ProjectId) return;
 
             _openIssues = counts.For(IssueStatus.Open);

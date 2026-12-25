@@ -122,6 +122,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IAlertEvaluationService>(sp => sp.GetRequiredService<AlertService>());
         services.AddScoped<IAlertChannelService, AlertChannelService>();
         services.AddScoped<IReleaseHealthService, ReleaseHealthService>();
+        services.AddScoped<CronMonitorTracker>();
+        services.AddScoped<ICronMonitorService, CronMonitorService>();
         services.AddScoped<IRecommendationService, RecommendationService>();
         services.AddSingleton<IProjectConfigService, ProjectConfigService>();
         services.AddSingleton<IAsyncStartupInitializer>(sp => (IAsyncStartupInitializer) sp.GetRequiredService<IProjectConfigService>());
@@ -225,6 +227,10 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IWorker>(UseExisting<PostDigestionWorker>);
 
         services.AddSingleton<IWorker, IgnoreExpiryWorker>();
+
+        services.AddSingleton<CronMonitorWorker>();
+        services.AddSingleton<ICheckInRecorder>(UseExisting<CronMonitorWorker>);
+        services.AddSingleton<IWorker>(UseExisting<CronMonitorWorker>);
 
         services.AddSingleton<RecommendationAnalysisWorker>();
         services.AddSingleton<IWorker>(UseExisting<RecommendationAnalysisWorker>);

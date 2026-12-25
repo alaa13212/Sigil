@@ -111,6 +111,8 @@ internal class RetentionWorker(IServiceProvider services, IAppConfigService appC
         await dbContext.ReleaseSessions.Where(s => s.Release!.ProjectId == projectId && s.Hour < cutoff).ExecuteDeleteAsync(ct);
         await dbContext.ReleaseUsers.Where(u => u.Release!.ProjectId == projectId && u.LastSeenAt < cutoff).ExecuteDeleteAsync(ct);
 
+        await dbContext.CronCheckIns.Where(c => c.Monitor!.ProjectId == projectId && c.StartedAt < cutoff).ExecuteDeleteAsync(ct);
+
         // Stryker disable once Equality,Negate,Statement,String : logging guard; observational only
         if (deleted > 0)
             logger.LogInformation("Deleted {Count} events older than {Days} days for project {ProjectId}", deleted, maxAgeDays, projectId);

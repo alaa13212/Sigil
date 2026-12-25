@@ -24,4 +24,7 @@ public interface IAlertEvaluationService
 
     /// <summary>Fires the rules that count events or affected users.</summary>
     Task EvaluateFrequencyAsync(Issue issue);
+
+    /// <summary>Fires the rules for scheduled jobs after a run that failed, or that did not start or end in time.</summary>
+    Task EvaluateMonitorAsync(CronMonitor monitor, CronCheckIn failure);
 }
