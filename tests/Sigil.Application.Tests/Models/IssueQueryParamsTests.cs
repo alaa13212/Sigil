@@ -32,7 +32,6 @@ public class IssueQueryParamsTests
         query.Priority.Should().BeNull();
         query.Level.Should().BeNull();
         query.Search.Should().BeNull();
-        query.AssignedToId.Should().BeNull();
         query.SortBy.Should().Be(Sigil.Domain.Enums.IssueSortBy.LastSeen);
         query.Page.Should().Be(1);
         query.PageSize.Should().Be(50);

@@ -176,66 +176,6 @@ public class IssueSearchGrammarTests(TestDatabaseFixture fixture)
         result.Items.Select(i => i.Id).Should().BeEquivalentTo([matching.Id]);
     }
 
-    // ── is:assigned / is:unassigned ──────────────────────────────────────────
-
-    [Fact]
-    public async Task GetSummaries_AssignedToken_OnlyReturnsAssignedIssues()
-    {
-        await using var ctx = Ctx();
-        var project = await TestHelper.CreateProjectAsync(ctx);
-        var user = await TestHelper.CreateUserAsync(ctx);
-        var assigned = await TestHelper.CreateIssueAsync(ctx, project.Id);
-        var unassigned = await TestHelper.CreateIssueAsync(ctx, project.Id);
-        assigned.AssignedToId = user.Id;
-        await ctx.SaveChangesAsync();
-
-        var result = await Create(ctx).GetIssueSummariesAsync(project.Id,
-            new IssueQueryParams { Search = "is:assigned" });
-
-        result.Items.Select(i => i.Id).Should().BeEquivalentTo([assigned.Id]);
-        result.Items.Should().NotContain(i => i.Id == unassigned.Id);
-    }
-
-    [Fact]
-    public async Task GetSummaries_UnassignedToken_OnlyReturnsIssuesWithoutAnAssignee()
-    {
-        await using var ctx = Ctx();
-        var project = await TestHelper.CreateProjectAsync(ctx);
-        var user = await TestHelper.CreateUserAsync(ctx);
-        var assigned = await TestHelper.CreateIssueAsync(ctx, project.Id);
-        var unassigned = await TestHelper.CreateIssueAsync(ctx, project.Id);
-        assigned.AssignedToId = user.Id;
-        await ctx.SaveChangesAsync();
-
-        var result = await Create(ctx).GetIssueSummariesAsync(project.Id,
-            new IssueQueryParams { Search = "is:unassigned" });
-
-        result.Items.Select(i => i.Id).Should().BeEquivalentTo([unassigned.Id]);
-        result.Items.Should().NotContain(i => i.Id == assigned.Id);
-    }
-
-    [Fact]
-    public async Task GetSummaries_MineToken_OnlyReturnsIssuesOfTheViewer()
-    {
-        await using var ctx = Ctx();
-        var project = await TestHelper.CreateProjectAsync(ctx);
-        var viewer = await TestHelper.CreateUserAsync(ctx);
-        var colleague = await TestHelper.CreateUserAsync(ctx);
-        var mine = await TestHelper.CreateIssueAsync(ctx, project.Id);
-        var theirs = await TestHelper.CreateIssueAsync(ctx, project.Id);
-        await TestHelper.CreateIssueAsync(ctx, project.Id);
-        mine.AssignedToId = viewer.Id;
-        theirs.AssignedToId = colleague.Id;
-        await ctx.SaveChangesAsync();
-
-        var service = Create(ctx);
-        var result = await service.GetIssueSummariesAsync(project.Id, new IssueQueryParams { Search = "is:mine", ViewerUserId = viewer.Id });
-        var anonymous = await service.GetIssueSummariesAsync(project.Id, new IssueQueryParams { Search = "is:mine" });
-
-        result.Items.Select(i => i.Id).Should().BeEquivalentTo([mine.Id]);
-        anonymous.Items.Should().BeEmpty();
-    }
-
     // ── Status counts ────────────────────────────────────────────────────────
 
     [Fact]
@@ -250,13 +190,13 @@ public class IssueSearchGrammarTests(TestDatabaseFixture fixture)
             var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
             issue.Status = status;
         }
-        var assigned = await TestHelper.CreateIssueAsync(ctx, project.Id);
-        assigned.Status = IssueStatus.Ignored;
-        assigned.AssignedToId = user.Id;
+        var viewed = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        viewed.Status = IssueStatus.Ignored;
+        ctx.UserIssueStates.Add(new UserIssueState { UserId = user.Id, IssueId = viewed.Id, LastViewedAt = DateTime.UtcNow.AddDays(1) });
         await ctx.SaveChangesAsync();
 
         var counts = await Create(ctx).GetStatusCountsAsync(project.Id,
-            new IssueQueryParams { Status = IssueStatus.Open, Search = "is:unassigned" });
+            new IssueQueryParams { Status = IssueStatus.Open, Search = "is:unviewed", ViewerUserId = user.Id });
 
         counts.For(IssueStatus.Open).Should().Be(2);
         counts.For(IssueStatus.Resolved).Should().Be(1);
@@ -373,26 +313,6 @@ public class IssueSearchGrammarTests(TestDatabaseFixture fixture)
         await TestHelper.CreateEventAsync(ctx, other.Id, foreign.Id, userId: user.UniqueIdentifier);
 
         (await Create(ctx).GetAffectedUserCountsAsync(project.Id, [foreign.Id])).Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task GetSummaries_AssignmentToken_AppliesTogetherWithAReleaseToken()
-    {
-        await using var ctx = Ctx();
-        var project = await TestHelper.CreateProjectAsync(ctx);
-        var user = await TestHelper.CreateUserAsync(ctx);
-        var release = await TestHelper.CreateReleaseAsync(ctx, project.Id, UniqueRelease());
-        var unassigned = await TestHelper.CreateIssueAsync(ctx, project.Id);
-        var assigned = await TestHelper.CreateIssueAsync(ctx, project.Id);
-        await TestHelper.CreateEventAsync(ctx, project.Id, unassigned.Id, releaseId: release.Id);
-        await TestHelper.CreateEventAsync(ctx, project.Id, assigned.Id, releaseId: release.Id);
-        assigned.AssignedToId = user.Id;
-        await ctx.SaveChangesAsync();
-
-        var result = await Create(ctx).GetIssueSummariesAsync(project.Id,
-            new IssueQueryParams { Search = $"is:unassigned release:{release.RawName}" });
-
-        result.Items.Select(i => i.Id).Should().BeEquivalentTo([unassigned.Id]);
     }
 
     // ── is:bookmarked ────────────────────────────────────────────────────────

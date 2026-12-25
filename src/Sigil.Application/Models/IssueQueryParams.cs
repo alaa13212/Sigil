@@ -13,7 +13,6 @@ public record IssueQueryParams
     public Priority? Priority { get; init; }
     public Severity? Level { get; init; }
     public string? Search { get; init; }
-    public Guid? AssignedToId { get; init; }
     public IssueSortBy SortBy { get; init; } = IssueSortBy.LastSeen;
     public bool SortDescending { get; init; } = true;
     public int Page { get; init; } = 1;

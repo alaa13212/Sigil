@@ -1,13 +1,11 @@
-@using Sigil.Application.Authorization
 @using Sigil.Application.Models.Issues
 @using Sigil.Application.Models.IssueTrackers
-@using Sigil.Application.Models.Projects
+@using Sigil.Application.Services
 @using Sigil.Domain
 @using Sigil.Server.Client.Services
 @inject IIssueTrackerService IssueTrackerService
 @inject ITagValueFormatter TagValueFormatter
 @inject ActionRunner Actions
-@inject AccessDirectory Access
 
 <aside class="space-y-4 min-w-0" aria-label="Issue details">
     <section class="panel px-4 py-3">
@@ -29,23 +27,6 @@
                         }
                     </ChildContent>
                 </Menu>
-            </dd>
-
-            <dt class="text-muted">Owner</dt>
-            <dd class="justify-self-end -mr-2 max-w-full">
-                <AssigneeMenu ProjectId="Issue.ProjectId" AssigneeId="Issue.AssignedToId" CurrentUserId="CurrentUserId" Disabled="Saving"
-                              Assigned="AssigneeChanged" AlignEnd="true" TriggerClass="btn btn-ghost btn-sm font-normal px-2 max-w-full flex-nowrap">
-                    @if (Issue.AssignedToName is { } name)
-                    {
-                        <Avatar Name="@name" Class="size-5 text-[0.5625rem]" />
-                        <span class="truncate">@name</span>
-                    }
-                    else
-                    {
-                        <span class="text-muted">Assign someone</span>
-                    }
-                    <Icon Name="chevrons-up-down" Class="size-3 text-muted" />
-                </AssigneeMenu>
             </dd>
 
             <dt class="text-muted">Events</dt>
@@ -88,51 +69,33 @@
         }
     </section>
 
-    @if (_trackerError)
-    {
-        <div class="panel px-4 py-3 flex items-center justify-between gap-2">
-            <span class="text-error">Could not load linked issues.</span>
-            <button type="button" class="btn btn-xs" @onclick="LoadTrackerConfigsAsync">Retry</button>
-        </div>
-    }
-    @if (CanCreateTicket || Issue.ExternalLinks?.Count > 0)
+    @if (Issue.ExternalLinks is { Count: > 0 } links)
     {
         <section class="panel px-4 py-3">
-            <div class="flex items-center justify-between mb-1 min-h-6">
-                <h2 class="font-semibold">Linked tickets</h2>
-                @if (CanCreateTicket)
+            <h2 class="font-semibold mb-1">Linked tickets</h2>
+            <ul class="space-y-1">
+                @foreach (var link in links)
                 {
-                    <Menu TriggerClass="btn btn-xs btn-ghost -mr-2" AlignEnd="true">
-                        <Trigger><Icon Name="plus" Class="size-3.5" />Create</Trigger>
-                        <ChildContent>
-                            @foreach (var config in _trackerConfigs)
-                            {
-                                <MenuItem OnClick="() => OpenCreateTaskModal(config)">@config.TrackerType</MenuItem>
-                            }
-                        </ChildContent>
-                    </Menu>
+                    <li class="flex items-center gap-2">
+                        <TicketLink Link="link" Class="truncate font-medium hover:underline underline-offset-4 mr-auto" />
+                        @if (CanEdit)
+                        {
+                            <button type="button" class="btn btn-ghost btn-xs btn-square" aria-label="Unlink @TicketLabel.For(link)" title="Unlink" @onclick="() => UnlinkAsync(link)"><Icon Name="x" Class="size-3.5" /></button>
+                        }
+                    </li>
                 }
-            </div>
-            @if (Issue.ExternalLinks is { Count: > 0 } links)
+            </ul>
+            @foreach (var tracker in FurtherTrackers)
             {
-                <ul class="space-y-1">
-                    @foreach (var link in links)
-                    {
-                        <li class="flex items-center gap-2">
-                            <a href="@link.ExternalUrl" target="_blank" rel="noopener" class="truncate hover:underline underline-offset-4 mr-auto">@link.TrackerType @link.ExternalId</a>
-                            @if (!string.IsNullOrEmpty(link.ExternalStatus))
-                            {
-                                <span class="tint">@link.ExternalStatus</span>
-                            }
-                            <button type="button" class="btn btn-ghost btn-xs btn-square" aria-label="Unlink @link.ExternalId" title="Unlink" @onclick="() => UnlinkAsync(link)"><Icon Name="x" Class="size-3.5" /></button>
-                        </li>
-                    }
-                </ul>
+                <button type="button" class="btn btn-xs btn-ghost -ml-2 mt-1" @onclick="() => CreateTicket.InvokeAsync(tracker)"><Icon Name="plus" Class="size-3.5" />Create in @tracker.TrackerType too</button>
             }
-            else
-            {
-                <p class="text-muted">No ticket is linked to this issue.</p>
-            }
+        </section>
+    }
+    else if (CanConnectTracker)
+    {
+        <section class="panel px-4 py-3">
+            <h2 class="font-semibold mb-1">Linked tickets</h2>
+            <p class="text-muted"><a class="underline underline-offset-4" href="/projects/@Issue.ProjectId/settings/integrations">Connect a tracker</a> to turn issues into tickets.</p>
         </section>
     }
 
@@ -198,14 +161,11 @@
     }
 </aside>
 
-<CreateExternalIssueModal IsOpen="_showCreateTaskModal" Issue="Issue" TrackerConfig="_selectedTrackerConfig" OnClose="CloseCreateTaskModal" OnCreated="OnExternalIssueCreated" />
-
 @code {
     private const int MaxTagValues = 4;
     private const string TagRowClass = "flex items-center justify-between gap-3 h-6 px-2 -mx-2 rounded text-[0.8125rem]";
 
     [Parameter, EditorRequired] public IssueDetailResponse Issue { get; set; } = default!;
-    [Parameter] public Guid CurrentUserId { get; set; }
 
     /// <summary>The tags of the issue without those Sigil sets itself.</summary>
     [Parameter] public IssueTagSpread Tags { get; set; } = IssueTagSpread.Empty;
@@ -225,27 +185,28 @@
     [Parameter] public bool Saving { get; set; }
 
     [Parameter] public EventCallback<Priority> PriorityChanged { get; set; }
-    [Parameter] public EventCallback<ProjectMemberResponse?> AssigneeChanged { get; set; }
+
+    /// <summary>Whether the reader may change the issue.</summary>
+    [Parameter] public bool CanEdit { get; set; }
+
+    /// <summary>Whether to point the reader at the settings, as the project has no issue tracker yet.</summary>
+    [Parameter] public bool CanConnectTracker { get; set; }
+
     [Parameter] public EventCallback OnLinksChanged { get; set; }
 
+    /// <summary>Trackers that can take a ticket of this issue.</summary>
+    [Parameter] public IReadOnlyList<IssueTrackerConfigResponse> Trackers { get; set; } = [];
+
+    [Parameter] public EventCallback<IssueTrackerConfigResponse> CreateTicket { get; set; }
+
+    /// <summary>An issue has one ticket per tracker at most.</summary>
+    private IEnumerable<IssueTrackerConfigResponse> FurtherTrackers =>
+        CanEdit ? Trackers.Where(t => Issue.ExternalLinks?.Any(l => l.TrackerType == t.TrackerType) != true) : [];
+
     private List<IssueTagGroup> _systemTags = [];
-    private bool _trackerError;
-    private int _trackersProjectId;
-    private bool _showCreateTaskModal;
-    private IssueTrackerConfigResponse? _selectedTrackerConfig;
-    private List<IssueTrackerConfigResponse> _trackerConfigs = [];
-    private bool _isAllowedToCreate;
 
-    private bool CanCreateTicket => _isAllowedToCreate && _trackerConfigs.Count > 0;
-
-    protected override async Task OnParametersSetAsync()
-    {
+    protected override void OnParametersSet() =>
         _systemTags = Issue.Tags.Where(t => SystemTags.IsSystemTag(t.Key)).ToList();
-
-        if (_trackersProjectId == Issue.ProjectId) return;
-        _trackersProjectId = Issue.ProjectId;
-        await LoadTrackerConfigsAsync();
-    }
 
     private RenderFragment Seen(DateTime when, string? release) =>
         @<text>
@@ -265,39 +226,10 @@
         return $"background-image: linear-gradient(to right, color-mix(in oklab, var(--color-base-content) 9%, transparent) {share:F1}%, transparent {share:F1}%)";
     }
 
-    private async Task LoadTrackerConfigsAsync()
-    {
-        _trackerError = false;
-        try
-        {
-            _isAllowedToCreate = (await Access.GetAsync()).OnProject(Issue.ProjectId, SigilPermissions.CanEditIssue);
-            _trackerConfigs = await IssueTrackerService.GetConfigsAsync(Issue.ProjectId);
-        }
-        catch (Exception ex) when (ex is HttpRequestException or ArgumentException)
-        {
-            _trackerConfigs = [];
-            _trackerError = true;
-        }
-    }
-
-    private void OpenCreateTaskModal(IssueTrackerConfigResponse config)
-    {
-        _selectedTrackerConfig = config;
-        _showCreateTaskModal = true;
-    }
-
-    private void CloseCreateTaskModal() => _showCreateTaskModal = false;
-
-    private async Task OnExternalIssueCreated()
-    {
-        _showCreateTaskModal = false;
-        await OnLinksChanged.InvokeAsync();
-    }
-
     private async Task UnlinkAsync(ExternalIssueLinkResponse link)
     {
         var unlinked = await Actions.ConfirmAndRunAsync(
-            new ConfirmRequest("Unlink this ticket?", $"{link.TrackerType} {link.ExternalId} stays in the tracker, but its status is no longer shown here.", "Unlink ticket"),
+            new ConfirmRequest("Unlink this ticket?", $"{TicketLabel.For(link)} stays in {link.TrackerType}, but is no longer shown here.", "Unlink ticket"),
             () => IssueTrackerService.UnlinkAsync(Issue.ProjectId, link.Id), "The ticket was not unlinked.");
         if (unlinked)
             await OnLinksChanged.InvokeAsync();

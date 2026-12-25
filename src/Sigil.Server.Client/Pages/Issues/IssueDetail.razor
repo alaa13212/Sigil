@@ -3,7 +3,7 @@
 @using Sigil.Application.Authorization
 @using Sigil.Application.Models.Issues
 @using Sigil.Application.Models.Events
-@using Sigil.Application.Models.Projects
+@using Sigil.Application.Models.IssueTrackers
 @using Sigil.Application.Models.Shared
 @using Sigil.Domain
 @using Sigil.Application.Services
@@ -11,6 +11,7 @@
 @inject IIssueService IssueService
 @inject IBookmarkService BookmarkService
 @inject IEventService EventService
+@inject IIssueTrackerService IssueTrackerService
 @inject IReingestionService ReingestionService
 @inject IssueTriage Triage
 @inject ActionRunner Actions
@@ -106,13 +107,34 @@ else
         </div>
 
         <div class="flex flex-wrap lg:flex-nowrap lg:shrink-0 items-center gap-1.5">
+            @if (issue.ExternalLinks is { Count: > 0 } tickets)
+            {
+                <TicketLink Link="tickets[0]" Class="btn btn-sm btn-primary" ShowIcon="true" />
+            }
+            else if (canEdit && trackers is [var onlyTracker])
+            {
+                <button type="button" class="btn btn-sm btn-primary" @onclick="() => OpenTicketModal(onlyTracker)"><Icon Name="plus" />Create ticket</button>
+            }
+            else if (canEdit && trackers.Count > 1)
+            {
+                <Menu TriggerClass="btn btn-sm btn-primary" AlignEnd="true">
+                    <Trigger><Icon Name="plus" />Create ticket<Icon Name="chevron-down" /></Trigger>
+                    <ChildContent>
+                        @foreach (var tracker in trackers)
+                        {
+                            <MenuItem OnClick="() => OpenTicketModal(tracker)">@tracker.TrackerType</MenuItem>
+                        }
+                    </ChildContent>
+                </Menu>
+            }
+
             @if (issue.Status == IssueStatus.Open)
             {
                 <div class="join">
-                    <button type="button" class="btn btn-sm btn-primary join-item" data-shortcut="e" disabled="@saving" @onclick="() => ChangeStatus(IssueStatus.Resolved)">
+                    <button type="button" class="btn btn-sm @StatusButtonClass join-item" data-shortcut="e" disabled="@saving" @onclick="() => ChangeStatus(IssueStatus.Resolved)">
                         <Icon Name="check" />Resolve
                     </button>
-                    <Menu TriggerClass="btn btn-sm btn-primary btn-square join-item border-l-primary-content/25" Label="More ways to resolve" AlignEnd="true" Disabled="saving">
+                    <Menu TriggerClass="@($"btn btn-sm {StatusButtonClass} btn-square join-item {(TicketLeads ? "" : "border-l-primary-content/25")}")" Label="More ways to resolve" AlignEnd="true" Disabled="saving">
                         <Trigger><Icon Name="chevron-down" /></Trigger>
                         <ChildContent>
                             <MenuItem Icon="calendar-clock" OnClick="() => ChangeStatus(IssueStatus.ResolvedInFuture)">Resolve in next release</MenuItem>
@@ -130,7 +152,7 @@ else
             }
             else
             {
-                <button type="button" class="btn btn-sm btn-primary" disabled="@saving" @onclick="() => ChangeStatus(IssueStatus.Open)">
+                <button type="button" class="btn btn-sm @StatusButtonClass" disabled="@saving" @onclick="() => ChangeStatus(IssueStatus.Open)">
                     <Icon Name="rotate-ccw" />Reopen
                 </button>
             }
@@ -194,7 +216,7 @@ else
             }
             @if (_activeTab == Tab.Activity)
             {
-                <IssueActivityTab ProjectId="ProjectId" IssueId="IssueId" @key="activityVersion" />
+                <IssueActivityTab IssueId="IssueId" @key="activityVersion" />
             }
             @if (_activeTab == Tab.Similar)
             {
@@ -204,10 +226,12 @@ else
             }
         </div>
 
-        <IssueSidebar Issue="issue" Tags="tagSpread" ShownTags="ShownTags" CurrentUserId="currentUserId" Saving="saving" AffectedUsers="affectedUsers"
-                      PriorityChanged="ChangePriority" AssigneeChanged="ChangeAssignee" OnLinksChanged="LoadIssue" />
+        <IssueSidebar Issue="issue" Tags="tagSpread" ShownTags="ShownTags" CanEdit="canEdit" CanConnectTracker="canConnectTracker" Saving="saving" AffectedUsers="affectedUsers"
+                      PriorityChanged="ChangePriority" OnLinksChanged="LoadIssue"
+                      Trackers="trackers" CreateTicket="OpenTicketModal" />
     </div>
 
+    <CreateExternalIssueModal IsOpen="showTicketModal" Issue="issue" TrackerConfig="selectedTracker" OnClose="() => showTicketModal = false" OnCreated="OnTicketCreated" />
     <ShareModal IssueId="IssueId" IsOpen="showShareModal" OnClose="() => showShareModal = false" />
 }
 
@@ -280,6 +304,16 @@ else
     private bool reingesting;
     private bool showShareModal;
     private bool canEdit;
+    private bool canConnectTracker;
+    private int trackersProjectId;
+    private List<IssueTrackerConfigResponse> trackers = [];
+    private bool showTicketModal;
+    private IssueTrackerConfigResponse? selectedTracker;
+
+    /// <summary>Whether the ticket is the main action, which it is as soon as there is a tracker to follow the work in.</summary>
+    private bool TicketLeads => issue?.ExternalLinks is { Count: > 0 } || (canEdit && trackers.Count > 0);
+
+    private string StatusButtonClass => TicketLeads ? "" : "btn-primary";
     private IssueTagSpread tagSpread = IssueTagSpread.Empty;
     private HashSet<string> sharedTags = [];
 
@@ -338,6 +372,7 @@ else
         }
 
         canEdit = (await Access.GetAsync()).OnProject(ProjectId, SigilPermissions.CanEditIssue);
+        await LoadTrackersAsync();
         loading = true;
         breadcrumbs = [];
         navigation = null;
@@ -403,6 +438,37 @@ else
             navigation = null;
             breadcrumbs = [];
         }
+    }
+
+    private async Task LoadTrackersAsync()
+    {
+        if (trackersProjectId == ProjectId) return;
+
+        trackers = [];
+        canConnectTracker = false;
+        try
+        {
+            var configs = await IssueTrackerService.GetConfigsAsync(ProjectId);
+            trackers = configs.Where(c => c.Enabled).ToList();
+            canConnectTracker = configs.Count == 0 && (await Access.GetAsync()).OnProject(ProjectId, SigilPermissions.CanManageProject);
+            trackersProjectId = ProjectId;
+        }
+        catch (HttpRequestException)
+        {
+            Toasts.Error("Could not load the issue trackers of this project.");
+        }
+    }
+
+    private void OpenTicketModal(IssueTrackerConfigResponse tracker)
+    {
+        selectedTracker = tracker;
+        showTicketModal = true;
+    }
+
+    private async Task OnTicketCreated()
+    {
+        showTicketModal = false;
+        await LoadIssue();
     }
 
     private async Task LoadAffectedUsersAsync()
@@ -484,10 +550,6 @@ else
 
     private Task ChangePriority(Priority priority) =>
         SaveAsync(new BulkIssueActionRequest([IssueId], Priority: priority), $"set to {priority.ToString().ToLowerInvariant()} priority");
-
-    private Task ChangeAssignee(ProjectMemberResponse? member) =>
-        SaveAsync(new BulkIssueActionRequest([IssueId], AssignToUserId: member?.UserId, Unassign: member is null),
-            member is null ? "unassigned" : $"assigned to {member.Label}");
 
     private async Task SaveAsync(BulkIssueActionRequest request, string outcome, Func<Task>? undo = null)
     {

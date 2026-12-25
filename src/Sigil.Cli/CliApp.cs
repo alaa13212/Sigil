@@ -265,7 +265,7 @@ internal sealed class CliApp(CliEnvironment environment)
             ("last-seen", nameof(IssueSortBy.LastSeen)), ("first-seen", nameof(IssueSortBy.FirstSeen)), ("events", nameof(IssueSortBy.OccurrenceCount)),
             ("priority", nameof(IssueSortBy.Priority)), ("level", nameof(IssueSortBy.Level)));
 
-        var command = new Command("list", "List the issues of a project. The search also takes is:mine, is:unassigned, is:unviewed, is:bookmarked and release:<name>")
+        var command = new Command("list", "List the issues of a project. The search also takes is:unviewed, is:bookmarked and release:<name>")
         {
             _search, _project, status, _level, priority, _since, _until, sort, _ascending, _limit, _page, _json,
         };

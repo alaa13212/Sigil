@@ -35,10 +35,9 @@ public class ApiIssueTrackerService(HttpClient http) : IIssueTrackerService
         return response.IsSuccessStatusCode;
     }
 
-    public async Task<ExternalIssueLinkResponse> CreateExternalIssueAsync(int issueId, int trackerConfigId)
+    public async Task<ExternalIssueLinkResponse> CreateExternalIssueAsync(int issueId, CreateExternalIssueLinkRequest request)
     {
-        var response = await http.PostAsJsonAsync($"api/issues/{issueId}/external-links",
-            new { trackerConfigId });
+        var response = await http.PostAsJsonAsync($"api/issues/{issueId}/external-links", request);
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<ExternalIssueLinkResponse>())!;
     }

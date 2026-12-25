@@ -30,11 +30,4 @@ public class ApiIssueActivityService(HttpClient http) : IIssueActivityService
 
         return (items, response.TotalCount);
     }
-
-    public async Task<ActivityResponse> AddCommentAsync(int issueId, string message)
-    {
-        var response = await http.PostAsJsonAsync($"api/issues/{issueId}/comments", new AddCommentRequest(message));
-        response.EnsureSuccessStatusCode();
-        return (await response.Content.ReadFromJsonAsync<ActivityResponse>())!;
-    }
 }

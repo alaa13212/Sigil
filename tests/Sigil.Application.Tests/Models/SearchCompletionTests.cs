@@ -9,7 +9,7 @@ public class SearchCompletionTests
     [InlineData("bro", "", null, "bro")]
     [InlineData("timeout bro", "timeout ", null, "bro")]
     [InlineData("browser:", "", "browser", "")]
-    [InlineData("is:mine browser:Ch", "is:mine ", "browser", "Ch")]
+    [InlineData("is:unviewed browser:Ch", "is:unviewed ", "browser", "Ch")]
     [InlineData("browser:\"Mobile Sa", "", "browser", "Mobile Sa")]
     [InlineData("browser:Chrome ", "browser:Chrome ", null, "")]
     [InlineData(":x", "", null, ":x")]
@@ -22,5 +22,5 @@ public class SearchCompletionTests
 
     [Fact]
     public void WithValue_QuotesAValueWithSpaces() =>
-        SearchCompletion.At("is:mine browser:mob").WithValue("browser", "Mobile Safari").Should().Be("is:mine browser:\"Mobile Safari\" ");
+        SearchCompletion.At("is:unviewed browser:mob").WithValue("browser", "Mobile Safari").Should().Be("is:unviewed browser:\"Mobile Safari\" ");
 }

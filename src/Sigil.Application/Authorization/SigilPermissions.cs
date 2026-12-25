@@ -4,7 +4,7 @@ public static class SigilPermissions
 {
     // Project-scoped
     public const string CanViewProject = "CanViewProject";
-    public const string CanEditIssue = "CanEditIssue";         // status, assign, priority, comments
+    public const string CanEditIssue = "CanEditIssue";         // status, priority, tickets
     public const string CanDeleteIssue = "CanDeleteIssue";
     public const string CanManageProject = "CanManageProject"; // settings, filters, rules, alerts
     public const string CanDeleteProject = "CanDeleteProject";

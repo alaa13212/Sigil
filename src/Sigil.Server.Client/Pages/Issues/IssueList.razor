@@ -60,13 +60,6 @@
     </button>
 
     <div class="@(showFilters ? "basis-full flex flex-wrap gap-2 sm:contents" : "hidden sm:contents")">
-    <select class="select select-sm w-36" aria-label="Owner" value="@OwnerFilter" @onchange="OnOwnerChanged">
-        <option value="@IssueAssignmentFilter.Any">Any owner</option>
-        <option value="@IssueAssignmentFilter.Mine">Assigned to me</option>
-        <option value="@IssueAssignmentFilter.Unassigned">Unassigned</option>
-        <option value="@IssueAssignmentFilter.Assigned">Assigned</option>
-    </select>
-
     <select class="select select-sm w-36" aria-label="Severity" value="@(LevelParam?.ToString() ?? "")" @onchange="OnLevelChanged">
         <option value="">Any severity</option>
         @foreach (Severity sev in Enum.GetValues<Severity>().Reverse())
@@ -153,9 +146,6 @@ else if (Response.Items.Count == 0)
 }
 else
 {
-    // A column of dashes would only take room from the messages
-    var anyOwner = Response.Items.Any(i => i.AssignedToName is not null);
-
     <div class="panel overflow-clip transition-opacity @(loading ? "opacity-60" : "")" aria-busy="@(loading ? "true" : "false")">
         @if (selectedIds.Count > 0)
         {
@@ -171,9 +161,6 @@ else
                     <button type="button" class="btn btn-sm btn-primary" disabled="@updating" data-shortcut="e" @onclick="() => ChangeStatus(IssueStatus.Resolved)"><Icon Name="check" />Resolve</button>
                     <button type="button" class="btn btn-sm btn-ghost" disabled="@updating" data-shortcut="i" @onclick="() => ChangeStatus(IssueStatus.Ignored)"><Icon Name="eye-off" />Ignore</button>
                 }
-                <AssigneeMenu ProjectId="ProjectId" CurrentUserId="currentUserId" Assigned="ChangeAssignee" Disabled="updating" TriggerClass="btn btn-sm btn-ghost">
-                    <Icon Name="user" />Assign
-                </AssigneeMenu>
                 <Menu TriggerClass="btn btn-sm btn-ghost" Disabled="updating">
                     <Trigger><Icon Name="flame" />Priority</Trigger>
                     <ChildContent>
@@ -195,10 +182,6 @@ else
                 <col class="w-16 max-lg:hidden" />
                 <col class="w-23 max-sm:hidden" />
                 <col class="w-22 max-xl:hidden" />
-                @if (anyOwner)
-                {
-                    <col class="w-16 max-md:hidden" />
-                }
             </colgroup>
             <thead class="@(selectedIds.Count > 0 ? "sr-only" : "")">
                 <tr>
@@ -209,10 +192,6 @@ else
                     <th class="text-right max-lg:hidden" title="Distinct users in the stored events">Users</th>
                     @SortHeader("Last seen", IssueSortBy.LastSeen, "max-sm:hidden")
                     @SortHeader("Priority", IssueSortBy.Priority, "max-xl:hidden")
-                    @if (anyOwner)
-                    {
-                        <th class="max-md:hidden">Owner</th>
-                    }
                 </tr>
             </thead>
             <tbody>
@@ -267,6 +246,10 @@ else
                                 {
                                     <span class="tint" style="--tint: @(tagKey == SystemTags.Regression ? "var(--color-error)" : "var(--color-warning)")">@tagKey[SystemTags.Prefix.Length..]</span>
                                 }
+                                @foreach (var link in issue.ExternalLinks ?? [])
+                                {
+                                    <TicketLink Link="link" Class="relative z-2 shrink-0 tint hover:underline underline-offset-4" />
+                                }
                                 <span class="sm:hidden"><RelativeTime Value="issue.LastSeen" /></span>
                                 @if (!string.IsNullOrEmpty(issue.Culprit))
                                 {
@@ -300,19 +283,6 @@ else
                         </td>
                         <td class="max-sm:hidden text-muted"><RelativeTime Value="issue.LastSeen" /></td>
                         <td class="max-xl:hidden"><PriorityLabel Value="issue.Priority" /></td>
-                        @if (anyOwner)
-                        {
-                            <td class="max-md:hidden">
-                                @if (issue.AssignedToName is { } assignee)
-                                {
-                                    <span title="@assignee"><Avatar Name="@assignee" /><span class="sr-only">@assignee</span></span>
-                                }
-                                else
-                                {
-                                    <span class="text-muted" title="Unassigned">—</span>
-                                }
-                            </td>
-                        }
                     </tr>
                 }
             </tbody>
@@ -395,8 +365,6 @@ else
         _ when Enum.TryParse<IssueStatus>(StatusParam, out var parsed) => parsed,
         _ => DefaultStatus,
     };
-
-    private IssueAssignmentFilter OwnerFilter => IssueSearchParser.ParseCriteria(SearchParam).Assignment;
 
     private IssueSortBy Sort => SortParam ?? IssueSortBy.LastSeen;
 
@@ -624,15 +592,6 @@ else
         !string.IsNullOrWhiteSpace(SearchParam) || LevelParam is not null || BookmarkedParam is true ||
         SinceParam is not null || UntilParam is not null;
 
-    private void OnOwnerChanged(ChangeEventArgs e)
-    {
-        if (!Enum.TryParse<IssueAssignmentFilter>(e.Value?.ToString(), out var owner)) return;
-
-        var next = IssueSearchParser.WithAssignment(SearchParam, owner);
-        SearchParam = string.IsNullOrWhiteSpace(next) ? null : next;
-        NavigateToFilters();
-    }
-
     private void SetStatusFilter(IssueStatus? status)
     {
         StatusParam = status?.ToString() ?? AllStatuses;
@@ -832,10 +791,6 @@ else
 
     private Task ChangePriority(Priority priority) =>
         ApplyToSelection(ids => new BulkIssueActionRequest(ids, Priority: priority), $"set to {priority.ToString().ToLowerInvariant()} priority");
-
-    private Task ChangeAssignee(ProjectMemberResponse? member) =>
-        ApplyToSelection(ids => new BulkIssueActionRequest(ids, AssignToUserId: member?.UserId, Unassign: member is null),
-            member is null ? "unassigned" : $"assigned to {member.Label}");
 
     private async Task ApplyToSelection(Func<List<int>, BulkIssueActionRequest> createRequest, string outcome, Func<Task>? undo = null)
     {

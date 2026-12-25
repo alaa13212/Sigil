@@ -166,28 +166,41 @@ public class IssueTrackerSyncWorkerTests(TestDatabaseFixture fixture)
         link.ExternalStatus.Should().Be("closed");
     }
 
-    // ── No two-way sync → links not synced ───────────────────────────────────
+    // ── No two-way sync → only the shown status is refreshed ─────────────────
 
     [Fact]
-    public async Task SyncAll_TwoWaySyncDisabled_SkipsLinks()
+    public async Task SyncAll_TwoWaySyncDisabled_RefreshesTheStatusAndLeavesTheIssueAlone()
     {
         await using var ctx = Ctx();
         var project = await TestHelper.CreateProjectAsync(ctx);
         var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
-        issue.Status = IssueStatus.Open;
-        await ctx.SaveChangesAsync();
-
-        await CreateConfigAsync(ctx, project.Id, twoWaySync: false);  // two-way sync OFF
+        await CreateConfigAsync(ctx, project.Id, twoWaySync: false);
         await CreateLinkAsync(ctx, issue.Id, externalStatus: "open");
+        var client = MockClient("closed", isCompleted: true);
 
-        var client = Substitute.For<IIssueTrackerClient>();
-        client.TrackerType.Returns(TrackerType.GitHub);
+        await InvokeSyncAllAsync(CreateWorker(client));
 
-        var worker = CreateWorker(client);
-        await InvokeSyncAllAsync(worker);
+        await using var verify = Ctx();
+        verify.ExternalIssueLinks.First(l => l.IssueId == issue.Id).ExternalStatus.Should().Be("closed");
+        verify.Issues.First(i => i.Id == issue.Id).Status.Should().Be(IssueStatus.Open);
+    }
 
-        // Client should never be called because TwoWaySync=false filters out the link
-        await client.DidNotReceive().GetStatusAsync(Arg.Any<TrackerConfig>(), Arg.Any<string>());
+    [Fact]
+    public async Task SyncAll_TwoWaySyncDisabled_LeavesTheTicketOfAResolvedIssueAlone()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        issue.Status = IssueStatus.Resolved;
+        await ctx.SaveChangesAsync();
+        await CreateConfigAsync(ctx, project.Id, twoWaySync: false);
+        await CreateLinkAsync(ctx, issue.Id, externalId: "untouched");
+        var client = MockClient("open", isCompleted: false);
+
+        await InvokeSyncAllAsync(CreateWorker(client));
+
+        await client.DidNotReceive().GetStatusAsync(Arg.Any<TrackerConfig>(), "untouched");
+        await client.DidNotReceive().CloseIssueAsync(Arg.Any<TrackerConfig>(), "untouched");
     }
 
     // ── Config disabled → links not synced ───────────────────────────────────

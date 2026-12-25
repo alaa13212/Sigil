@@ -97,7 +97,6 @@
         (IssueInboxView.Active, "Most active", "Open issues with the most events in the last 24 hours", "No open issue received events in the last 24 hours."),
         (IssueInboxView.New, "New", "Open issues first seen in the last 7 days", "No new issues in the last 7 days."),
         (IssueInboxView.Regressed, "Regressed", "Issues that came back after they were resolved", "No resolved issue has come back."),
-        (IssueInboxView.Mine, "Assigned to me", "Open issues you own", "No open issue is assigned to you."),
     ];
 
     private IssueInboxView _view = IssueInboxView.Active;
@@ -134,7 +133,7 @@
         _loading = true;
         try
         {
-            var inbox = await InboxService.GetInboxAsync(view, Guid.Empty, _limit);
+            var inbox = await InboxService.GetInboxAsync(view, _limit);
             if (view != _view) return; // another view was chosen meanwhile
 
             _inbox = inbox;

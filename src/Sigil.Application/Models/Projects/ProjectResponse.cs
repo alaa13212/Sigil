@@ -26,13 +26,6 @@ public record ProjectOverviewResponse(
     int OpenIssueCount,
     DateTime? LastEventAt);
 
-/// <summary>A user who can see a project, and so can be given one of its issues.</summary>
-public record ProjectMemberResponse(Guid UserId, string? DisplayName, string? Email)
-{
-    /// <summary>Display name, or the email address for a user who has not set one.</summary>
-    public string Label => string.IsNullOrWhiteSpace(DisplayName) ? Email ?? "Unknown user" : DisplayName;
-}
-
 public record CreateProjectRequest(string Name, Platform Platform, int? TeamId = null);
 
 public record UpdateProjectRequest(string Name);

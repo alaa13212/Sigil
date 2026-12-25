@@ -13,7 +13,7 @@ internal class IssueInboxService(SigilDbContext dbContext, IProjectAccessService
     private static readonly TimeSpan ActiveWindow = TimeSpan.FromHours(24);
     private static readonly TimeSpan NewWindow = TimeSpan.FromDays(7);
 
-    public async Task<IssueInboxResponse> GetInboxAsync(IssueInboxView view, Guid userId, int limit)
+    public async Task<IssueInboxResponse> GetInboxAsync(IssueInboxView view, int limit)
     {
         var visible = await projectAccess.GetVisibleProjectIdsAsync();
         if (visible.Count == 0) return new IssueInboxResponse([], []);
@@ -22,10 +22,10 @@ internal class IssueInboxService(SigilDbContext dbContext, IProjectAccessService
 
         var counts = new Dictionary<IssueInboxView, int>();
         foreach (var candidate in Enum.GetValues<IssueInboxView>())
-            counts[candidate] = await Matching(candidate, visible, userId, activeSince).CountAsync();
+            counts[candidate] = await Matching(candidate, visible, activeSince).CountAsync();
 
         // The primary issue of a merge set stands for the events of the whole set
-        var rows = Matching(view, visible, userId, activeSince).Select(i => new
+        var rows = Matching(view, visible, activeSince).Select(i => new
         {
             i.Id,
             i.ProjectId,
@@ -60,7 +60,7 @@ internal class IssueInboxService(SigilDbContext dbContext, IProjectAccessService
             counts);
     }
 
-    private IQueryable<Issue> Matching(IssueInboxView view, List<int> projectIds, Guid userId, DateTime activeSince)
+    private IQueryable<Issue> Matching(IssueInboxView view, List<int> projectIds, DateTime activeSince)
     {
         var open = dbContext.Issues
             .Where(i => projectIds.Contains(i.ProjectId) && i.Status == IssueStatus.Open)
@@ -72,8 +72,7 @@ internal class IssueInboxService(SigilDbContext dbContext, IProjectAccessService
             IssueInboxView.Active => open.Where(i => dbContext.EventBuckets.Any(b => b.BucketStart >= activeSince &&
                 (b.IssueId == i.Id || (i.MergeSetId != null && b.Issue!.MergeSetId == i.MergeSetId)))),
             IssueInboxView.New => open.Where(i => (i.MergeSet != null ? i.MergeSet.FirstSeen : i.FirstSeen) >= newSince),
-            IssueInboxView.Regressed => open.Where(i => i.Tags.Any(t => t.TagValue!.TagKey!.Key == SystemTags.Regression)),
-            _ => open.Where(i => i.AssignedToId == userId),
+            _ => open.Where(i => i.Tags.Any(t => t.TagValue!.TagKey!.Key == SystemTags.Regression)),
         };
     }
 }

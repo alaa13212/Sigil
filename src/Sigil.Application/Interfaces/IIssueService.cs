@@ -33,7 +33,6 @@ public interface IIssueService
 
     // Mutations
     Task<Issue> UpdateIssueStatusAsync(int issueId, IssueStatus status, Guid? userId = null, bool ignoreFutureEvents = false);
-    Task<Issue> AssignIssueAsync(int issueId, Guid? assignToUserId, Guid? actionByUserId = null);
     Task<Issue> UpdateIssuePriorityAsync(int issueId, Priority priority, Guid? userId = null);
     Task<bool> DeleteIssueAsync(int issueId);
 
@@ -42,7 +41,7 @@ public interface IIssueService
     /// The batch is rejected as a whole when any issue is not in the project.
     /// </summary>
     /// <exception cref="InvalidOperationException">
-    /// The batch is empty or too large, names no action or several, or names an assignee who cannot see the project.
+    /// The batch is empty or too large, or names no action or several.
     /// </exception>
     Task<int> BulkUpdateIssuesAsync(int projectId, BulkIssueActionRequest request, Guid userId);
 

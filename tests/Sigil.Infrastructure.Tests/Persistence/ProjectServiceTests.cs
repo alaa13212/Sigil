@@ -331,21 +331,4 @@ public class ProjectServiceTests(TestDatabaseFixture fixture)
         overview.OpenIssueCount.Should().Be(1);
         overview.LastEventAt.Should().Be(lastEventAt);
     }
-
-    [Fact]
-    public async Task GetProjectMembers_ReturnsTeamMembersAndAdministratorsOnly()
-    {
-        await using var context = CreateContext();
-        var service = CreateService(context, new StubProjectAccessService());
-        var project = await TestHelper.CreateProjectAsync(context);
-        var member = await TestHelper.CreateUserAsync(context);
-        var admin = await TestHelper.CreateUserAsync(context);
-        var outsider = await TestHelper.CreateUserAsync(context);
-        await TestHelper.AddToNewTeamAsync(context, project, member);
-        await TestHelper.MakeAdminAsync(context, admin);
-
-        var ids = (await service.GetProjectMembersAsync(project.Id)).Select(m => m.UserId).ToList();
-
-        ids.Should().Contain([member.Id, admin.Id]).And.NotContain(outsider.Id);
-    }
 }

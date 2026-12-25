@@ -84,7 +84,7 @@ internal class IssueTrackerService(
         catch { return false; }
     }
 
-    public async Task<ExternalIssueLinkResponse> CreateExternalIssueAsync(int issueId, int trackerConfigId)
+    public async Task<ExternalIssueLinkResponse> CreateExternalIssueAsync(int issueId, CreateExternalIssueLinkRequest request)
     {
         var issue = await dbContext.Issues
             .Select(i => new { i.Id, i.Title, i.ProjectId })
@@ -92,25 +92,25 @@ internal class IssueTrackerService(
             ?? throw new InvalidOperationException($"Issue {issueId} not found.");
 
         var trackerConfig = await dbContext.IssueTrackerConfigs
-            .FirstOrDefaultAsync(c => c.Id == trackerConfigId && c.ProjectId == issue.ProjectId)
-            ?? throw new InvalidOperationException($"Tracker config {trackerConfigId} not found.");
+            .FirstOrDefaultAsync(c => c.Id == request.TrackerConfigId && c.ProjectId == issue.ProjectId)
+            ?? throw new InvalidOperationException($"Tracker config {request.TrackerConfigId} not found.");
 
         // Before the tracker is asked, as a second ticket could not be stored
         if (await dbContext.ExternalIssueLinks.AnyAsync(l => l.IssueId == issueId && l.TrackerType == trackerConfig.TrackerType))
             throw new InvalidOperationException($"This issue already has a ticket in {trackerConfig.TrackerType}.");
 
-        var title = IssueTitle.WithoutPlaceholders(issue.Title);
+        var title = NullIfBlank(request.Title) ?? IssueTitle.WithoutPlaceholders(issue.Title);
         var issueUrl = $"{(appConfigService.HostUrl ?? "").TrimEnd('/')}/projects/{issue.ProjectId}/issues/{issueId}";
 
         var client = GetClient(trackerConfig.TrackerType);
         var config = new TrackerConfig(trackerConfig.TrackerType, tokenEncryption.Decrypt(trackerConfig.EncryptedConfig));
 
-        var request = new CreateExternalIssueRequest(
+        var ticket = new CreateExternalIssueRequest(
             title ?? $"Issue #{issueId}",
-            $"Issue reported in Sigil: {title}",
+            NullIfBlank(request.Description) ?? $"Issue reported in Sigil: {title}",
             issueUrl);
 
-        var result = await client.CreateIssueAsync(config, request);
+        var result = await client.CreateIssueAsync(config, ticket);
 
         var link = new ExternalIssueLink
         {
@@ -142,6 +142,8 @@ internal class IssueTrackerService(
         var deleted = await dbContext.ExternalIssueLinks.Where(l => l.Id == linkId && l.Issue!.ProjectId == projectId).ExecuteDeleteAsync();
         return deleted > 0;
     }
+
+    private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     private IIssueTrackerClient GetClient(TrackerType type) =>
         clients.FirstOrDefault(c => c.TrackerType == type)

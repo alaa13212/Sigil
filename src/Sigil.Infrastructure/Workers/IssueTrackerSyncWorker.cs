@@ -48,12 +48,13 @@ internal class IssueTrackerSyncWorker(
         var tokenEncryption = scope.ServiceProvider.GetRequiredService<TokenEncryptionService>();
         var clients = scope.ServiceProvider.GetRequiredService<IEnumerable<IIssueTrackerClient>>();
 
+        // Without two-way sync only the shown status is refreshed, which nobody looks up for a closed issue
         var links = await dbContext.ExternalIssueLinks
             .Include(l => l.Issue)
             .Where(l => dbContext.IssueTrackerConfigs
                 .Any(c => c.ProjectId == l.Issue!.ProjectId &&
                           c.TrackerType == l.TrackerType &&
-                          c.TwoWaySync &&
+                          (c.TwoWaySync || l.Issue.Status == Domain.Enums.IssueStatus.Open) &&
                           c.Enabled))
             .ToListAsync(ct);
 
@@ -80,7 +81,7 @@ internal class IssueTrackerSyncWorker(
                     or Domain.Enums.IssueStatus.Ignored;
 
                 // Sigil → external: if Sigil issue is resolved but external is still open, close it
-                if (sigilResolved && !status.IsCompleted)
+                if (config.TwoWaySync && sigilResolved && !status.IsCompleted)
                 {
                     await client.CloseIssueAsync(trackerConfig, link.ExternalId);
                     // Re-fetch status after closing
@@ -92,7 +93,7 @@ internal class IssueTrackerSyncWorker(
                 link.ExternalStatus = status.Status;
                 link.LastSyncedAt = dateTime.UtcNow;
 
-                if (changed && status.IsCompleted && link.Issue?.Status == Domain.Enums.IssueStatus.Open)
+                if (config.TwoWaySync && changed && status.IsCompleted && link.Issue?.Status == Domain.Enums.IssueStatus.Open)
                 {
                     link.Issue.Status = Domain.Enums.IssueStatus.Resolved;
                     dbContext.Issues.Update(link.Issue);
