@@ -19,7 +19,7 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225040831_AddAlertConditionsAndIgnoreUntil";
+    public override string LastMigrationId => "20261225042812_AddIssueCameBackAt";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -874,6 +874,9 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer");
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<DateTime?>("CameBackAt")
+                    .HasColumnType("timestamp with time zone");
 
                 b.Property<string>("Culprit")
                     .HasMaxLength(8192)

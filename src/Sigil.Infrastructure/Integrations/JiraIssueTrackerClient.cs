@@ -60,7 +60,12 @@ internal class JiraIssueTrackerClient(IHttpClientFactory httpClientFactory)
         return new ExternalIssueStatus(externalId, status, isDone);
     }
 
-    public async Task<bool> CloseIssueAsync(TrackerConfig config, string externalId)
+    public Task<bool> CloseIssueAsync(TrackerConfig config, string externalId) => MoveAsync(config, externalId, "done");
+
+    public Task<bool> ReopenIssueAsync(TrackerConfig config, string externalId) => MoveAsync(config, externalId, "new", "indeterminate");
+
+    /// <summary>Moves a ticket to a status of the first category that its workflow leads to.</summary>
+    private async Task<bool> MoveAsync(TrackerConfig config, string externalId, params string[] categories)
     {
         var cfg = ParseConfig<JiraTrackerConfig>(config.DecryptedConfigJson);
         using var http = CreateHttpClient(cfg);
@@ -70,10 +75,12 @@ internal class JiraIssueTrackerClient(IHttpClientFactory httpClientFactory)
         if (!transitionsResponse.IsSuccessStatusCode) return false;
 
         var transitions = await transitionsResponse.Content.ReadFromJsonAsync<JiraTransitionsResponse>(CamelCaseOptions);
-        var doneTransition = transitions?.Transitions?.FirstOrDefault(t => t.To?.StatusCategory?.Key == "done");
-        if (doneTransition == null) return false;
+        var transition = categories
+            .Select(category => transitions?.Transitions?.FirstOrDefault(t => t.To?.StatusCategory?.Key == category))
+            .FirstOrDefault(t => t is not null);
+        if (transition == null) return false;
 
-        var body = new { transition = new { id = doneTransition.Id } };
+        var body = new { transition = new { id = transition.Id } };
         var response = await http.PostAsJsonAsync(
             $"{cfg.BaseUrl.TrimEnd('/')}/rest/api/3/issue/{externalId}/transitions", body, CamelCaseOptions);
         return response.IsSuccessStatusCode;

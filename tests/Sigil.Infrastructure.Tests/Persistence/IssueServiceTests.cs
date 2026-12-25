@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models;
 using Sigil.Application.Models.IssueTrackers;
@@ -1070,6 +1071,42 @@ public class IssueServiceTests(TestDatabaseFixture fixture)
         updated!.Status.Should().Be(IssueStatus.Open);
         updated.ResolvedAt.Should().BeNull();
         updated.ResolvedById.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task CompleteReopening_OpensMergedIssues_AndLogsAll()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var issues = new List<Issue>();
+        for (var i = 0; i < 3; i++)
+        {
+            var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
+            issue.Status = IssueStatus.Resolved;
+            issue.ResolvedAt = DateTime.UtcNow;
+            issues.Add(issue);
+        }
+        var mergeSet = new MergeSet { ProjectId = project.Id, PrimaryIssueId = issues[1].Id, CreatedAt = DateTime.UtcNow };
+        ctx.MergeSets.Add(mergeSet);
+        await ctx.SaveChangesAsync();
+        issues[0].MergeSetId = issues[1].MergeSetId = mergeSet.Id;
+        issues[0].Status = IssueStatus.Open;
+        issues[0].ResolvedAt = null;
+        issues[0].CameBackAt = DateTime.UtcNow;
+        await ctx.SaveChangesAsync();
+        var cache = MissCache();
+
+        await Create(ctx, cache, activityLogger: new IssueActivityService(ctx, StubDateTime())).CompleteReopeningAsync([issues[0]]);
+
+        await using var verify = Ctx();
+        var merged = await verify.Issues.Include(i => i.Activities).SingleAsync(i => i.Id == issues[1].Id);
+        merged.Status.Should().Be(IssueStatus.Open);
+        merged.ResolvedAt.Should().BeNull();
+        merged.CameBackAt.Should().NotBeNull();
+        merged.Activities.Should().ContainSingle(a => a.Action == IssueActivityAction.Unresolved);
+        (await verify.IssueActivities.CountAsync(a => a.IssueId == issues[0].Id)).Should().Be(1);
+        (await verify.Issues.SingleAsync(i => i.Id == issues[2].Id)).Status.Should().Be(IssueStatus.Resolved);
+        cache.Received().InvalidateAll();
     }
 
     [Fact]

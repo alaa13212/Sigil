@@ -141,11 +141,12 @@ internal class AlertService(
         }
     }
 
-    public async Task EvaluateRegressionAsync(Issue issue, EventIdRange? newEvents = null)
+    public async Task EvaluateRegressionAsync(Issue issue, bool cameBack = true, EventIdRange? newEvents = null)
     {
         foreach (var rule in await GetEnabledRulesAsync(issue, AlertTrigger.IssueRegression))
         {
-            if (!HasConditions(rule) || await MatchesAsync(rule, issue, newEvents))
+            // The event that opened the issue may not meet the conditions, while a later one does
+            if (HasConditions(rule) ? await IsFirstMatchAsync(rule, issue, newEvents, issue.CameBackAt) : cameBack)
                 await FireAsync(rule, issue);
         }
     }
@@ -206,8 +207,10 @@ internal class AlertService(
     private async Task<bool> MatchesAsync(AlertRule rule, Issue issue, EventIdRange? newEvents) =>
         newEvents is not null && await EventsOf(rule, issue).AnyAsync(e => e.Id >= newEvents.First && e.Id <= newEvents.Last);
 
-    private async Task<bool> IsFirstMatchAsync(AlertRule rule, Issue issue, EventIdRange? newEvents) =>
-        await MatchesAsync(rule, issue, newEvents) && !await EventsOf(rule, issue).AnyAsync(e => e.Id < newEvents!.First);
+    /// <summary>Whether the new events are the first to meet the conditions, of all events or of those received since a time.</summary>
+    private async Task<bool> IsFirstMatchAsync(AlertRule rule, Issue issue, EventIdRange? newEvents, DateTime? since = null) =>
+        await MatchesAsync(rule, issue, newEvents) &&
+        !await EventsOf(rule, issue).AnyAsync(e => e.Id < newEvents!.First && (since == null || e.ReceivedAt >= since));
 
     #endregion
 

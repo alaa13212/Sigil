@@ -53,9 +53,18 @@ internal class PostDigestionWorker(
         await UpdateSearchColumnsAsync(work.IssueIds, dbContext, ct);
         await UpdateEventBucketsAsync(work.BucketIncrements, dbContext, ct);
         await RefreshMergeSetAggregates(issues, scope.ServiceProvider);
-        var reopened = await scope.ServiceProvider.GetRequiredService<IssueIgnoreLimits>().ReopenReachedAsync(work.IssueIds, ct);
-        foreach (var issue in issues.Where(i => reopened.Contains(i.Id)))
-            issue.Status = IssueStatus.Open;
+        var reopened = await scope.ServiceProvider.GetRequiredService<IssueIgnoreLimits>().ReopenReachedAsync(work.IssueIds, work.NewEvents, ct);
+        if (reopened.Count > 0)
+        {
+            var cameBackAt = await dbContext.Issues.Where(i => reopened.Contains(i.Id))
+                .Select(i => new { i.Id, i.CameBackAt })
+                .ToDictionaryAsync(i => i.Id, i => i.CameBackAt, ct);
+            foreach (var issue in issues.Where(i => cameBackAt.ContainsKey(i.Id)))
+            {
+                issue.Status = IssueStatus.Open;
+                issue.CameBackAt = cameBackAt[issue.Id];
+            }
+        }
         await FireIssueAlerts(work, issues, reopened, scope.ServiceProvider);
         await LogPriorityChangesAsync(work.PriorityChanges, scope.ServiceProvider);
     }
@@ -142,8 +151,9 @@ internal class PostDigestionWorker(
             var newEvents = work.NewEvents.GetValueOrDefault(issue.Id);
             var isNew = work.NewIssueIds.Contains(issue.Id);
             await alertEvaluator.EvaluateNewIssueAsync(issue, isNew, newEvents);
-            if (!isNew && (work.RegressionIssueIds.Contains(issue.Id) || reopened.Contains(issue.Id)))
-                await alertEvaluator.EvaluateRegressionAsync(issue, newEvents);
+            var cameBack = !isNew && (work.RegressionIssueIds.Contains(issue.Id) || reopened.Contains(issue.Id));
+            if (cameBack || issue.CameBackAt.HasValue)
+                await alertEvaluator.EvaluateRegressionAsync(issue, cameBack, newEvents);
 
             await alertEvaluator.EvaluateFrequencyAsync(issue);
         }

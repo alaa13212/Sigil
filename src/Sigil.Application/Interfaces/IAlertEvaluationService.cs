@@ -14,9 +14,13 @@ public interface IAlertEvaluationService
     /// <param name="newEvents">Events that just arrived. Rules with conditions need them.</param>
     Task EvaluateNewIssueAsync(Issue issue, bool isNew = true, EventIdRange? newEvents = null);
 
-    /// <summary>Fires the rules for issues that came back.</summary>
+    /// <summary>
+    /// Fires the rules for issues that came back. A rule with conditions fires when the first event that meets them
+    /// arrives, which can be later than the one that opened the issue.
+    /// </summary>
+    /// <param name="cameBack">Whether the events that just arrived opened the issue, rather than earlier ones.</param>
     /// <param name="newEvents">Events that just arrived. Rules with conditions need them.</param>
-    Task EvaluateRegressionAsync(Issue issue, EventIdRange? newEvents = null);
+    Task EvaluateRegressionAsync(Issue issue, bool cameBack = true, EventIdRange? newEvents = null);
 
     /// <summary>Fires the rules that count events or affected users.</summary>
     Task EvaluateFrequencyAsync(Issue issue);

@@ -87,6 +87,24 @@ internal class IssueService(
         return results;
     }
 
+    public async Task CompleteReopeningAsync(IReadOnlyCollection<Issue> reopened)
+    {
+        var ids = reopened.Select(i => i.Id).ToHashSet();
+        foreach (var source in reopened.Where(i => i.MergeSetId.HasValue).DistinctBy(i => i.MergeSetId))
+        {
+            var siblings = dbContext.Issues.Where(i => i.MergeSetId == source.MergeSetId && i.Id != source.Id && i.Status != IssueStatus.Open);
+            ids.UnionWith(await siblings.Select(i => i.Id).ToListAsync());
+            await siblings.ExecuteUpdateAsync(s => s.CopyStatus(source));
+        }
+
+        await activityService.LogActivitiesAsync(
+            ids.Select(id => new IssueActivityEntry(id, IssueActivityAction.Unresolved, "It happened again after it was resolved.")).ToList());
+
+        // The cache may hold merged issues that are still resolved there
+        if (ids.Count > reopened.Count)
+            issueCache.InvalidateAll();
+    }
+
     public async Task<Issue?> GetIssueByIdAsync(int issueId, bool includeTags = false, bool includeEvents = false)
     {
         IQueryable<Issue> query = dbContext.Issues;
@@ -382,6 +400,7 @@ internal class IssueService(
     private async Task ApplyStatusAsync(Issue issue, IssueStatus status, Guid? userId, bool ignoreFutureEvents, int? resolvedInReleaseId, IgnoreUntil? ignoreUntil)
     {
         issue.Status = status;
+        issue.CameBackAt = null;
         issue.ClearIgnore();
         if (status == IssueStatus.Ignored)
         {

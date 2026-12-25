@@ -91,6 +91,21 @@ internal class IssueTrackerSyncWorker(
                     status = await client.GetStatusAsync(trackerConfig, link.ExternalId) ?? status;
                 }
 
+                // An issue that came back needs its ticket again. A ticket that was closed only now settles the issue below.
+                // Tickets that were already closed at the last sync stay closed, unless the issue came back since then.
+                if (config.TwoWaySync && status.IsCompleted && link.ExternalStatus == status.Status
+                    && link.Issue is { Status: Domain.Enums.IssueStatus.Open } && link.Issue.CameBackAt > link.LastSyncedAt)
+                {
+                    if (!await client.ReopenIssueAsync(trackerConfig, link.ExternalId))
+                    {
+                        // Leaves the time of the last sync as it is, so the next one tries again
+                        logger.LogWarning("Could not open ticket {ExternalId} again for issue {IssueId}", link.ExternalId, link.IssueId);
+                        continue;
+                    }
+
+                    status = await client.GetStatusAsync(trackerConfig, link.ExternalId) ?? status;
+                }
+
                 // External → Sigil: if external was closed and Sigil issue is still open or will be again, resolve it
                 var changed = link.ExternalStatus != status.Status;
                 link.ExternalStatus = status.Status;
@@ -101,6 +116,8 @@ internal class IssueTrackerSyncWorker(
                 {
                     link.Issue.ClearIgnore();
                     link.Issue.Status = Domain.Enums.IssueStatus.Resolved;
+                    link.Issue.ResolvedAt = dateTime.UtcNow;
+                    link.Issue.CameBackAt = null;
                     dbContext.Issues.Update(link.Issue);
                     resolved = true;
                 }

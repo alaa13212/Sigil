@@ -199,6 +199,7 @@ public sealed class SigilHost : IAsyncLifetime
 
         public Task<ExternalIssueStatus?> GetStatusAsync(TrackerConfig config, string externalId) => Task.FromResult<ExternalIssueStatus?>(null);
         public Task<bool> CloseIssueAsync(TrackerConfig config, string externalId) => Task.FromResult(true);
+        public Task<bool> ReopenIssueAsync(TrackerConfig config, string externalId) => Task.FromResult(true);
         public Task<bool> TestConnectionAsync(TrackerConfig config) => Task.FromResult(true);
     }
 }

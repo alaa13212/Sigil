@@ -99,10 +99,45 @@ public class AlertConditionTests(TestDatabaseFixture fixture)
     {
         await using var scene = await ArrangeAsync(AlertTrigger.IssueRegression, r => r.Conditions = Environments("production"));
         await scene.AddEventsAsync(1, Now.AddDays(-1), "production");
+        scene.Issue.CameBackAt = DateTime.UtcNow;
 
-        await scene.Service().EvaluateRegressionAsync(scene.Issue, await scene.AddEventsAsync(1, Now, environment));
+        await scene.Service().EvaluateRegressionAsync(scene.Issue, newEvents: await scene.AddEventsAsync(1, Now, environment));
 
         scene.Sent.Should().Be(alerts);
+    }
+
+    [Fact]
+    public async Task Regression_OpenedByAnotherEnvironment_StillAlertsOnceForTheFirstMatchingEvent()
+    {
+        await using var scene = await ArrangeAsync(AlertTrigger.IssueRegression, r =>
+        {
+            r.Conditions = Environments("production");
+            r.CooldownPeriod = TimeSpan.Zero;
+        });
+        await scene.AddEventsAsync(1, Now.AddDays(-1), "production");
+        scene.Issue.CameBackAt = DateTime.UtcNow;
+        var service = scene.Service();
+
+        await service.EvaluateRegressionAsync(scene.Issue, cameBack: true, await scene.AddEventsAsync(1, Now, "staging"));
+        scene.Sent.Should().Be(0);
+
+        await service.EvaluateRegressionAsync(scene.Issue, cameBack: false, await scene.AddEventsAsync(1, Now, "production"));
+        scene.Sent.Should().Be(1);
+
+        scene.Time = Now.AddMinutes(1);
+        await service.EvaluateRegressionAsync(scene.Issue, cameBack: false, await scene.AddEventsAsync(1, Now, "production"));
+        scene.Sent.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Regression_WithoutConditions_AlertsOnlyWhenTheIssueOpens()
+    {
+        await using var scene = await ArrangeAsync(AlertTrigger.IssueRegression);
+        scene.Issue.CameBackAt = DateTime.UtcNow;
+
+        await scene.Service().EvaluateRegressionAsync(scene.Issue, cameBack: false, await scene.AddEventsAsync(1, Now));
+
+        scene.Sent.Should().Be(0);
     }
 
     [Fact]

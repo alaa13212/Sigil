@@ -7,4 +7,7 @@ namespace Sigil.Application.Interfaces;
 public interface IIssueIngestionService
 {
     Task<List<Issue>> BulkGetOrCreateIssuesAsync(Project project, IEnumerable<IGrouping<string, ParsedEvent>> eventsByFingerprint);
+
+    /// <summary>Opens the issues merged with those that new events just opened again, and notes all of it in the activity log.</summary>
+    Task CompleteReopeningAsync(IReadOnlyCollection<Issue> reopened);
 }
