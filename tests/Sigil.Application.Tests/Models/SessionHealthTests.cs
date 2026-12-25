@@ -10,12 +10,12 @@ public class SessionHealthTests
     [InlineData(1, 1_000_000, "99.99%")]
     [InlineData(1, 3, "66.66%")]
     [InlineData(3, 3, "0%")]
-    [InlineData(0, 0, "—")]
+    [InlineData(0, 0, "â€”")]
     public void Format_RoundsDown_SoThatOnlyNoCrashIsAHundredPercent(int crashed, int total, string expected) =>
         SessionHealth.Format(SessionHealth.Rate(crashed, total)).Should().Be(expected);
 
     [Theory]
-    [InlineData(null, "—")]
+    [InlineData(null, "â€”")]
     [InlineData(0.0, "0%")]
     [InlineData(0.001, "<1%")]
     [InlineData(0.5, "50%")]
