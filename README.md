@@ -69,7 +69,7 @@ Open **http://localhost:8080** and complete the setup wizard to create your admi
 
 ### Data Hygiene
 
-- **Sensitive data scrubbing** — passwords, tokens, keys, cookies, card numbers and the like are replaced with `[Filtered]` as an event arrives, before anything is stored. It is on by default. **Project settings → Sensitive data** adds more field names and patterns, keeps fields that only look secret, and shows what happens to a sample event. It applies to new events only. Attached files and lines of source code around a stack frame are not searched for field names, and attached files are stored as they are.
+- **Sensitive data scrubbing** — passwords, tokens, keys, cookies, card numbers and the like are replaced with `[Filtered]` as an event arrives, before anything is stored. It is on by default. **Project settings → Sensitive data** adds more field names and patterns, keeps fields that only look secret, and shows what happens to a sample event. It applies to new events only. Lines of source code around a stack frame are searched for secret text but not for field names, and attached files are stored as they are.
 
 The other four are per-project, rule-based, and applied during digestion.
 
@@ -96,6 +96,7 @@ The other four are per-project, rule-based, and applied during digestion.
 - **Teams and projects**: group projects under a team and grant per-user roles (`Owner`, `Admin`, `Member`)
 - **Project-scoped authorization** enforced on every mutating API route
 - **Read-only API tokens**: create a token in **Settings → API Tokens** and present it as `Authorization: Bearer <token>`. A token authorizes `GET` and `HEAD` requests under `/api` only, never carries the admin role, and is refused by the endpoints that return a secret.
+- **Audit log**: who changed which setting, access right or key, and when, with the values before and after. Administrators see all of it under **Admin settings → Audit log**, and team admins see that of their projects in the project settings. Secrets are only listed as changed, and team roles that single sign-on assigns at sign-in are not listed
 - **Invite-only onboarding**: an admin creates an invite link per user, and the recipient activates
   their own account from it. There is no open self-registration.
 

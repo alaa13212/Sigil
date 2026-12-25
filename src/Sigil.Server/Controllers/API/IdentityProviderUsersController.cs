@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
+using Sigil.Domain.Entities;
+using Sigil.Server.Auditing;
 using Sigil.Server.Framework;
 
 namespace Sigil.Server.Controllers.API;
@@ -15,6 +17,7 @@ public class IdentityProviderUsersController(IIdentityProviderService connection
     public async Task<IActionResult> Pending()
         => Ok(await connectionService.GetPendingUsersAsync());
 
+    [Audited(typeof(IdentityProviderLink), "userId")]
     [HttpPost("{userId:guid}/approve")]
     public async Task<IActionResult> Approve(Guid userId)
     {
@@ -22,6 +25,7 @@ public class IdentityProviderUsersController(IIdentityProviderService connection
         return approved ? NoContent() : NotFound();
     }
 
+    [Audited(typeof(IdentityProviderLink), "userId")]
     [HttpPost("{userId:guid}/reject")]
     public async Task<IActionResult> Reject(Guid userId)
     {

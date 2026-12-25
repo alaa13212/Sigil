@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
+using Sigil.Server.Auditing;
 using Sigil.Server.Framework;
 
 namespace Sigil.Server.Controllers.API;
@@ -12,6 +13,7 @@ namespace Sigil.Server.Controllers.API;
 public class SourceMapsController(ISourceMapService sourceMapService) : SigilController
 {
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [NotAudited("Output of a build, like the releases.")]
     [HttpPost]
     [RequestSizeLimit(55 * 1024 * 1024)]
     public async Task<IActionResult> Upload(
@@ -54,6 +56,7 @@ public class SourceMapsController(ISourceMapService sourceMapService) : SigilCon
 public class SourceMapsByIdController(ISourceMapService sourceMapService) : SigilController
 {
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [NotAudited("Output of a build, like the releases.")]
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int projectId, int id)
     {

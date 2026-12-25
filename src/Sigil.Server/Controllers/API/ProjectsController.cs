@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.Projects;
+using Sigil.Domain.Entities;
+using Sigil.Server.Auditing;
 using Sigil.Server.Auth;
 using Sigil.Server.Authorization;
 using Sigil.Server.Framework;
@@ -48,6 +50,7 @@ public class ProjectsController(IProjectService projectService, IProjectEntityAc
     }
 
     [AnySignedInUser("Refuses a team the caller does not manage, and no team unless they are an administrator.")]
+    [Audited(typeof(Project))]
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateProjectRequest request)
     {
@@ -62,6 +65,7 @@ public class ProjectsController(IProjectService projectService, IProjectEntityAc
     }
 
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [Audited(typeof(Project), "projectId=Id")]
     [HttpPut("{projectId:int}")]
     public async Task<IActionResult> Update(int projectId, [FromBody] UpdateProjectRequest request)
     {
@@ -74,6 +78,7 @@ public class ProjectsController(IProjectService projectService, IProjectEntityAc
     }
 
     [Authorize(Policy = SigilPermissions.CanDeleteProject)]
+    [Audited(typeof(Project), "projectId=Id")]
     [HttpDelete("{projectId:int}")]
     public async Task<IActionResult> Delete(int projectId)
     {
@@ -82,6 +87,7 @@ public class ProjectsController(IProjectService projectService, IProjectEntityAc
     }
 
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [Audited(typeof(Project), "projectId=Id")]
     [HttpPost("{projectId:int}/rotate-key")]
     public async Task<IActionResult> RotateKey(int projectId)
     {
@@ -99,6 +105,7 @@ public class ProjectsController(IProjectService projectService, IProjectEntityAc
         => Ok(await projectConfigEditorService.GetAllAsync(projectId));
 
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [Audited(typeof(ProjectConfig), "projectId", "key")]
     [HttpPut("{projectId:int}/config/{key}")]
     public async Task<IActionResult> SetConfig(int projectId, string key, [FromBody] SetConfigValueRequest request)
     {

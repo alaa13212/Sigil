@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
+using Sigil.Domain.Entities;
+using Sigil.Server.Auditing;
 using Sigil.Server.Framework;
 
 namespace Sigil.Server.Controllers.API;
@@ -28,6 +30,7 @@ public class MonitorsController(ICronMonitorService monitorService) : SigilContr
             : Ok(await monitorService.GetCheckInsAsync(projectId, id, Math.Max(page, 1), Math.Clamp(pageSize, 1, 100)));
 
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [Audited(typeof(CronMonitor), "projectId", "id")]
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int projectId, int id) =>
         await monitorService.DeleteAsync(projectId, id) ? NoContent() : NotFound();

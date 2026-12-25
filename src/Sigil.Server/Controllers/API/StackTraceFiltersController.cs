@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.Filters;
+using Sigil.Domain.Entities;
+using Sigil.Server.Auditing;
 using Sigil.Server.Framework;
 
 namespace Sigil.Server.Controllers.API;
@@ -17,11 +19,13 @@ public class StackTraceFiltersController(IStackTraceFilterService filterService)
         => Ok(await filterService.GetFiltersAsync(projectId));
 
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [Audited(typeof(StackTraceFilter), "projectId")]
     [HttpPost("api/projects/{projectId:int}/stack-trace-filters")]
     public async Task<IActionResult> CreateFilter(int projectId, [FromBody] CreateStackTraceFilterRequest request)
         => Ok(await filterService.CreateFilterAsync(projectId, request));
 
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [Audited(typeof(StackTraceFilter), "projectId", "id")]
     [HttpPut("api/projects/{projectId:int}/stack-trace-filters/{id:int}")]
     public async Task<IActionResult> UpdateFilter(int projectId, int id, [FromBody] UpdateStackTraceFilterRequest request)
     {
@@ -30,6 +34,7 @@ public class StackTraceFiltersController(IStackTraceFilterService filterService)
     }
 
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [Audited(typeof(StackTraceFilter), "projectId", "id")]
     [HttpDelete("api/projects/{projectId:int}/stack-trace-filters/{id:int}")]
     public async Task<IActionResult> DeleteFilter(int projectId, int id)
         => await filterService.DeleteFilterAsync(projectId, id) ? NoContent() : NotFound();

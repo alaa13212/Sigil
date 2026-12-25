@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.Auth;
+using Sigil.Server.Auditing;
 using Sigil.Server.Auth.Saml;
 using Sigil.Server.Framework;
 
@@ -28,6 +29,7 @@ public class SetupController(
         return Ok(await setupService.GetDbStatusAsync());
     }
 
+    [NotAudited("Nobody has an account yet.")]
     [HttpPost("migrate")]
     [Authorize(Policy = "SetupNotComplete")]
     public async Task<IActionResult> Migrate()
@@ -36,6 +38,7 @@ public class SetupController(
         return migrated ? Ok(new { success = true }) : BadRequest(new { error = "Setup is already complete." });
     }
 
+    [NotAudited("Nobody has an account yet.")]
     [HttpPost("initialize")]
     [Authorize(Policy = "SetupNotComplete")]
     public async Task<IActionResult> Initialize([FromBody] SetupRequest request)
@@ -65,6 +68,7 @@ public class SetupController(
         return Ok(await setupService.GetMaintenanceDbStatusAsync());
     }
 
+    [NotAudited("Part of an update, which the list of migrations shows.")]
     [HttpPost("maintenance/migrate")]
     [Authorize(Policy = SigilPermissions.CanAccessAdmin)]
     public async Task<IActionResult> MaintenanceMigrate()

@@ -19,7 +19,7 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225045846_AllowLongProjectConfigValues";
+    public override string LastMigrationId => "20261225050515_AddAuditLog";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -345,6 +345,60 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Key");
 
                 b.ToTable("AppConfigs");
+            });
+
+        modelBuilder.Entity("Sigil.Domain.Entities.AuditLogEntry", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<int>("Action")
+                    .HasColumnType("integer");
+
+                b.Property<List<AuditChange>>("Changes")
+                    .IsRequired()
+                    .HasColumnType("jsonb");
+
+                b.Property<int?>("ProjectId")
+                    .HasColumnType("integer");
+
+                b.Property<string>("ProjectName")
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)");
+
+                b.Property<string>("Subject")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<string>("SubjectName")
+                    .IsRequired()
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)");
+
+                b.Property<DateTime>("Timestamp")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid?>("UserId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("UserName")
+                    .IsRequired()
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Timestamp");
+
+                b.HasIndex("UserId");
+
+                b.HasIndex("ProjectId", "Timestamp");
+
+                b.ToTable("AuditLog");
             });
 
         modelBuilder.Entity("Sigil.Domain.Entities.AutoTagRule", b =>
@@ -2223,6 +2277,16 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("UserId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+
+                b.Navigation("User");
+            });
+
+        modelBuilder.Entity("Sigil.Domain.Entities.AuditLogEntry", b =>
+            {
+                b.HasOne("Sigil.Domain.Entities.User", "User")
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.SetNull);
 
                 b.Navigation("User");
             });

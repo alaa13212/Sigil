@@ -39,6 +39,7 @@ public static class EndpointCases
         new("PUT api/projects/{projectId:int}/config/{key}", Caller.TeamAdmin, s => $"api/projects/{s.ProjectId}/config/high_volume_threshold", _ => new { Value = "5" }),
         InProject("GET", "/limits", Caller.Member),
         InProject("GET", "/ingestion-problems", Caller.Member),
+        InProject("GET", "/audit-log", Caller.TeamAdmin),
         InProject("GET", "/scrubbing", Caller.Member),
         InProject("PUT", "/scrubbing", Caller.TeamAdmin, _ => ScrubbingSettings.Default),
         InProject("GET", "/cors-origins", Caller.Member),

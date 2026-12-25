@@ -41,6 +41,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IProjectConfigEditorService, ApiProjectConfigEditorService>();
         services.AddScoped<IProjectLimitsService, ApiProjectLimitsService>();
         services.AddScoped<IProjectScrubbingService, ApiProjectScrubbingService>();
+        services.AddScoped<IAuditLogService, ApiAuditLogService>();
         services.AddScoped<IProjectCorsService, ApiProjectCorsService>();
         services.AddScoped<ISharedLinkService, ApiSharedLinkService>();
         services.AddScoped<ISourceCodeService, ApiSourceCodeService>();

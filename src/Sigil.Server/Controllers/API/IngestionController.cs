@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Services;
 using Sigil.Domain.Enums;
+using Sigil.Server.Auditing;
 using Sigil.Server.Controllers.Filters;
 using Sigil.Server.Framework;
 
@@ -15,6 +16,7 @@ public class IngestionController(EnvelopeReceiver receiver, IRateLimiter rateLim
 
     [EnvelopeAuthorize]
     [RequestSizeLimit(MaxEnvelopeBytes)]
+    [NotAudited("Events of the SDKs.")]
     [HttpPost("api/{projectId:int}/envelope")]
     public async Task<IActionResult> IngestEnvelope(int projectId)
     {
