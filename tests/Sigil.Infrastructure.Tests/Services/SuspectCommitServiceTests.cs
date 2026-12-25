@@ -26,7 +26,7 @@ public class SuspectCommitServiceTests(TestDatabaseFixture fixture)
     public async Task Find_NamesTheCommitsOfTheReleaseThatTouchedTheStackTrace()
     {
         await using var ctx = TestHelper.CreateContext(fixture.ConnectionString);
-        var (issue, _) = await CreateAsync(ctx, "/build/src/Outer.cs", "/build/src/Cart.cs");
+        var (issue, _) = await CreateAsync(ctx, "/build/src/Cart.cs", "/build/src/Outer.cs");
         Changes(["src/Cart.cs", "src/Outer.cs", "README.md"], ["new1", "new2"]);
         CommitsOf("src/Cart.cs", "new2", "old");
         CommitsOf("src/Outer.cs", "new1", "new2");
@@ -99,7 +99,7 @@ public class SuspectCommitServiceTests(TestDatabaseFixture fixture)
     private SuspectCommitService Service(SigilDbContext ctx) => new(
         ctx, new LinkedRepositories(ctx, _encryption, [_host]), _sourceMaps, new MemoryCache(new MemoryCacheOptions()), NullLogger<SuspectCommitService>.Instance);
 
-    /// <summary>A project with two releases, and an issue that came with the second one. The last file is where it was thrown.</summary>
+    /// <summary>A project with two releases, and an issue that came with the second one. The first file is where it was thrown.</summary>
     private async Task<(Issue Issue, Release Release)> CreateAsync(SigilDbContext ctx, params string[] files)
     {
         _host.ProviderType.Returns(ProviderType.GitHub);

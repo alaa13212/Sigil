@@ -70,10 +70,10 @@ internal class SuspectCommitService(
 
     private sealed record Frame(string Path, string? Function);
 
-    /// <summary>Frames of the project's own code, from where the error was thrown outwards.</summary>
+    /// <summary>Frames of the project's own code, from where the error was thrown outwards, which is how they are stored.</summary>
     private async Task<List<Frame>> ReadFramesAsync(long eventId, int releaseId, Platform platform)
     {
-        var stored = await dbContext.StackFrames.Where(f => f.EventId == eventId && f.InApp).OrderByDescending(f => f.Id).Take(MaxFrames).ToListAsync();
+        var stored = await dbContext.StackFrames.Where(f => f.EventId == eventId && f.InApp).OrderBy(f => f.Id).Take(MaxFrames).ToListAsync();
         var frames = new List<Frame>();
         foreach (var frame in stored)
         {
