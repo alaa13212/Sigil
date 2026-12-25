@@ -12,7 +12,7 @@ internal class SourceCodeService(
     SigilDbContext dbContext,
     IDateTime dateTime,
     TokenEncryptionService tokenEncryption,
-    IEnumerable<ISourceCodeClient> clients,
+    LinkedRepositories repositories,
     IMemoryCache cache,
     ISourceMapResolver sourceMapResolver,
     ILogger<SourceCodeService> logger) : ISourceCodeService
@@ -60,7 +60,7 @@ internal class SourceCodeService(
         var repo = new ResolvedRepository(testOwner, testRepo, null, provider.BaseUrl,
             tokenEncryption.Decrypt(provider.EncryptedAccessToken), provider.Type);
 
-        var client = GetClient(provider.Type);
+        var client = repositories.ClientFor(provider.Type);
         try
         {
             var commit = await client.GetCommitAsync(repo, "HEAD");
@@ -161,10 +161,10 @@ internal class SourceCodeService(
         if (cache.TryGetValue(cacheKey, out SourceContextResponse? cached))
             return cached;
 
-        var resolved = await ResolveRepositoryAsync(projectId);
+        var resolved = (await repositories.GetAsync(projectId)).FirstOrDefault();
         if (resolved == null) return null;
 
-        var client = GetClient(resolved.ProviderType);
+        var client = repositories.ClientFor(resolved.ProviderType);
         var context = await AskHostAsync(() => client.GetSourceContextAsync(resolved, filename, line, commitSha));
         if (context == null) return null;
 
@@ -184,11 +184,11 @@ internal class SourceCodeService(
         if (cache.TryGetValue(cacheKey, out CommitInfo? cached))
             return cached;
 
-        var resolved = await ResolveRepositoryAsync(projectId);
+        var resolved = (await repositories.GetAsync(projectId)).FirstOrDefault();
         if (resolved == null)
             return null;
 
-        var client = GetClient(resolved.ProviderType);
+        var client = repositories.ClientFor(resolved.ProviderType);
         var info = await AskHostAsync(() => client.GetCommitAsync(resolved, commitSha));
         if (info != null)
             cache.Set(cacheKey, info, TimeSpan.FromDays(365)); // commits are immutable
@@ -208,30 +208,6 @@ internal class SourceCodeService(
             logger.LogWarning(ex, "The source code host did not answer.");
             return null;
         }
-    }
-
-    private async Task<ResolvedRepository?> ResolveRepositoryAsync(int projectId)
-    {
-        var repo = await dbContext.ProjectRepositories
-            .Include(r => r.Provider)
-            .Where(r => r.ProjectId == projectId)
-            .FirstOrDefaultAsync();
-
-        if (repo?.Provider == null) return null;
-
-        return new ResolvedRepository(
-            repo.RepositoryOwner,
-            repo.RepositoryName,
-            repo.DefaultBranch,
-            repo.Provider.BaseUrl,
-            tokenEncryption.Decrypt(repo.Provider.EncryptedAccessToken),
-            repo.Provider.Type);
-    }
-
-    private ISourceCodeClient GetClient(ProviderType type)
-    {
-        return clients.FirstOrDefault(c => c.ProviderType == type)
-            ?? throw new InvalidOperationException($"No source code client registered for {type}.");
     }
 
     private static string? BuildFileUrl(ResolvedRepository repo, string resolvedPath, string @ref, int line) =>

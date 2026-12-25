@@ -1,0 +1,48 @@
+@using Sigil.Application.Models.SourceCode
+@inject ISuspectCommitService SuspectCommitService
+
+@* Says nothing while it looks and when there is nothing, as most issues have no suspect. *@
+@if (_found is { Commits.Count: > 0 } found)
+{
+    <section class="panel px-4 py-3">
+        <h2 class="font-semibold">Likely @(found.Commits.Count == 1 ? "commit" : "commits")</h2>
+        <p class="text-[0.8125rem] text-muted mb-2">Changed a file of the stack trace between <span class="font-mono wrap-anywhere">@found.FromRelease</span> and <span class="font-mono wrap-anywhere">@found.ToRelease</span>.</p>
+        <ul class="space-y-3">
+            @foreach (var commit in found.Commits)
+            {
+                <li class="min-w-0">
+                    <a href="@commit.Url" target="_blank" rel="noopener noreferrer" class="font-medium wrap-anywhere hover:underline underline-offset-4">@(string.IsNullOrEmpty(commit.Message) ? "No message" : commit.Message)</a>
+                    <div class="text-[0.8125rem] text-muted wrap-anywhere">
+                        @(commit.AuthorName ?? "Unknown author")@if (commit.CommittedAt is { } when)
+                        {
+                            <text>, <RelativeTime Value="when" /></text>
+                        }
+                        <span class="font-mono"> @commit.Sha[..Math.Min(7, commit.Sha.Length)]</span>
+                    </div>
+                    <div class="text-xs font-mono text-muted wrap-anywhere">@commit.File</div>
+                </li>
+            }
+        </ul>
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public int IssueId { get; set; }
+
+    private SuspectCommitsResponse? _found;
+    private int _loadedFor;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (IssueId == _loadedFor) return;
+
+        int issueId = _loadedFor = IssueId;
+        _found = null;
+        try
+        {
+            var found = await SuspectCommitService.FindAsync(issueId);
+            if (issueId == IssueId) _found = found;
+        }
+        catch (HttpRequestException) { }
+    }
+}

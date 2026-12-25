@@ -9,8 +9,14 @@ namespace Sigil.Server.Controllers.API;
 
 [ApiController]
 [Authorize]
-public class SourceContextController(ISourceCodeService sourceCodeService) : SigilController
+public class SourceContextController(ISourceCodeService sourceCodeService, ISuspectCommitService suspectCommits) : SigilController
 {
+    /// <summary>Commits that likely caused an issue. Empty if there are none, or if the project has no repository.</summary>
+    [Authorize(Policy = SigilPermissions.CanViewProject)]
+    [OwnedByProject(ProjectResource.Issue, "issueId")]
+    [HttpGet("api/issues/{issueId:int}/suspect-commits")]
+    public async Task<IActionResult> GetSuspectCommits(int issueId) => Ok(await suspectCommits.FindAsync(issueId));
+
     /// <summary>
     /// Fetches source context for a stack frame within an event.
     /// The server resolves the project and commit SHA from the event's release automatically.

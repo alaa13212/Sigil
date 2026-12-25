@@ -152,7 +152,9 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IMetricsQueryService, MetricsQueryService>();
         
         services.AddScoped<TokenEncryptionService>();
+        services.AddScoped<LinkedRepositories>();
         services.AddScoped<ISourceCodeService, SourceCodeService>();
+        services.AddScoped<ISuspectCommitService, SuspectCommitService>();
         services.AddAllImplementations<ISourceCodeClient>(lifetime: ServiceLifetime.Singleton);
         services.AddScoped<ISourceMapService, SourceMapService>();
         services.AddSingleton<ISourceMapResolver, SourceMapResolver>();

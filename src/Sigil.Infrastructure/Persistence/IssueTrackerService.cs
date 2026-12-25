@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.Issues;
 using Sigil.Application.Models.IssueTrackers;
+using Sigil.Application.Models.SourceCode;
 using Sigil.Domain.Entities;
 using Sigil.Domain.Enums;
 using Sigil.Infrastructure.Services;
@@ -13,7 +14,8 @@ internal class IssueTrackerService(
     TokenEncryptionService tokenEncryption,
     IEnumerable<IIssueTrackerClient> clients,
     IDateTime dateTime,
-    IAppConfigService appConfigService) : IIssueTrackerService
+    IAppConfigService appConfigService,
+    ISuspectCommitService suspectCommits) : IIssueTrackerService
 {
     public async Task<IssueTrackerConfigResponse> AddConfigAsync(int projectId, CreateTrackerConfigRequest request)
     {
@@ -110,6 +112,10 @@ internal class IssueTrackerService(
             NullIfBlank(request.Description) ?? $"Issue reported in Sigil: {title}",
             issueUrl);
 
+        var suspects = await suspectCommits.FindAsync(issueId);
+        if (suspects.Commits.Count > 0)
+            ticket = ticket with { Description = $"{ticket.Description}\n\n{Describe(suspects)}" };
+
         var result = await client.CreateIssueAsync(config, ticket);
 
         var link = new ExternalIssueLink
@@ -126,6 +132,11 @@ internal class IssueTrackerService(
         await dbContext.SaveChangesAsync();
         return ToLinkResponse(link);
     }
+
+    /// <summary>Plain text, as not every tracker shows Markdown.</summary>
+    private static string Describe(SuspectCommitsResponse suspects) =>
+        $"Likely {(suspects.Commits.Count == 1 ? "commit" : "commits")}, from the changes between {suspects.FromRelease} and {suspects.ToRelease}:\n" +
+        string.Join('\n', suspects.Commits.Select(c => $"- {c.Message} ({c.AuthorName ?? "unknown author"}, {c.File}) {c.Url}"));
 
     public async Task<List<ExternalIssueLinkResponse>> GetLinksAsync(int issueId)
     {

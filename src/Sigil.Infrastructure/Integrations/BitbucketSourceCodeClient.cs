@@ -52,6 +52,50 @@ internal class BitbucketSourceCodeClient(IHttpClientFactory httpClientFactory)
             commitUrl);
     }
 
+    public async Task<RepositoryChanges?> GetChangesAsync(ResolvedRepository repo, string from, string to)
+    {
+        using var http = CreateHttpClient(repo.AccessToken);
+        var (source, destination) = (Uri.EscapeDataString(to), Uri.EscapeDataString(from));
+
+        // Bitbucket names the newer one first
+        var files = await GetPagesAsync<BitbucketDiff>(http, $"{GetRepositoryUrl(repo)}/diffstat/{source}..{destination}?pagelen={PageSize}");
+        var commits = files is null ? null : await GetPagesAsync<BitbucketCommit>(http, $"{GetRepositoryUrl(repo)}/commits/{source}?exclude={destination}&pagelen={PageSize}");
+        return commits is null ? null : new RepositoryChanges(
+            files!.Select(f => (f.New ?? f.Old)?.Path).OfType<string>().ToList(),
+            commits.Select(c => c.Hash).OfType<string>().ToHashSet());
+    }
+
+    public async Task<List<CommitInfo>> GetCommitsOfFileAsync(ResolvedRepository repo, string to, string path)
+    {
+        using var http = CreateHttpClient(repo.AccessToken);
+        var page = await GetAsync<BitbucketPage<BitbucketCommit>>(http,
+            $"{GetRepositoryUrl(repo)}/commits/{Uri.EscapeDataString(to)}?path={EscapePath(path)}&pagelen={PageSize}");
+        return (page?.Values ?? []).Select(c => new CommitInfo(c.Hash ?? "", c.Message, c.Author?.User?.DisplayName ?? AuthorName(c.Author?.Raw), null, c.Date,
+            $"https://bitbucket.org/{repo.RepositoryOwner}/{repo.RepositoryName}/commits/{c.Hash}")).ToList();
+    }
+
+    private static string GetRepositoryUrl(ResolvedRepository repo) =>
+        $"https://api.bitbucket.org/2.0/repositories/{repo.RepositoryOwner}/{repo.RepositoryName}";
+
+    /// <summary>The name in "Ada Lovelace &lt;ada@example.test&gt;".</summary>
+    private static string? AuthorName(string? raw) => raw?.Split('<')[0].Trim() is { Length: > 0 } name ? name : raw;
+
+    private static async Task<List<T>?> GetPagesAsync<T>(HttpClient http, string url)
+    {
+        var values = new List<T>();
+        var next = (string?)url;
+        for (var i = 0; next is not null && i < MaxPages; i++)
+        {
+            var page = await GetAsync<BitbucketPage<T>>(http, next);
+            if (page is null) return null;
+
+            values.AddRange(page.Values ?? []);
+            next = page.Next;
+        }
+
+        return values;
+    }
+
     private static async Task<string?> ResolvePathAsync(
         HttpClient http, ResolvedRepository repo, string filePath, string @ref)
     {
@@ -69,7 +113,7 @@ internal class BitbucketSourceCodeClient(IHttpClientFactory httpClientFactory)
             var listResponse = await http.GetAsync(listUrl);
             if (!listResponse.IsSuccessStatusCode) break;
 
-            var page = await listResponse.Content.ReadFromJsonAsync<BitbucketPage>();
+            var page = await listResponse.Content.ReadFromJsonAsync<BitbucketPage<BitbucketFileEntry>>();
             if (page?.Values != null)
                 allPaths.AddRange(page.Values.Where(v => v.Type == "commit_file" && v.Path != null).Select(v => v.Path!));
 
@@ -91,7 +135,12 @@ internal class BitbucketSourceCodeClient(IHttpClientFactory httpClientFactory)
     private record BitbucketCommit(
         [property: JsonPropertyName("message")] string? Message,
         [property: JsonPropertyName("date")] DateTime? Date,
-        [property: JsonPropertyName("author")] BitbucketAuthor? Author);
+        [property: JsonPropertyName("author")] BitbucketAuthor? Author,
+        [property: JsonPropertyName("hash")] string? Hash);
+
+    private record BitbucketDiff(
+        [property: JsonPropertyName("new")] BitbucketFileEntry? New,
+        [property: JsonPropertyName("old")] BitbucketFileEntry? Old);
 
     private record BitbucketAuthor(
         [property: JsonPropertyName("raw")] string? Raw,
@@ -100,8 +149,8 @@ internal class BitbucketSourceCodeClient(IHttpClientFactory httpClientFactory)
     private record BitbucketUser(
         [property: JsonPropertyName("display_name")] string? DisplayName);
 
-    private record BitbucketPage(
-        [property: JsonPropertyName("values")] List<BitbucketFileEntry>? Values,
+    private record BitbucketPage<T>(
+        [property: JsonPropertyName("values")] List<T>? Values,
         [property: JsonPropertyName("next")] string? Next);
 
     private record BitbucketFileEntry(

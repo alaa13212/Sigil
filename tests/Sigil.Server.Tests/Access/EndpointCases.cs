@@ -91,6 +91,8 @@ public static class EndpointCases
         new("GET api/events/{eventId:long}/source-context", Caller.Member, s => $"api/events/{s.EventId}/source-context?filename=a.cs&line=1"),
         new("GET api/projects/{projectId:int}/commits/{commitSha}", Caller.Member, s => $"api/projects/{s.ProjectId}/commits/abc"),
 
+        OnIssue("GET", "issueId", "/suspect-commits", Caller.Member),
+
         // Merge sets
         InProject("POST", "/merge-sets", Caller.Member, s => new CreateMergeSetRequest([s.IssueId, s.SecondIssueId])),
         OnMergeSet("GET", "", Caller.Member),
