@@ -19,7 +19,7 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225044025_AddCronMonitors";
+    public override string LastMigrationId => "20261225044948_AddEventAttachments";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -640,6 +640,56 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("RecordedAt");
 
                 b.ToTable("DigestBatchMetrics");
+            });
+
+        modelBuilder.Entity("Sigil.Domain.Entities.EventAttachment", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<string>("ContentType")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<string>("EventId")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)");
+
+                b.Property<int>("Kind")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(255)
+                    .HasColumnType("character varying(255)");
+
+                b.Property<int>("ProjectId")
+                    .HasColumnType("integer");
+
+                b.Property<DateTime>("ReceivedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<long>("Size")
+                    .HasColumnType("bigint");
+
+                b.Property<string>("StorageKey")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("EventId");
+
+                b.HasIndex("ReceivedAt");
+
+                b.HasIndex("ProjectId", "ReceivedAt");
+
+                b.ToTable("EventAttachments");
             });
 
         modelBuilder.Entity("Sigil.Domain.Entities.EventBucket", b =>

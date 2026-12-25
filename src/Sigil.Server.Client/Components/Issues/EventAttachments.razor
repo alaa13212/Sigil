@@ -1,0 +1,158 @@
+@* Files that arrived with an event: screenshots and text to look at, and the rest to download. *@
+@using System.Text
+@using System.Text.Json
+@using Sigil.Application.Models.Attachments
+@using Sigil.Server.Client.Services
+@inject IAttachmentService AttachmentService
+
+@if (_attachments is { Count: > 0 })
+{
+    <section class="panel p-4" aria-labelledby="attachments-title">
+        <h2 id="attachments-title" class="font-semibold mb-2">Attachments</h2>
+
+        @if (_attachments.Any(a => a.IsImage))
+        {
+            <ul class="flex flex-wrap gap-3 mb-3">
+                @foreach (var image in _attachments.Where(a => a.IsImage))
+                {
+                    <li @key="image.Id">
+                        <a href="@ImagePath(image)" target="_blank" rel="noopener" class="block border border-line rounded-field overflow-hidden" title="@image.Name">
+                            <img src="@ImagePath(image)" alt="@image.Name" loading="lazy" onerror="this.closest('li').hidden = true" class="h-48 max-w-full object-contain bg-base-200" />
+                        </a>
+                    </li>
+                }
+            </ul>
+        }
+
+        <ul class="divide-y divide-line">
+            @foreach (var attachment in _attachments)
+            {
+                <li @key="attachment.Id" class="py-2">
+                    <div class="flex items-center gap-2.5">
+                        <Icon Name="file-text" Class="size-4 text-muted shrink-0" />
+                        <span class="min-w-0 truncate" title="@attachment.Name">@attachment.Name</span>
+                        <span class="text-muted whitespace-nowrap">@FormatSize(attachment.Size)</span>
+                        <span class="ml-auto flex gap-1">
+                            @if (CanPreview(attachment))
+                            {
+                                <button type="button" class="btn btn-ghost btn-sm" aria-expanded="@(_openId == attachment.Id ? "true" : "false")" @onclick="() => ToggleAsync(attachment)">@(_openId == attachment.Id ? "Hide" : "Show")</button>
+                            }
+                            <a href="/@ApiAttachmentService.DownloadPath(EventId, attachment.Id)" download="@attachment.Name" class="btn btn-ghost btn-sm btn-square" aria-label="@($"Download {attachment.Name}")" title="Download"><Icon Name="download" /></a>
+                        </span>
+                    </div>
+                    @if (_openId == attachment.Id)
+                    {
+                        <div class="mt-2 max-h-96 overflow-auto border border-line rounded-field p-3 bg-base-200">
+                            @if (_previewFailed)
+                            {
+                                <p class="text-error">Could not show this file. Download it instead.</p>
+                            }
+                            else if (_windows is not null)
+                            {
+                                @foreach (var window in _windows)
+                                {
+                                    <ViewHierarchyTree Node="window" Depth="0" />
+                                }
+                            }
+                            else if (_text is not null)
+                            {
+                                <pre class="text-xs font-mono whitespace-pre-wrap break-all">@_text</pre>
+                            }
+                            else
+                            {
+                                <div class="skeleton-line w-1/2" role="status" aria-label="Loading"></div>
+                            }
+                        </div>
+                    }
+                </li>
+            }
+        </ul>
+    </section>
+}
+
+@code {
+    /// <summary>A larger text would make the page slow.</summary>
+    private const long MaxPreviewSize = 512 * 1024;
+
+    private static readonly string[] TextExtensions =
+        [".txt", ".log", ".json", ".xml", ".csv", ".md", ".yml", ".yaml", ".ini", ".cfg", ".conf", ".toml", ".html", ".css", ".js", ".sql"];
+
+    [Parameter, EditorRequired] public long EventId { get; set; }
+
+    private List<AttachmentResponse>? _attachments;
+    private long _loadedEventId;
+    private long? _openId;
+    private string? _text;
+    private IReadOnlyList<ViewHierarchyNode>? _windows;
+    private bool _previewFailed;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedEventId == EventId) return;
+
+        var eventId = _loadedEventId = EventId;
+        _attachments = null;
+        _openId = null;
+        try
+        {
+            var attachments = await AttachmentService.GetAttachmentsAsync(eventId);
+            if (eventId == EventId) _attachments = attachments;
+        }
+        catch (HttpRequestException)
+        {
+            // The event is useful without its files
+        }
+    }
+
+    private async Task ToggleAsync(AttachmentResponse attachment)
+    {
+        _text = null;
+        _windows = null;
+        _previewFailed = false;
+        if (_openId == attachment.Id)
+        {
+            _openId = null;
+            return;
+        }
+
+        _openId = attachment.Id;
+        try
+        {
+            var file = await AttachmentService.OpenAsync(EventId, attachment.Id);
+            if (file is null)
+            {
+                _previewFailed = true;
+                return;
+            }
+
+            using var reader = new StreamReader(file.Content, Encoding.UTF8);
+            var text = await reader.ReadToEndAsync();
+            if (_openId != attachment.Id) return; // another file was opened meanwhile
+
+            if (attachment.Kind == AttachmentKind.ViewHierarchy)
+                _windows = ViewHierarchyNode.Parse(text);
+            else
+                _text = text;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException)
+        {
+            _previewFailed = true;
+        }
+    }
+
+    private static bool CanPreview(AttachmentResponse attachment) =>
+        attachment.Size <= MaxPreviewSize && !attachment.IsImage &&
+        (attachment.Kind is AttachmentKind.ViewHierarchy or AttachmentKind.AppleCrashReport
+         || attachment.ContentType?.StartsWith("text/", StringComparison.OrdinalIgnoreCase) == true
+         || attachment.ContentType is "application/json" or "application/xml"
+         || TextExtensions.Contains(Path.GetExtension(attachment.Name), StringComparer.OrdinalIgnoreCase));
+
+    private string ImagePath(AttachmentResponse attachment) => $"/{ApiAttachmentService.DownloadPath(EventId, attachment.Id)}/image";
+
+    private static string FormatSize(long bytes) => bytes switch
+    {
+        < 1024 => $"{bytes} B",
+        < 1024 * 1024 => $"{bytes / 1024.0:0.#} KB",
+        _ => $"{bytes / 1024.0 / 1024:0.#} MB",
+    };
+}

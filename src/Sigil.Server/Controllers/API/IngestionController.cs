@@ -10,7 +10,11 @@ namespace Sigil.Server.Controllers.API;
 [ApiController]
 public class IngestionController(EnvelopeReceiver receiver, IRateLimiter rateLimiter, IIngestionLossRecorder losses, IProjectConfigService projectConfigService) : SigilController
 {
+    /// <summary>Unpacked size of a request, which includes the attached files.</summary>
+    private const int MaxEnvelopeBytes = 50 * 1024 * 1024;
+
     [EnvelopeAuthorize]
+    [RequestSizeLimit(MaxEnvelopeBytes)]
     [HttpPost("api/{projectId:int}/envelope")]
     public async Task<IActionResult> IngestEnvelope(int projectId)
     {

@@ -36,6 +36,9 @@ internal class AppConfigService(IServiceProvider serviceProvider) : IAppConfigSe
     public int RetentionCheckIntervalMinutes => Get(AppConfigKeys.RetentionCheckIntervalMinutes, 60);
     public int RetentionFailedEnvelopeMaxAgeDays => Get(AppConfigKeys.RetentionFailedEnvelopeMaxAgeDays, 7);
 
+    public int AttachmentDefaultMaxFileMegabytes => Get(AppConfigKeys.AttachmentDefaultMaxFileMegabytes, 20);
+    public int AttachmentDefaultMaxTotalMegabytes => Get(AppConfigKeys.AttachmentDefaultMaxTotalMegabytes, 1024);
+
     public string? MetricsToken => Get(AppConfigKeys.MetricsToken);
     public string? MetricsAllowedCidrs => Get(AppConfigKeys.MetricsAllowedCidrs);
 

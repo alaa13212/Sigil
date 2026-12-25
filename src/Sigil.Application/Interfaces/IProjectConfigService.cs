@@ -9,6 +9,8 @@ public interface IProjectConfigService
     int? RateLimitMaxEventsPerWindow(int projectId);
     int? RetentionMaxAgeDays(int projectId);
     int? RetentionMaxEventCount(int projectId);
+    int? AttachmentMaxFileMegabytes(int projectId);
+    int? AttachmentMaxTotalMegabytes(int projectId);
     IReadOnlyList<string> AllowedCorsOrigins(int projectId);
 
     string? Get(int projectId, string key);

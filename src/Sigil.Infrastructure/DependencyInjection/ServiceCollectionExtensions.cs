@@ -17,6 +17,7 @@ using Sigil.Infrastructure.Cache;
 using Sigil.Infrastructure.Parsing;
 using Sigil.Infrastructure.Persistence;
 using Sigil.Infrastructure.Services;
+using Sigil.Infrastructure.Storage;
 using Sigil.Infrastructure.Workers;
 
 namespace Sigil.Infrastructure.DependencyInjection;
@@ -122,6 +123,10 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IAlertEvaluationService>(sp => sp.GetRequiredService<AlertService>());
         services.AddScoped<IAlertChannelService, AlertChannelService>();
         services.AddScoped<IReleaseHealthService, ReleaseHealthService>();
+        services.AddScoped<AttachmentService>();
+        services.AddScoped<IAttachmentService>(UseExisting<AttachmentService>);
+        services.AddSingleton<IAttachmentLimits, AttachmentLimits>();
+        services.AddFileStorage(configuration);
         services.AddScoped<CronMonitorTracker>();
         services.AddScoped<ICronMonitorService, CronMonitorService>();
         services.AddScoped<IRecommendationService, RecommendationService>();
@@ -166,6 +171,16 @@ public static class ServiceCollectionExtensions
         services.AddPasskeyServices();
         services.AddCaches();
         services.AddWorkers(configuration);
+    }
+
+    private static void AddFileStorage(this IServiceCollection services, IConfigurationManager configuration)
+    {
+        var section = configuration.GetSection(FileStorageOptions.Section);
+        services.Configure<FileStorageOptions>(section);
+        if (section.GetValue(nameof(FileStorageOptions.Type), FileStorageType.Local) == FileStorageType.S3)
+            services.AddSingleton<IFileStorage, S3FileStorage>();
+        else
+            services.AddSingleton<IFileStorage, LocalFileStorage>();
     }
 
     private static void AddCaches(this IServiceCollection services)
@@ -227,6 +242,10 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IWorker>(UseExisting<PostDigestionWorker>);
 
         services.AddSingleton<IWorker, IgnoreExpiryWorker>();
+
+        services.AddSingleton<AttachmentRecorder>();
+        services.AddSingleton<IAttachmentRecorder>(UseExisting<AttachmentRecorder>);
+        services.AddSingleton<IWorker>(UseExisting<AttachmentRecorder>);
 
         services.AddSingleton<CronMonitorWorker>();
         services.AddSingleton<ICheckInRecorder>(UseExisting<CronMonitorWorker>);

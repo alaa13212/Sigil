@@ -16,7 +16,8 @@ public enum EnvelopeReceipt
 
 /// <summary>
 /// Sorts the items of a received envelope by type. Events wait in the database for their digestion, sessions are
-/// added to the totals of their release, runs of scheduled jobs go to their monitor, and items Sigil has no use for are
+/// added to the totals of their release, runs of scheduled jobs go to their monitor, files to the
+/// file storage, and items Sigil has no use for are
 /// counted and dropped. Only events take a share of the event limit.
 /// </summary>
 public class EnvelopeReceiver(
@@ -27,6 +28,7 @@ public class EnvelopeReceiver(
     IIngestionLossRecorder losses,
     ISessionRecorder sessions,
     ICheckInRecorder checkIns,
+    IAttachmentRecorder attachments,
     IDateTime dateTime)
 {
     public EnvelopeReceipt Receive(int projectId, ReadOnlyMemory<byte> body)
@@ -39,17 +41,36 @@ public class EnvelopeReceiver(
         catch (JsonException)
         {
             // It may hold an event, so it is kept for the digestion to report
-            return ReceiveEvent(projectId, ToStorable(body));
+            return ReceiveEvent(projectId, ToStorable(body), dateTime.UtcNow);
         }
 
-        foreach (var item in envelope.Items.Where(i => i.Type != EnvelopeItemTypes.Event))
+        foreach (var item in envelope.Items.Where(i => i.Type is not (EnvelopeItemTypes.Event or EnvelopeItemTypes.Attachment)))
         {
             if (!TryRecord(projectId, item))
                 metrics.RecordEnvelopeItemDiscarded(item.Type);
         }
 
+        var receivedAt = dateTime.UtcNow;
         var events = envelope.Items.Where(i => i.Type == EnvelopeItemTypes.Event).ToList();
-        return events.Count == 0 ? EnvelopeReceipt.Accepted : ReceiveEvent(projectId, WriteEvents(envelope.Header, events));
+        var receipt = events.Count == 0 ? EnvelopeReceipt.Accepted : ReceiveEvent(projectId, WriteEvents(envelope.Header, events), receivedAt);
+
+        // Files without their event are of no use
+        if (receipt == EnvelopeReceipt.Accepted)
+            ReceiveAttachments(projectId, envelope, receivedAt);
+        return receipt;
+    }
+
+    private void ReceiveAttachments(int projectId, Envelope envelope, DateTime receivedAt)
+    {
+        var items = envelope.Items.Where(i => i.Type == EnvelopeItemTypes.Attachment).ToList();
+        if (items.Count == 0) return;
+
+        string? eventId = envelope.ReadEventId();
+        foreach (var item in items)
+        {
+            if (AttachmentUpload.Read(item, eventId) is not { } upload || !attachments.Record(projectId, upload, receivedAt))
+                metrics.RecordEnvelopeItemDiscarded(item.Type);
+        }
     }
 
     /// <summary>Hands an item other than an event to the code for its type, if there is any and it can be read.</summary>
@@ -81,7 +102,7 @@ public class EnvelopeReceiver(
         }
     }
 
-    private EnvelopeReceipt ReceiveEvent(int projectId, string rawEnvelope)
+    private EnvelopeReceipt ReceiveEvent(int projectId, string rawEnvelope, DateTime receivedAt)
     {
         if (!rateLimiter.TryAcquire(projectId, projectConfig.RateLimitMaxEventsPerWindow(projectId)))
         {
@@ -89,7 +110,7 @@ public class EnvelopeReceiver(
             return EnvelopeReceipt.RateLimited;
         }
 
-        if (eventIngestion.TryEnqueue(new IngestionJobItem(projectId, rawEnvelope, dateTime.UtcNow)))
+        if (eventIngestion.TryEnqueue(new IngestionJobItem(projectId, rawEnvelope, receivedAt)))
             return EnvelopeReceipt.Accepted;
 
         losses.Record(projectId, IngestionLossReason.QueueFull);

@@ -66,6 +66,9 @@ internal class RetentionWorker(IServiceProvider services, IAppConfigService appC
                 projectConfig.RetentionMaxAgeDays(projectId) ?? appConfig.RetentionDefaultMaxAgeDays,
                 projectConfig.RetentionMaxEventCount(projectId) ?? appConfig.RetentionDefaultMaxEvents);
         }
+
+        // Last, as the events they belonged to are gone only now
+        await scope.ServiceProvider.GetRequiredService<AttachmentService>().DeleteOrphansAsync(ct);
     }
 
     private Task CleanIngestionLossesAsync(SigilDbContext dbContext, CancellationToken ct)

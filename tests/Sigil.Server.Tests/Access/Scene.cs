@@ -41,8 +41,16 @@ public sealed record Scene
     public required int ExternalLinkId { get; init; }
     public required int RepositoryId { get; init; }
     public required int ProviderId { get; init; }
+    public required long AttachmentId { get; init; }
     public required int MonitorId { get; init; }
     public required int SourceMapId { get; init; }
+
+    private static async Task<string> StoreFileAsync(IServiceScope scope)
+    {
+        var key = $"tests/{Guid.NewGuid():N}";
+        await scope.ServiceProvider.GetRequiredService<IFileStorage>().SaveAsync(key, new MemoryStream([0x89, 0x50, 0x4E, 0x47, 0]));
+        return key;
+    }
 
     public static async Task<Scene> CreateAsync(SigilHost host, int teamId)
     {
@@ -119,6 +127,7 @@ public sealed record Scene
             Marker = marker,
             IssueId = issue.Id,
             SecondIssueId = second.Id,
+            AttachmentId = (await AddAsync(new EventAttachment { ProjectId = project.Id, EventId = @event.EventId, Name = "a.txt", StorageKey = await StoreFileAsync(scope), Size = 5, ReceivedAt = now })).Id,
             MonitorId = (await AddAsync(new CronMonitor { ProjectId = project.Id, Slug = "job", Environment = "production", CreatedAt = now })).Id,
             EventId = @event.Id,
             ReleaseId = release.Id,

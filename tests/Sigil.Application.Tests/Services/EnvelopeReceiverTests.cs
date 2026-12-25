@@ -21,6 +21,7 @@ public class EnvelopeReceiverTests
     private readonly IIngestionLossRecorder _losses = Substitute.For<IIngestionLossRecorder>();
     private readonly ISessionRecorder _sessions = Substitute.For<ISessionRecorder>();
     private readonly ICheckInRecorder _checkIns = Substitute.For<ICheckInRecorder>();
+    private readonly IAttachmentRecorder _attachments = Substitute.For<IAttachmentRecorder>();
     private readonly EnvelopeReceiver _receiver;
 
     public EnvelopeReceiverTests()
@@ -30,7 +31,7 @@ public class EnvelopeReceiverTests
         _projectConfig.RateLimitMaxEventsPerWindow(1).Returns(5);
         _limiter.TryAcquire(1, 5).Returns(true);
         _worker.TryEnqueue(Arg.Any<IngestionJobItem>()).Returns(true);
-        _receiver = new EnvelopeReceiver(_worker, _limiter, _projectConfig, _metrics, _losses, _sessions, _checkIns, clock);
+        _receiver = new EnvelopeReceiver(_worker, _limiter, _projectConfig, _metrics, _losses, _sessions, _checkIns, _attachments, clock);
     }
 
     private EnvelopeReceipt Receive(params object[] parts) =>
@@ -105,6 +106,38 @@ public class EnvelopeReceiverTests
 
         _sessions.Received(1).Record(1, Arg.Is<IReadOnlyList<SessionUpdate>>(u => u.Single().Release == "app@1"));
         _metrics.DidNotReceiveWithAnyArgs().RecordEnvelopeItemDiscarded(default!);
+    }
+
+    [Fact]
+    public void Receive_RecordsTheFilesOfAnEvent()
+    {
+        _attachments.Record(1, Arg.Any<AttachmentUpload>(), Now).Returns(true);
+
+        Receive(Header, Event, "{\"type\":\"attachment\",\"length\":3,\"filename\":\"C:\\\\logs\\\\a.bin\",\"content_type\":\"text/plain\",\"attachment_type\":\"event.view_hierarchy\"}\n",
+            new byte[] { 0, 10, 0xFF }, "\n");
+
+        _attachments.Received(1).Record(1, Arg.Is<AttachmentUpload>(a =>
+            a.EventId == "5d1b1a1e" && a.Name == "a.bin" && a.ContentType == "text/plain" && a.Kind == AttachmentKind.ViewHierarchy && a.Content.Length == 3), Now);
+        _metrics.DidNotReceiveWithAnyArgs().RecordEnvelopeItemDiscarded(default!);
+    }
+
+    [Fact]
+    public void Receive_DropsTheFilesOfARefusedEvent()
+    {
+        _limiter.TryAcquire(1, 5).Returns(false);
+
+        Receive(Header, Event, "{\"type\":\"attachment\",\"length\":1}\n", "a\n").Should().Be(EnvelopeReceipt.RateLimited);
+
+        _attachments.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Receive_DropsAFileWithoutAnEventId()
+    {
+        Receive("{}\n", "{\"type\":\"attachment\",\"length\":1}\n", "a\n").Should().Be(EnvelopeReceipt.Accepted);
+
+        _attachments.ReceivedCalls().Should().BeEmpty();
+        _metrics.Received(1).RecordEnvelopeItemDiscarded("attachment");
     }
 
     [Fact]

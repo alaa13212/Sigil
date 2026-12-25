@@ -18,6 +18,9 @@ public static class EnvelopeItemTypes
     /// <summary>What the SDK dropped before it could send it.</summary>
     public const string ClientReport = "client_report";
 
+    /// <summary>A file that belongs to an event.</summary>
+    public const string Attachment = "attachment";
+
     /// <summary>Label of every item type outside the known set, which keeps the labels in the metrics few.</summary>
     public const string Other = "other";
 
@@ -28,7 +31,7 @@ public static class EnvelopeItemTypes
         ClientReport,
         Session,
         Sessions,
-        "attachment",
+        Attachment,
         "profile",
         "profile_chunk",
         "user_report",

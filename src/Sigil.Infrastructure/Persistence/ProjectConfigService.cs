@@ -50,6 +50,12 @@ internal class ProjectConfigService(IServiceProvider serviceProvider) : IProject
     public int? RetentionMaxEventCount(int projectId) =>
         GetNullable<int>(projectId, ProjectConfigKeys.RetentionMaxEventCount);
 
+    public int? AttachmentMaxFileMegabytes(int projectId) =>
+        GetNullable<int>(projectId, ProjectConfigKeys.AttachmentMaxFileMegabytes);
+
+    public int? AttachmentMaxTotalMegabytes(int projectId) =>
+        GetNullable<int>(projectId, ProjectConfigKeys.AttachmentMaxTotalMegabytes);
+
     public IReadOnlyList<string> AllowedCorsOrigins(int projectId)
     {
         if (_corsOrigins.TryGetValue(projectId, out var cached))

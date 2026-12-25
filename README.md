@@ -83,6 +83,7 @@ All four are per-project, rule-based, and applied during digestion.
 - **In-app frame highlighting** in the stack trace viewer
 - **Breadcrumbs viewer**: vertical timeline of the actions leading up to the error, with relative timestamps and expandable data
 - **Event timeline** with navigation between occurrences
+- **Attachments**: files the SDK sends with an event, such as screenshots, logs and view hierarchies, are shown on the event or offered for download
 - **User and context sections**, plus a raw JSON viewer with copy and download
 
 ### Authentication & Access Control
@@ -140,6 +141,7 @@ All four are per-project, rule-based, and applied during digestion.
 - Tags table (key/value)
 - User info
 - HTTP request (credential headers hidden) and SDK contexts; both are left out of links shared without an account
+- Attachments: screenshots, text files and view hierarchies are shown, everything else can be downloaded. Links shared without an account do not include them
 - Raw JSON viewer copy to clipboard and download
 
 **Project & Navigation**
@@ -312,6 +314,24 @@ Configuration via environment variables (see `.env.example`):
 | `POSTGRES_DB`       | `sigil`              | Database name                |
 | `SIGIL_PORT`        | `8080`               | Host port to expose Sigil on |
 
+#### File storage
+
+Attached files are kept outside of the database: on the local disk by default, or in any S3-compatible service.
+Set these for the `sigil` service, for example in `.env`:
+
+| Variable | Default | Description |
+|---|---|---|
+| `Storage__Type` | `Local` | `Local` or `S3` |
+| `Storage__Path` | `data/files` | Directory for `Local`. In the container it is `/app/data/files`, which the compose file keeps in the volume `sigil-data` |
+| `Storage__S3__Bucket` | | Bucket, which has to exist |
+| `Storage__S3__Region` | | Region of the bucket |
+| `Storage__S3__ServiceUrl` | | Address of a service other than Amazon S3, such as `https://minio.example.com` |
+| `Storage__S3__AccessKey`, `Storage__S3__SecretKey` | | Credentials. Without them, the usual AWS sources are used, such as the role of the machine |
+| `Storage__S3__Prefix` | | Folder inside of the bucket |
+
+Changing the storage does not move the files that are stored already. Back up the directory or the bucket together
+with the database.
+
 Batch worker tuning in `appsettings.json`:
 
 ```json
@@ -352,6 +372,8 @@ from the admin settings page and overridable per project. Defaults shown are wha
 | `retention_default_max_events` | 250,000 | `retention_max_event_count` | Maximum events retained per project |
 | `retention_check_interval_minutes` | 60 | — | Retention sweep interval |
 | `retention_failed_envelope_max_age_days` | 7 | — | Retention for failed raw envelopes |
+| `attachment_default_max_file_mb` | 20 | `attachment_max_file_mb` | Largest attached file that is stored, `0` for none. A request can hold at most 50 MB |
+| `attachment_default_max_total_mb` | 1,024 | `attachment_max_total_mb` | Size of all attached files of a project. Above it, the oldest are deleted |
 
 ### Operational Endpoints
 
