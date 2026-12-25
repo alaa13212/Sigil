@@ -4,7 +4,7 @@ Self-hosted error monitoring platform. An open developer-friendly alternative to
 
 Sigil ingests events from **Sentry-compatible SDKs**, groups errors into issues using intelligent fingerprinting, and provides a web interface for debugging and triage while giving you full control over your data and infrastructure.
 
-Built with .NET 10, PostgreSQL, and Blazor.
+Built with .NET 11, PostgreSQL, and Blazor.
 
 ---
 
@@ -444,7 +444,7 @@ client address (`X-Forwarded-For`) rather than the proxy's own address.
 
 ### Prerequisites
 
-- [.NET 10 SDK](https://dotnet.microsoft.com/download)
+- [.NET 11 SDK](https://dotnet.microsoft.com/download)
 - PostgreSQL 17+
 - Docker — the Infrastructure test suite runs against a real PostgreSQL container via Testcontainers
 
