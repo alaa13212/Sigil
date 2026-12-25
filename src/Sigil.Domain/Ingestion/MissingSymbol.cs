@@ -12,4 +12,7 @@ public enum SymbolKind
     SourceMap = 0,
     ProguardMapping = 1,
     DebugFile = 2,
+
+    /// <summary>No file: the service that reads them did not answer.</summary>
+    Service = 3,
 }

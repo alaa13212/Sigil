@@ -54,7 +54,7 @@
                 @foreach (var map in _maps)
                 {
                     <SettingRow @key="map.Id" Title="@map.MinifiedFilePath" OnDelete="() => DeleteMap(map)">
-                        <div class="text-muted">@FormatSize(map.OriginalSize), uploaded <RelativeTime Value="map.UploadedAt" />@if (map.DebugId is { } id) {<text>, debug ID <span class="font-mono text-xs break-all">@id</span></text>}</div>
+                        <div class="text-muted">@FileSizeText.Format(map.OriginalSize), uploaded <RelativeTime Value="map.UploadedAt" />@if (map.DebugId is { } id) {<text>, debug ID <span class="font-mono text-xs break-all">@id</span></text>}</div>
                     </SettingRow>
                 }
             </ul>
@@ -113,12 +113,5 @@
             () => SourceMapService.DeleteAsync(ProjectId, map.Id), "The source map was not deleted.", "Source map deleted.");
         if (deleted)
             _maps.Remove(map);
-    }
-
-    private static string FormatSize(long bytes)
-    {
-        if (bytes < 1024) return $"{bytes} B";
-        if (bytes < 1024 * 1024) return $"{bytes / 1024} KB";
-        return $"{bytes / 1024.0 / 1024.0:F1} MB";
     }
 }

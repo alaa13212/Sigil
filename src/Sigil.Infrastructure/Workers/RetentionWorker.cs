@@ -71,6 +71,7 @@ internal class RetentionWorker(IServiceProvider services, IAppConfigService appC
         // Last, as the events they belonged to are gone only now
         await scope.ServiceProvider.GetRequiredService<AttachmentService>().DeleteOrphansAsync(ct);
         await scope.ServiceProvider.GetRequiredService<ChunkStore>().DeleteOldAsync(ct);
+        await scope.ServiceProvider.GetRequiredService<DebugFileService>().DeleteOrphansAsync(ct);
     }
 
     private Task CleanIngestionLossesAsync(SigilDbContext dbContext, CancellationToken ct)

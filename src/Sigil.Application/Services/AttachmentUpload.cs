@@ -24,7 +24,7 @@ public sealed record AttachmentUpload(string EventId, string Name, string? Conte
             item.AttachmentType switch
             {
                 "event.view_hierarchy" => AttachmentKind.ViewHierarchy,
-                "event.minidump" => AttachmentKind.Minidump,
+                MinidumpEvent.AttachmentType => AttachmentKind.Minidump,
                 "event.applecrashreport" => AttachmentKind.AppleCrashReport,
                 _ => AttachmentKind.File,
             },

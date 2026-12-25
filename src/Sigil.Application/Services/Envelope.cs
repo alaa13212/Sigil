@@ -56,7 +56,7 @@ public sealed record Envelope(ReadOnlyMemory<byte> Header, IReadOnlyList<Envelop
     public string? ReadEventId()
     {
         using var document = JsonDocument.Parse(Header);
-        return document.RootElement.Text("event_id");
+        return document.RootElement.Text("event_id") is { } id ? SentryEventId.Normalize(id) : null;
     }
 
     /// <summary>Takes a payload by its declared length, or as one line when it has none or a wrong one.</summary>

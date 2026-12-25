@@ -83,6 +83,7 @@ The other four are per-project, rule-based, and applied during digestion.
 - **Source code integration**: connect GitHub, GitLab or Bitbucket, link repositories to a project, and read the offending source snippet inline in the stack trace viewer
 - **Likely commits**: with a repository linked, an issue names the commits that changed a file of its stack trace between the release it came with and the one before, with their author. A ticket created from the issue lists them too. Nobody is assigned. It needs release names that hold a commit or a tag of the repository, such as `shop@1.4.0`
 - **Source maps**: `sentry-cli` and the Sentry bundler plugins upload them with an upload token from the project settings. Events whose SDK sends debug IDs show and group by the original files, functions and lines; for others, the frames are resolved by release and path when you open them. An event says when a source map is missing, and re-ingesting it after the upload makes it readable
+- **Native, mobile and Unity crashes**: with the optional Symbolicator container, addresses and shortened names of iOS, Android (NDK, R8 and ProGuard), Linux, Windows and Unity IL2CPP apps become functions and lines. Minidumps of Breakpad and Crashpad are read too. See [Native and mobile apps](#native-and-mobile-apps)
 - **Upload tokens**: belong to one project, only upload, and stop working when you delete them
 - **In-app frame highlighting** in the stack trace viewer
 - **Breadcrumbs viewer**: vertical timeline of the actions leading up to the error, with relative timestamps and expandable data
@@ -336,6 +337,37 @@ Set these for the `sigil` service, for example in `.env`:
 
 Changing the storage does not move the files that are stored already. Back up the directory or the bucket together
 with the database.
+
+#### Native and mobile apps
+
+Crashes of native code hold addresses instead of functions, and R8 or ProGuard shortens the names in an Android app.
+Sigil makes them readable with [Symbolicator](https://github.com/getsentry/symbolicator), a service that runs next to
+it in its own container. It is optional: without it, Sigil stores these events as the SDK sent them.
+
+1. Put [`docker-compose.symbolicator.yml`](deploy/docker-compose.symbolicator.yml) next to your `docker-compose.yml`, add this
+   line to `.env` (with `;` instead of `:` on Windows) and run `docker compose up -d`. It needs Docker Compose 2.23.1 or newer.
+
+   ```
+   COMPOSE_FILE=docker-compose.yml:docker-compose.symbolicator.yml
+   ```
+
+2. Create a token in **Project settings → Uploads**, and upload the debug files in your build with the commands shown there.
+
+An event says which debug files are missing. Re-ingest it after uploading them.
+
+| Variable | Default | Description |
+|---|---|---|
+| `Symbolicator__Url` | | Address of Symbolicator. Empty turns it off. The compose file above sets it |
+| `Symbolicator__SigilUrl` | `http://sigil:8080` | Address at which Symbolicator reaches Sigil, to fetch debug files |
+| `Symbolicator__UseMicrosoftSymbols` | `false` | Fetches the symbols of Windows libraries from the public server of Microsoft, which sees their names and versions |
+| `Symbolicator__TimeoutSeconds` | `60` | How long one event may take before it is stored as it is |
+| `Symbolicator__MaxDebugFilesMegabytes` | `20480` | Room for the debug files of one project. Above it, the oldest are deleted |
+
+- Frames of the system libraries of Apple and Android stay addresses unless you upload their symbols as well, for iOS from
+  `~/Library/Developer/Xcode/iOS DeviceSupport` on the Mac that built the app.
+- Crashpad can send minidumps to `/api/<project id>/minidump/?sentry_key=<public key>`, the address of Sentry.
+- Symbolicator is made by Sentry and comes under its own licence, [FSL-1.1-MIT](https://github.com/getsentry/symbolicator/blob/master/LICENSE.md).
+  It allows everything but offering a competing product, and is not part of Sigil.
 
 Batch worker tuning in `appsettings.json`:
 

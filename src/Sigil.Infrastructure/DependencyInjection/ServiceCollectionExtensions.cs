@@ -164,6 +164,17 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ISourceMapResolver>(UseExisting<SourceMapResolver>);
         services.AddScoped<EventSymbolicator>();
         services.AddScoped<IStackTraceSymbolicator, JavaScriptSymbolicator>();
+        services.AddScoped<IStackTraceSymbolicator, MinidumpSymbolicator>();
+        services.AddScoped<IStackTraceSymbolicator, NativeSymbolicator>();
+        services.AddScoped<IStackTraceSymbolicator, JvmSymbolicator>();
+        services.Configure<SymbolicatorOptions>(configuration.GetSection(SymbolicatorOptions.Section));
+        services.AddHttpClient(SymbolicatorClient.HttpClientName, client => client.Timeout = Timeout.InfiniteTimeSpan);
+        services.AddSingleton<SymbolicatorClient>();
+        services.AddSingleton<SymbolicatorAccess>();
+        services.AddSingleton<ISymbolicatorAccess>(UseExisting<SymbolicatorAccess>);
+        services.AddScoped<DebugFileService>();
+        services.AddScoped<IDebugFileService>(UseExisting<DebugFileService>);
+        services.AddScoped<IDebugFileStore>(UseExisting<DebugFileService>);
         services.AddScoped<UploadTokenService>();
         services.AddScoped<IUploadTokenService>(UseExisting<UploadTokenService>);
         services.AddScoped<IUploadAuthenticator>(UseExisting<UploadTokenService>);

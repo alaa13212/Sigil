@@ -10,6 +10,10 @@ internal sealed class EventTraces
 {
     private const string Readable = "stacktrace";
     private const string Original = "raw_stacktrace";
+    private static readonly string[] NameFields = ["type", "module"];
+
+    /// <summary>Marks an event whose stack trace is in a file with the memory of the process.</summary>
+    public const string MinidumpMechanism = "minidump";
 
     private readonly List<JsonObject> _holders;
 
@@ -25,10 +29,25 @@ internal sealed class EventTraces
             Changed = true;
         }
 
+        foreach (var holder in _holders)
+        {
+            foreach (string field in NameFields.Where(f => holder["raw_" + f] is not null))
+            {
+                holder[field] = holder["raw_" + field]!.DeepClone();
+                holder.Remove("raw_" + field);
+                Changed = true;
+            }
+        }
+
         Images = @event["debug_meta"] is JsonObject meta && meta["images"] is JsonArray images ? [.. images.OfType<JsonObject>()] : [];
     }
 
     public JsonObject Event { get; }
+
+    /// <summary>Exceptions and threads.</summary>
+    public IReadOnlyList<JsonObject> Holders => _holders;
+
+    public bool IsMinidump => _holders.Exists(h => h["mechanism"] is JsonObject mechanism && Text(mechanism, "type") == MinidumpMechanism);
 
     /// <summary>Files the app had loaded, with the ids of their builds.</summary>
     public IReadOnlyList<JsonObject> Images { get; }
@@ -48,6 +67,29 @@ internal sealed class EventTraces
         holder[Original] ??= holder[Readable]!.DeepClone();
         Changed = true;
     }
+
+    /// <summary>Gives a stack trace other frames.</summary>
+    public void Replace(JsonObject holder, IEnumerable<JsonObject> frames)
+    {
+        KeepOriginal(holder);
+        holder[Readable]!["frames"] = new JsonArray([.. frames.Select(f => f.Parent is null ? f : f.DeepClone())]);
+    }
+
+    /// <summary>Gives an exception its real name.</summary>
+    public void Rename(JsonObject holder, string? type, string? module)
+    {
+        foreach (var (field, value) in NameFields.Zip([type, module]))
+        {
+            if (value is null || value == Text(holder, field)) continue;
+
+            holder["raw_" + field] = holder[field]?.DeepClone();
+            holder[field] = value;
+            Changed = true;
+        }
+    }
+
+    /// <summary>Tells that something else than a stack trace was changed.</summary>
+    public void MarkChanged() => Changed = true;
 
     public static string? Text(JsonObject node, string name) => node[name] is JsonValue value && value.TryGetValue(out string? text) && text.Length > 0 ? text : null;
 

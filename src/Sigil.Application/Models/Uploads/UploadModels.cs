@@ -1,3 +1,6 @@
+using System.Text.Json.Serialization;
+using Sigil.Domain.Enums;
+
 namespace Sigil.Application.Models.Uploads;
 
 public record UploadTokenSummary(int Id, string Name, DateTime CreatedAt, DateTime? LastUsedAt);
@@ -25,3 +28,17 @@ public record AssembleResult(AssembleState State, IReadOnlyList<string> Missing,
     public static readonly AssembleResult Done = new(AssembleState.Done, []);
     public static AssembleResult Failed(string problem) => new(AssembleState.Failed, [], problem);
 }
+
+/// <param name="DebugId">Id of the build, as the tool read it from the file.</param>
+public record DebugFileUpload(string Name, string? DebugId, AssembleRequest Content);
+
+public record DebugFileInfo(long Id, string Name, string DebugId, DebugFileKind Kind, long Size, DateTime UploadedAt)
+{
+    /// <summary>Name of the format in the API of Sentry.</summary>
+    [JsonIgnore]
+    public string SymbolType => Kind == DebugFileKind.ProguardMapping ? "proguard" : Kind.ToString().ToLowerInvariant();
+}
+
+/// <param name="Enabled">Whether the service that reads these files is set up.</param>
+/// <param name="StoredBytes">What all files of the project take in the storage.</param>
+public record DebugFileList(bool Enabled, long StoredBytes, long MaxBytes, PagedResponse<DebugFileInfo> Files);

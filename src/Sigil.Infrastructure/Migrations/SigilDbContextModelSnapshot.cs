@@ -20,7 +20,7 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225052528_AddBuildUploads";
+    public override string LastMigrationId => "20261225054154_AddDebugFiles";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -663,6 +663,59 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("CronMonitors");
+            });
+
+        modelBuilder.Entity("Sigil.Domain.Entities.DebugFile", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<string>("Checksum")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)");
+
+                b.Property<string>("DebugId")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<int>("Kind")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)");
+
+                b.Property<int>("ProjectId")
+                    .HasColumnType("integer");
+
+                b.Property<long>("Size")
+                    .HasColumnType("bigint");
+
+                b.Property<string>("StorageKey")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)");
+
+                b.Property<long>("StoredSize")
+                    .HasColumnType("bigint");
+
+                b.Property<DateTime>("UploadedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ProjectId", "DebugId");
+
+                b.HasIndex("ProjectId", "Checksum", "DebugId")
+                    .IsUnique();
+
+                b.ToTable("DebugFiles");
             });
 
         modelBuilder.Entity("Sigil.Domain.Entities.DigestBatchMetric", b =>

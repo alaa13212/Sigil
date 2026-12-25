@@ -53,7 +53,7 @@ internal partial class SentryEventParser(IEnumerable<IEventEnricher> enrichers, 
 
         return new ParsedEvent
         {
-            EventId = eventData.EventId,
+            EventId = SentryEventId.Normalize(eventData.EventId),
             Timestamp = eventData.Timestamp.Value.ToUniversalTime(),
             Platform = PlatformHelper.Parse(eventData.Platform),
             Level = SeverityHelper.Parse(eventData.Level),

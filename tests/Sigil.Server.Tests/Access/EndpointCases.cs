@@ -112,6 +112,8 @@ public static class EndpointCases
         InProject("POST", "/upload-tokens", Caller.TeamAdmin, _ => new CreateUploadTokenRequest("build")),
         InProject("DELETE", "/upload-tokens/{id:int}", Caller.TeamAdmin, id: s => s.UploadTokenId),
         InProject("DELETE", "/source-maps/{id:int}", Caller.TeamAdmin, id: s => s.SourceMapId),
+        InProject("GET", "/debug-files", Caller.Member),
+        new("DELETE api/projects/{projectId:int}/debug-files/{id:long}", Caller.TeamAdmin, s => $"api/projects/{s.ProjectId}/debug-files/{s.DebugFileId}"),
 
         // Search
         InProject("GET", "/tag-suggestions", Caller.Member),

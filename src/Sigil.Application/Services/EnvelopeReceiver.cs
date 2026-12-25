@@ -35,17 +35,19 @@ public class EnvelopeReceiver(
 {
     public EnvelopeReceipt Receive(int projectId, ReadOnlyMemory<byte> body)
     {
-        Envelope envelope;
         try
         {
-            envelope = Envelope.Read(body);
+            return Receive(projectId, Envelope.Read(body));
         }
         catch (JsonException)
         {
             // It may hold an event, so it is kept for the digestion to report
             return ReceiveEvent(projectId, projectConfig.Scrubber(projectId).ScrubText(ToStorable(body)), dateTime.UtcNow);
         }
+    }
 
+    public EnvelopeReceipt Receive(int projectId, Envelope envelope)
+    {
         foreach (var item in envelope.Items.Where(i => i.Type is not (EnvelopeItemTypes.Event or EnvelopeItemTypes.Attachment)))
         {
             if (!TryRecord(projectId, item))
@@ -54,7 +56,11 @@ public class EnvelopeReceiver(
 
         var receivedAt = dateTime.UtcNow;
         var events = envelope.Items.Where(i => i.Type == EnvelopeItemTypes.Event).ToList();
-        var receipt = events.Count == 0 ? EnvelopeReceipt.Accepted : ReceiveEvent(projectId, WriteEvents(envelope.Header, events, projectConfig.Scrubber(projectId)), receivedAt);
+        bool hasMinidump = envelope.Items.Any(MinidumpEvent.IsMinidump);
+        if (events.Count == 0 && hasMinidump && envelope.ReadEventId() is { Length: > 0 } eventId)
+            events.Add(new EnvelopeItem(EnvelopeItemTypes.Event, Encoding.UTF8.GetBytes(MinidumpEvent.Create(eventId, receivedAt))));
+
+        var receipt = events.Count == 0 ? EnvelopeReceipt.Accepted : ReceiveEvent(projectId, WriteEvents(envelope.Header, events, projectConfig.Scrubber(projectId), hasMinidump), receivedAt);
 
         // Files without their event are of no use
         if (receipt == EnvelopeReceipt.Accepted)
@@ -119,12 +125,13 @@ public class EnvelopeReceiver(
         return EnvelopeReceipt.QueueFull;
     }
 
-    private static string WriteEvents(ReadOnlyMemory<byte> header, List<EnvelopeItem> events, EventScrubber scrubber)
+    private static string WriteEvents(ReadOnlyMemory<byte> header, List<EnvelopeItem> events, EventScrubber scrubber, bool hasMinidump)
     {
         var text = new StringBuilder(ToStorable(header)).Append('\n');
         foreach (var item in events)
         {
             string payload = scrubber.ScrubEvent(ToStorable(item.Payload));
+            if (hasMinidump) payload = MinidumpEvent.Mark(payload);
             text.Append($$"""{"type":"{{EnvelopeItemTypes.Event}}","length":{{Encoding.UTF8.GetByteCount(payload)}}}""")
                 .Append('\n').Append(payload).Append('\n');
         }

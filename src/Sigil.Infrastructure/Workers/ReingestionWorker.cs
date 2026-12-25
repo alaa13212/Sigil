@@ -353,7 +353,12 @@ internal class ReingestionWorker(
 
             // Files that were uploaded since may have made its stack traces readable
             if (parsed.RawJson != rawJson)
+            {
                 evt.RawCompressedJson = compressionService.CompressString(parsed.RawJson);
+                evt.ExceptionType = parsed.ExceptionType;
+                evt.Message = parsed.Message?.Truncate(8192);
+            }
+
             evt.MissingSymbols = parsed.MissingSymbols.Count > 0 ? parsed.MissingSymbols : null;
         }
 
@@ -459,6 +464,7 @@ internal class ReingestionWorker(
                 .ExecuteUpdateAsync(s => s
                     .SetProperty(i => i.Fingerprint, fingerprint)
                     .SetProperty(i => i.Title, title)
+                    .SetProperty(i => i.ExceptionType, parsed.ExceptionType)
                     .SetProperty(i => i.Culprit, culprit), ct);
 
             issueIdByFingerprint.Remove(current);

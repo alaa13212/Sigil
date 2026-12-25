@@ -45,6 +45,7 @@ public sealed record Scene
     public required int MonitorId { get; init; }
     public required int SourceMapId { get; init; }
     public required int UploadTokenId { get; init; }
+    public required long DebugFileId { get; init; }
 
     private static async Task<string> StoreFileAsync(IServiceScope scope)
     {
@@ -149,6 +150,7 @@ public sealed record Scene
             RepositoryId = (await AddAsync(new ProjectRepository { ProjectId = project.Id, ProviderId = provider.Id, RepositoryOwner = "o", RepositoryName = "n" })).Id,
             ProviderId = provider.Id,
             UploadTokenId = (await AddAsync(new UploadToken { ProjectId = project.Id, Name = marker, TokenHash = Guid.NewGuid().ToString("N"), CreatedAt = now })).Id,
+            DebugFileId = (await AddAsync(new DebugFile { ProjectId = project.Id, Name = marker, DebugId = Guid.NewGuid().ToString(), Checksum = "", StorageKey = $"debug-files/{Guid.NewGuid():N}", UploadedAt = now })).Id,
             SourceMapId = (await AddAsync(new SourceMap { ProjectId = project.Id, ReleaseId = release.Id, MinifiedFilePath = "app.js", CompressedMapData = [], UploadedAt = now })).Id,
         };
     }

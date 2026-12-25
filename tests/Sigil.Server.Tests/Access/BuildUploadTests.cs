@@ -81,4 +81,31 @@ public class BuildUploadTests(SigilHost host)
 
         (await client.GetAsync("api/0/")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
+
+    [Fact]
+    public async Task DebugFiles_GoToSymbolicatorOnly()
+    {
+        var (projectId, build) = await BuildAsync();
+        var access = host.Services.GetRequiredService<ISymbolicatorAccess>();
+        string files = $"api/symbolicator/{projectId}/files?debug_id={Guid.NewGuid()}";
+
+        (await ClientWith(access.TokenFor(projectId)).GetAsync(files)).StatusCode.Should().Be(HttpStatusCode.OK);
+        foreach (var client in new[] { ClientWith(access.TokenFor(projectId + 1)), ClientWith(null), build, host.Client(Caller.Administrator) })
+            (await client.GetAsync(files)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task Minidump_NeedsTheKeyOfTheProject()
+    {
+        var (projectId, _) = await BuildAsync();
+        using var scope = host.Services.CreateScope();
+        string key = (await scope.ServiceProvider.GetRequiredService<SigilDbContext>().Projects.FindAsync(projectId))!.ApiKey;
+        MultipartFormDataContent Form(string content) => new() { { new ByteArrayContent(System.Text.Encoding.ASCII.GetBytes(content)), "upload_file_minidump", "a.dmp" } };
+
+        (await ClientWith(null).PostAsync($"api/{projectId}/minidump/?sentry_key=wrong", Form("MDMP"))).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await ClientWith(null).PostAsync($"api/{projectId}/minidump/?sentry_key={key}", Form("text"))).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var taken = await ClientWith(null).PostAsync($"api/{projectId}/minidump/?sentry_key={key}", Form("MDMP"));
+        taken.StatusCode.Should().Be(HttpStatusCode.OK);
+        Guid.TryParse(await taken.Content.ReadAsStringAsync(), out _).Should().BeTrue();
+    }
 }

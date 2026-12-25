@@ -285,7 +285,7 @@ internal class EventService(SigilDbContext dbContext, ICompressionService compre
 
         if (!string.IsNullOrWhiteSpace(query.EventId))
         {
-            var eventId = query.EventId.Trim();
+            var eventId = SentryEventId.Normalize(query.EventId.Trim());
             q = q.Where(e => e.EventId == eventId);
         }
 

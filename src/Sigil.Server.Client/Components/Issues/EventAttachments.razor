@@ -31,7 +31,7 @@
                     <div class="flex items-center gap-2.5">
                         <Icon Name="file-text" Class="size-4 text-muted shrink-0" />
                         <span class="min-w-0 truncate" title="@attachment.Name">@attachment.Name</span>
-                        <span class="text-muted whitespace-nowrap">@FormatSize(attachment.Size)</span>
+                        <span class="text-muted whitespace-nowrap">@FileSizeText.Format(attachment.Size)</span>
                         <span class="ml-auto flex gap-1">
                             @if (CanPreview(attachment))
                             {
@@ -148,11 +148,4 @@
          || TextExtensions.Contains(Path.GetExtension(attachment.Name), StringComparer.OrdinalIgnoreCase));
 
     private string ImagePath(AttachmentResponse attachment) => $"/{ApiAttachmentService.DownloadPath(EventId, attachment.Id)}/image";
-
-    private static string FormatSize(long bytes) => bytes switch
-    {
-        < 1024 => $"{bytes} B",
-        < 1024 * 1024 => $"{bytes / 1024.0:0.#} KB",
-        _ => $"{bytes / 1024.0 / 1024:0.#} MB",
-    };
 }

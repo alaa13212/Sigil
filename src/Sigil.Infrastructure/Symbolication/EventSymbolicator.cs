@@ -17,7 +17,7 @@ internal class EventSymbolicator(IEnumerable<IStackTraceSymbolicator> symbolicat
     public async Task<SymbolicatedEvent> SymbolicateAsync(int projectId, string json, CancellationToken ct = default)
     {
         // Few events have ids of their build, and reading all others twice would be slow
-        if (!json.Contains("\"debug_meta\"", StringComparison.Ordinal)) return new SymbolicatedEvent(json, []);
+        if (!json.Contains("\"debug_meta\"", StringComparison.Ordinal) && !json.Contains($"\"{EventTraces.MinidumpMechanism}\"", StringComparison.Ordinal)) return new SymbolicatedEvent(json, []);
 
         EventTraces traces;
         try
@@ -38,6 +38,10 @@ internal class EventSymbolicator(IEnumerable<IStackTraceSymbolicator> symbolicat
             try
             {
                 missing.AddRange(await symbolicator.SymbolicateAsync(projectId, traces, ct));
+            }
+            catch (SymbolicatorUnavailableException)
+            {
+                missing.Add(new MissingSymbol("Symbolicator", "", SymbolKind.Service));
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {

@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.IO.Compression;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Interfaces;
@@ -16,17 +18,22 @@ namespace Sigil.Server.Controllers.API;
 [AllowAnonymous]
 [UploadAuthorize]
 [Route("api/0")]
-public class BuildUploadsController(IBuildUploadService uploads) : ControllerBase
+public class BuildUploadsController(IBuildUploadService uploads, IDebugFileStore debugFiles) : ControllerBase
 {
     private const string NotLogged = "A build uploads its output, with a token whose creation is in the log.";
     private const int MaxRequestSize = 32 * 1024 * 1024;
     private const int MaxChunksPerRequest = 64;
+    private const long MaxArchiveSize = 256L * 1024 * 1024;
     private const long MaxFileSize = 2L * 1024 * 1024 * 1024;
 
     /// <summary>Length of the column.</summary>
     private const int MaxReleaseLength = 200;
 
     private static readonly string[] Accepted = ["release_files", "artifact_bundles", "artifact_bundles_v2"];
+
+    private static readonly string[] AcceptedDebugFiles = ["debug_files", "pdbs", "portablepdbs", "sources", "bcsymbolmaps", "il2cpp", "proguard"];
+
+    private const string NoSymbolicator = "This Sigil cannot use debug files, as it has no Symbolicator. Its README says how to add it.";
 
     private UploadProject Project => (UploadProject)HttpContext.Items[typeof(UploadProject)]!;
 
@@ -55,7 +62,7 @@ public class BuildUploadsController(IBuildUploadService uploads) : ControllerBas
         concurrency = 4,
         hashAlgorithm = "sha1",
         compression = new[] { "gzip" },
-        accept = Accepted,
+        accept = debugFiles.IsEnabled ? [.. Accepted, .. AcceptedDebugFiles] : Accepted,
     });
 
     /// <summary>Takes parts of files. The name of each is the SHA-1 of its content before compression.</summary>
@@ -104,9 +111,70 @@ public class BuildUploadsController(IBuildUploadService uploads) : ControllerBas
         return Ok(Answer(result));
     }
 
+    public sealed record AssembleDebugFileRequest(string Name, [property: JsonPropertyName("debug_id")] string? DebugId, List<string>? Chunks);
+
+    /// <summary>Puts debug files together, each named by the SHA-1 of its content.</summary>
+    [HttpPost("projects/{organization}/{project}/files/difs/assemble")]
+    [NotAudited(NotLogged)]
+    public async Task<IActionResult> AssembleDebugFiles(string organization, Dictionary<string, AssembleDebugFileRequest> files, CancellationToken ct)
+    {
+        if (!debugFiles.IsEnabled) return Problem(NoSymbolicator);
+
+        var answers = new Dictionary<string, object>();
+        foreach (var (checksum, file) in files)
+        {
+            var (result, stored) = await debugFiles.AssembleAsync(Project.Id, new DebugFileUpload(file.Name, file.DebugId, new AssembleRequest(checksum, file.Chunks ?? [])), ct);
+            answers[checksum] = new
+            {
+                state = StateOf(result),
+                missingChunks = result.Missing,
+                detail = result.Problem,
+                dif = stored is null ? null : Describe(stored, checksum),
+            };
+        }
+
+        return Ok(answers);
+    }
+
+    /// <summary>Takes ProGuard mappings, which come in a zip file and not in chunks.</summary>
+    [HttpPost("projects/{organization}/{project}/files/dsyms")]
+    [NotAudited(NotLogged)]
+    [RequestSizeLimit(MaxArchiveSize)]
+    [RequestFormLimits(MultipartBodyLengthLimit = MaxArchiveSize)]
+    public async Task<IActionResult> UploadProguardMappings(string organization, CancellationToken ct)
+    {
+        if (!debugFiles.IsEnabled) return Problem(NoSymbolicator);
+        if (!Request.HasFormContentType || (await Request.ReadFormAsync(ct)).Files is not [var file, ..]) return Problem("Send the zip archive as a form with a file.");
+
+        await using var archive = file.OpenReadStream();
+        var (stored, problem) = await debugFiles.StoreProguardArchiveAsync(Project.Id, archive, ct);
+        return problem is null ? Ok(stored.Select(f => Describe(f, ""))) : Problem(problem);
+    }
+
+    /// <summary>Would tie a mapping to a release. Events name theirs by its debug ID, so there is nothing to do.</summary>
+    [HttpPost("projects/{organization}/{project}/files/proguard-artifact-releases")]
+    [NotAudited(NotLogged)]
+    public IActionResult TieMapping(string organization) => StatusCode(StatusCodes.Status201Created, new { });
+
+    private static object Describe(DebugFileInfo file, string checksum) => new
+    {
+        id = file.Id.ToString(CultureInfo.InvariantCulture),
+        uuid = file.DebugId,
+        debugId = file.DebugId,
+        objectName = file.Name,
+        cpuName = "any",
+        sha1 = checksum,
+        size = file.Size,
+        symbolType = file.SymbolType,
+        dateCreated = file.UploadedAt,
+        data = new { },
+    };
+
+    private static string StateOf(AssembleResult result) => result.State switch { AssembleState.Done => "ok", AssembleState.MissingChunks => "not_found", _ => "error" };
+
     private static object Answer(AssembleResult result) => new
     {
-        state = result.State switch { AssembleState.Done => "ok", AssembleState.MissingChunks => "not_found", _ => "error" },
+        state = StateOf(result),
         missingChunks = result.Missing,
         detail = result.Problem,
     };

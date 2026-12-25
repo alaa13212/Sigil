@@ -178,4 +178,21 @@ public class EnvelopeReceiverTests
         _metrics.Received(1).RecordEnvelopeItemDiscarded("session");
         _sessions.ReceivedCalls().Should().BeEmpty();
     }
+
+    [Fact]
+    public void Minidump_MakesTheEventWaitForItsStackTrace()
+    {
+        const string header = "{\"event_id\":\"5d1b1a1e-0000-0000-0000-000000000001\"}\n";
+        const string dump = "{\"type\":\"attachment\",\"length\":4,\"filename\":\"a.dmp\",\"attachment_type\":\"event.minidump\"}\nMDMP\n";
+        var jobs = new List<IngestionJobItem>();
+        _worker.TryEnqueue(Arg.Do<IngestionJobItem>(jobs.Add)).Returns(true);
+
+        Receive(header, "{\"type\":\"event\",\"length\":15}\n{\"release\":\"a\"}\n", dump);
+        Receive(header, dump);
+
+        jobs.Should().HaveCount(2).And.OnlyContain(j => j.RawEnvelope.Contains("\"mechanism\":{\"type\":\"minidump\""));
+        jobs[0].RawEnvelope.Should().Contain("\"release\":\"a\"");
+        jobs[1].RawEnvelope.Should().Contain("\"event_id\":\"5d1b1a1e000000000000000000000001\"");
+        _attachments.Received(2).Record(1, Arg.Is<AttachmentUpload>(a => a.Kind == AttachmentKind.Minidump && a.EventId == "5d1b1a1e000000000000000000000001"), Now);
+    }
 }

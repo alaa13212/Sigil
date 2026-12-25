@@ -80,12 +80,21 @@
         </p>
         @Example("Settings of the build", _environment)
         @Example("JavaScript source maps", SourceMaps)
+        @Example("Native code of iOS, Android, Linux and Windows", DebugFiles)
+        @Example("Android names shortened by R8 or ProGuard", Proguard)
+        @Example("Unity with IL2CPP", Unity)
+        <p class="text-muted max-w-[70ch]">
+            <a class="underline underline-offset-4" href="/projects/@ProjectId/settings/debug-files">Debug files</a> shows what arrived, and whether this server can read it.
+        </p>
     </section>
 </div>
 </ManageOnly>
 
 @code {
     private const string SourceMaps = "sentry-cli sourcemaps inject ./dist\nsentry-cli sourcemaps upload ./dist";
+    private const string DebugFiles = "sentry-cli debug-files upload --include-sources ./build";
+    private const string Proguard = "sentry-cli upload-proguard --uuid <id in the app> app/build/outputs/mapping/release/mapping.txt";
+    private const string Unity = "sentry-cli debug-files upload --include-sources --il2cpp-mapping ./Build";
 
     [Parameter] public int ProjectId { get; set; }
 
