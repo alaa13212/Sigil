@@ -8,16 +8,21 @@ namespace Sigil.Infrastructure.Services;
 /// </summary>
 internal sealed class SourceMapParser
 {
+    /// <summary>Protects the server from a map that says it starts at a line far away.</summary>
+    private const int MaxLines = 10_000_000;
+
     private readonly string[] _sources;
     private readonly string[] _names;
+    private readonly string?[] _contents;
 
     // Indexed by [generatedLine][segmentIndex] = (genCol, srcIdx, origLine, origCol, nameIdx?)
     private readonly SegmentEntry[][] _segments;
 
-    private SourceMapParser(string[] sources, string[] names, SegmentEntry[][] segments)
+    private SourceMapParser(string[] sources, string[] names, string?[] contents, SegmentEntry[][] segments)
     {
         _sources = sources;
         _names = names;
+        _contents = contents;
         _segments = segments;
     }
 
@@ -26,26 +31,71 @@ internal sealed class SourceMapParser
         try
         {
             using var doc = JsonDocument.Parse(json);
-            var root = doc.RootElement;
-
-            if (!root.TryGetProperty("mappings", out var mappingsEl))
-                return null;
-
-            var sources = root.TryGetProperty("sources", out var srcEl)
-                ? srcEl.EnumerateArray().Select(e => e.GetString() ?? "").ToArray()
-                : [];
-
-            var names = root.TryGetProperty("names", out var namesEl)
-                ? namesEl.EnumerateArray().Select(e => e.GetString() ?? "").ToArray()
-                : [];
-
-            var segments = DecodeMappings(mappingsEl.GetString() ?? "");
-            return new SourceMapParser(sources, names, segments);
+            return doc.RootElement.TryGetProperty("sections", out var sections) ? ReadSections(sections) : ReadMap(doc.RootElement);
         }
         catch
         {
             return null;
         }
+    }
+
+    private static SourceMapParser? ReadMap(JsonElement root)
+    {
+        if (!root.TryGetProperty("mappings", out var mappingsEl))
+            return null;
+
+        string sourceRoot = root.TryGetProperty("sourceRoot", out var rootEl) && rootEl.ValueKind == JsonValueKind.String ? rootEl.GetString()!.TrimEnd('/') : "";
+        var sources = ReadTexts(root, "sources").Select(s => sourceRoot.Length == 0 || s is null || s.StartsWith('/') || s.Contains("://") ? s ?? "" : $"{sourceRoot}/{s}").ToArray();
+        var names = ReadTexts(root, "names").Select(n => n ?? "").ToArray();
+        return new SourceMapParser(sources, names, ReadTexts(root, "sourcesContent"), DecodeMappings(mappingsEl.GetString() ?? ""));
+    }
+
+    /// <summary>Reads a map that consists of others, each for a part of the file. Some bundlers write them, as they are faster to make.</summary>
+    private static SourceMapParser ReadSections(JsonElement sections)
+    {
+        var sources = new List<string>();
+        var names = new List<string>();
+        var contents = new List<string?>();
+        var lines = new List<List<SegmentEntry>>();
+        foreach (var section in sections.EnumerateArray())
+        {
+            if (!section.TryGetProperty("map", out var mapEl) || ReadMap(mapEl) is not { } map) continue;
+
+            var offset = section.GetProperty("offset");
+            int firstLine = offset.GetProperty("line").GetInt32(), firstColumn = offset.GetProperty("column").GetInt32();
+            if (firstLine < 0 || firstLine > MaxLines) continue;
+
+            for (int i = 0; i < map._segments.Length; i++)
+            {
+                while (lines.Count <= firstLine + i) lines.Add([]);
+                foreach (var segment in map._segments[i])
+                {
+                    var moved = segment;
+                    if (i == 0) moved.GeneratedColumn += firstColumn;
+                    moved.SourceIndex += sources.Count;
+                    moved.NameIndex += names.Count;
+                    lines[firstLine + i].Add(moved);
+                }
+            }
+
+            contents.AddRange(Enumerable.Range(0, map._sources.Length).Select(i => map._contents.ElementAtOrDefault(i)));
+            sources.AddRange(map._sources);
+            names.AddRange(map._names);
+        }
+
+        return new SourceMapParser([.. sources], [.. names], [.. contents], [.. lines.Select(l => l.ToArray())]);
+    }
+
+    private static string?[] ReadTexts(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var array) && array.ValueKind == JsonValueKind.Array
+            ? array.EnumerateArray().Select(e => e.ValueKind == JsonValueKind.String ? e.GetString() : null).ToArray()
+            : [];
+
+    /// <summary>Lines of an original file, or null if the map does not contain the file.</summary>
+    public string[]? GetSourceLines(string filename)
+    {
+        int index = Array.IndexOf(_sources, filename);
+        return _contents.ElementAtOrDefault(index < 0 ? int.MaxValue : index)?.Split('\n');
     }
 
     /// <summary>

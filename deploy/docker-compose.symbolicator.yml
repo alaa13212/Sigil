@@ -1,0 +1,25 @@
+# Optional: reads crashes of native, mobile and Unity apps. See "Native and mobile apps" in the README.
+# Needs Docker Compose 2.23.1 or newer.
+services:
+  sigil:
+    environment:
+      - Symbolicator__Url=http://symbolicator:3021
+  symbolicator:
+    container_name: sigil-symbolicator
+    image: ghcr.io/getsentry/symbolicator:26.12.2
+    command: ["run", "-c", "/etc/symbolicator/config.yml"]
+    configs:
+      - source: symbolicator
+        target: /etc/symbolicator/config.yml
+    volumes:
+      - sigil-symbolicator:/data
+    restart: unless-stopped
+
+configs:
+  symbolicator:
+    content: |
+      bind: "0.0.0.0:3021"
+      cache_dir: "/data"
+
+volumes:
+  sigil-symbolicator:

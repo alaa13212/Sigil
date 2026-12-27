@@ -66,7 +66,7 @@ else if (CanLoadFromVcs)
             try
             {
                 _context = await SourceCodeSvc.GetSourceContextForEventAsync(
-                    EventId!.Value, Frame.Filename!, Frame.LineNumber!.Value);
+                    EventId!.Value, Frame.Filename!, Frame.LineNumber!.Value, Frame.ColumnNumber);
                 _failed = _context == null;
             }
             catch

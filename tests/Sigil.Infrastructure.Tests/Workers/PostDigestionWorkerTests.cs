@@ -60,7 +60,7 @@ public class PostDigestionWorkerTests(TestDatabaseFixture fixture)
         var issueId = await RunAsync(ignoredUntilEvents: 2);
 
         await _alerts.DidNotReceive().EvaluateNewIssueAsync(Arg.Is<Issue>(i => i.Id == issueId), Arg.Any<bool>(), Arg.Any<EventIdRange?>());
-        await _alerts.DidNotReceive().EvaluateRegressionAsync(Arg.Is<Issue>(i => i.Id == issueId), Arg.Any<EventIdRange?>());
+        await _alerts.DidNotReceive().EvaluateRegressionAsync(Arg.Is<Issue>(i => i.Id == issueId), Arg.Any<bool>(), Arg.Any<EventIdRange?>());
         await _alerts.DidNotReceive().EvaluateFrequencyAsync(Arg.Is<Issue>(i => i.Id == issueId));
     }
 
@@ -69,7 +69,7 @@ public class PostDigestionWorkerTests(TestDatabaseFixture fixture)
     {
         var issueId = await RunAsync(ignoredUntilEvents: 1);
 
-        await _alerts.Received(1).EvaluateRegressionAsync(Arg.Is<Issue>(i => i.Id == issueId && i.Status == IssueStatus.Open), Arg.Any<EventIdRange?>());
+        await _alerts.Received(1).EvaluateRegressionAsync(Arg.Is<Issue>(i => i.Id == issueId && i.Status == IssueStatus.Open && i.CameBackAt != null), true, Arg.Any<EventIdRange?>());
         await _alerts.Received(1).EvaluateFrequencyAsync(Arg.Is<Issue>(i => i.Id == issueId));
         await using var ctx = TestHelper.CreateContext(fixture.ConnectionString);
         (await ctx.Issues.SingleAsync(i => i.Id == issueId)).Status.Should().Be(IssueStatus.Open);

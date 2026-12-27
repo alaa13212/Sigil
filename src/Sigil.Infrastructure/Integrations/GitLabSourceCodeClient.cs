@@ -59,6 +59,28 @@ internal class GitLabSourceCodeClient(IHttpClientFactory httpClientFactory)
             commitUrl);
     }
 
+    public async Task<RepositoryChanges?> GetChangesAsync(ResolvedRepository repo, string from, string to)
+    {
+        using var http = CreateHttpClient(repo.AccessToken);
+        var comparison = await GetAsync<GitLabComparison>(http,
+            $"{GetRepositoryUrl(repo)}/compare?from={Uri.EscapeDataString(from)}&to={Uri.EscapeDataString(to)}");
+        return comparison is null ? null : new RepositoryChanges(
+            comparison.Diffs?.Select(d => d.NewPath).OfType<string>().ToList() ?? [],
+            comparison.Commits?.Select(c => c.Id).OfType<string>().ToHashSet() ?? []);
+    }
+
+    public async Task<List<CommitInfo>> GetCommitsOfFileAsync(ResolvedRepository repo, string to, string path)
+    {
+        using var http = CreateHttpClient(repo.AccessToken);
+        var commits = await GetAsync<List<GitLabCommit>>(http,
+            $"{GetRepositoryUrl(repo)}/commits?ref_name={Uri.EscapeDataString(to)}&path={Uri.EscapeDataString(path)}&per_page={PageSize}");
+        return (commits ?? []).Select(c => new CommitInfo(c.Id ?? "", c.Title, c.AuthorName, c.AuthorEmail, c.CommittedDate,
+            $"{repo.BaseUrl.TrimEnd('/')}/{repo.RepositoryOwner}/{repo.RepositoryName}/-/commit/{c.Id}")).ToList();
+    }
+
+    private static string GetRepositoryUrl(ResolvedRepository repo) =>
+        $"{repo.BaseUrl.TrimEnd('/')}/api/v4/projects/{Uri.EscapeDataString($"{repo.RepositoryOwner}/{repo.RepositoryName}")}/repository";
+
     private static async Task<string?> ResolvePathAsync(
         HttpClient http, string baseApi, string projectPath, string filePath, string @ref)
     {
@@ -113,7 +135,14 @@ internal class GitLabSourceCodeClient(IHttpClientFactory httpClientFactory)
         [property: JsonPropertyName("title")] string? Title,
         [property: JsonPropertyName("author_name")] string? AuthorName,
         [property: JsonPropertyName("author_email")] string? AuthorEmail,
-        [property: JsonPropertyName("committed_date")] DateTime? CommittedDate);
+        [property: JsonPropertyName("committed_date")] DateTime? CommittedDate,
+        [property: JsonPropertyName("id")] string? Id);
+
+    private record GitLabComparison(
+        [property: JsonPropertyName("commits")] List<GitLabCommit>? Commits,
+        [property: JsonPropertyName("diffs")] List<GitLabDiff>? Diffs);
+
+    private record GitLabDiff([property: JsonPropertyName("new_path")] string? NewPath);
 
     private record GitLabTreeItem(
         [property: JsonPropertyName("path")] string? Path,

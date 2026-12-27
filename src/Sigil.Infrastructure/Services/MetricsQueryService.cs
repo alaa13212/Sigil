@@ -224,6 +224,7 @@ internal class MetricsQueryService(SigilDbContext dbContext, IDateTime dateTime,
 
         var releases = await dbContext.Releases
             .AsNoTracking()
+            .Where(r => !r.AwaitsFirstEvent)
             .Select(r => new { r.Id, r.ProjectId, r.RawName, r.CommitSha, r.FirstSeenAt })
             .OrderByDescending(r => r.FirstSeenAt)
             .ThenByDescending(r => r.Id)

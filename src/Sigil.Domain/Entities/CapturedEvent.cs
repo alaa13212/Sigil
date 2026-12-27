@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using Sigil.Domain.Enums;
+using Sigil.Domain.Ingestion;
 
 namespace Sigil.Domain.Entities;
 
@@ -61,6 +62,9 @@ public class CapturedEvent
     [InverseProperty(nameof(TagValue.Events))]
     public ICollection<TagValue> Tags { get; set; } = [];
     
+
+    /// <summary>Files without which some stack frames stay unreadable. Null when there are none.</summary>
+    public List<MissingSymbol>? MissingSymbols { get; set; }
 
     [Required]
     public required byte[]? RawCompressedJson { get; set; }

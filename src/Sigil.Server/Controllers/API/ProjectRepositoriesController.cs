@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.SourceCode;
+using Sigil.Domain.Entities;
+using Sigil.Server.Auditing;
 using Sigil.Server.Auth;
 using Sigil.Server.Framework;
 
@@ -20,6 +22,7 @@ public class ProjectRepositoriesController(ISourceCodeService sourceCodeService)
         Ok(await sourceCodeService.GetRepositoriesAsync(projectId));
 
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [Audited(typeof(ProjectRepository), "projectId")]
     [HttpPost]
     public async Task<IActionResult> Link(int projectId, [FromBody] LinkRepositoryRequest request)
     {
@@ -32,6 +35,7 @@ public class ProjectRepositoriesController(ISourceCodeService sourceCodeService)
     }
 
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [Audited(typeof(ProjectRepository), "projectId", "repositoryId=Id")]
     [HttpDelete("{repositoryId:int}")]
     public async Task<IActionResult> Unlink(int projectId, int repositoryId)
     {

@@ -5,6 +5,7 @@ public enum ProjectResource
 {
     Issue,
     Event,
+    Attachment,
     Release,
     MergeSet,
     ReingestionJob,

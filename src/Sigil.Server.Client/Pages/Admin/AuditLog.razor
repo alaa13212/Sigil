@@ -1,0 +1,13 @@
+@page "/admin/settings/audit-log"
+@attribute [Authorize]
+@layout AdminSettingsLayout
+
+<PageTitle>Audit log — Sigil</PageTitle>
+
+<SectionHeader Title="Audit log" Description="Who changed which setting, access right or key, and when. It covers every project, and also those that have been deleted." />
+<AuditLogList Page="@(Page ?? 1)" Search="@Search" />
+
+@code {
+    [SupplyParameterFromQuery(Name = "page")] public int? Page { get; set; }
+    [SupplyParameterFromQuery(Name = "search")] public string? Search { get; set; }
+}

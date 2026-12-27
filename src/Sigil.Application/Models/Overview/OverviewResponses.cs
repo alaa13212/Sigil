@@ -7,9 +7,19 @@ namespace Sigil.Application.Models.Overview;
 /// <param name="Failed">Requests that were stored but could not be processed, and still can be tried again.</param>
 /// <param name="RateLimited">Requests refused in the last 24 hours because of a rate limit.</param>
 /// <param name="Dropped">Requests lost in the last 24 hours because they could not be stored.</param>
-public record IngestionProblems(int Failed, int RateLimited, int Dropped)
+/// <param name="Sdk">Events that the SDKs dropped in the last 24 hours before they could send them.</param>
+public record IngestionProblems(int Failed, int RateLimited, int Dropped, SdkLosses? Sdk = null)
 {
-    public bool Any => Failed > 0 || RateLimited > 0 || Dropped > 0;
+    public bool Any => Failed > 0 || RateLimited > 0 || Dropped > 0 || Sdk is { Total: > 0 };
+}
+
+/// <param name="RateLimited">Held back because the server had refused a request over the limit.</param>
+/// <param name="NotSent">The server was not reached, or answered with an error.</param>
+/// <param name="Overflow">The application reported more than could be sent in time.</param>
+/// <param name="Other">Too large, or an error of the SDK.</param>
+public record SdkLosses(int RateLimited, int NotSent, int Overflow, int Other)
+{
+    public long Total => (long)RateLimited + NotSent + Overflow + Other;
 }
 
 /// <summary>One project on the overview of its team.</summary>

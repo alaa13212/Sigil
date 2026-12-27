@@ -1,0 +1,118 @@
+@page "/projects/{ProjectId:int}/settings/debug-files"
+@attribute [Authorize]
+@using Sigil.Application.Models.Uploads
+@using Sigil.Server.Client.Services
+@inject ActionRunner Actions
+@inject IDebugFileService DebugFiles
+@layout ProjectSettingsLayout
+
+<PageTitle>Debug files — Sigil</PageTitle>
+
+<section>
+    <SectionHeader Title="Debug files" Description="They turn addresses and shortened names from native, mobile and Unity apps into functions and lines." />
+
+    @if (_failed)
+    {
+        <LoadError Message="Could not load the debug files of this project." Retry="LoadAsync" />
+    }
+    else if (_list is null)
+    {
+        <SkeletonRows Count="3" />
+    }
+    else
+    {
+        @if (!_list.Enabled)
+        {
+            <div class="panel p-4 mb-4" role="note">
+                <div class="flex items-center gap-2 font-medium"><Icon Name="triangle-alert" Class="size-4 text-warning" />This server does not read debug files</div>
+                <p class="text-muted mt-1 max-w-[70ch]">
+                    That takes Symbolicator, an extra container.
+                    Whoever runs this server can add it with the steps in the
+                    <a class="underline underline-offset-4" href="https://github.com/alaa13212/Sigil#native-and-mobile-apps" target="_blank" rel="noopener">README</a>.
+                </p>
+            </div>
+        }
+
+        @if (_list.Files.TotalCount == 0)
+        {
+            @if (_list.Enabled)
+            {
+                <div class="panel">
+                    <EmptyState Icon="file-text" Title="No debug files yet"
+                                Description="@(CanManage ? "Your build can upload them with sentry-cli." : "An admin of the team can upload them from the build.")">
+                        @if (CanManage)
+                        {
+                            <a class="btn btn-sm" href="/projects/@ProjectId/settings/uploads">Set up uploads</a>
+                        }
+                    </EmptyState>
+                </div>
+            }
+        }
+        else
+        {
+            <p class="text-muted mb-3">
+                @_list.Files.TotalCount.ToString("N0") @(_list.Files.TotalCount == 1 ? "file takes" : "files take") @FileSizeText.Format(_list.StoredBytes) of @FileSizeText.Format(_list.MaxBytes). When that is full, the oldest go first.
+            </p>
+            <ul class="panel divide-y divide-line">
+                @foreach (var file in _list.Files.Items)
+                {
+                    <SettingRow @key="file.Id" Title="@file.Name" OnDelete="() => Delete(file)">
+                        <div class="text-muted">@KindText(file.Kind), @FileSizeText.Format(file.Size), uploaded <RelativeTime Value="file.UploadedAt" />, debug ID <span class="font-mono text-xs break-all">@file.DebugId</span></div>
+                    </SettingRow>
+                }
+            </ul>
+            <Pagination Page="CurrentPage" TotalCount="_list.Files.TotalCount" PageSize="PageSize" />
+        }
+    }
+</section>
+
+@code {
+    private const int PageSize = 25;
+
+    [Parameter] public int ProjectId { get; set; }
+    [SupplyParameterFromQuery(Name = "page")] private int? Page { get; set; }
+    [CascadingParameter(Name = ManageOnly.Name)] private bool CanManage { get; set; }
+
+    private int CurrentPage => Math.Max(1, Page ?? 1);
+    private DebugFileList? _list;
+    private bool _failed;
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _failed = false;
+        try
+        {
+            _list = await DebugFiles.ListAsync(ProjectId, CurrentPage, PageSize);
+        }
+        catch (HttpRequestException)
+        {
+            _failed = true;
+        }
+    }
+
+    private async Task Delete(DebugFileInfo file)
+    {
+        var deleted = await Actions.ConfirmAndRunAsync(
+            new ConfirmRequest($"Delete {file.Name}?", "New crashes of this build will no longer be readable. Events that already are stay so.", "Delete debug file"),
+            () => DebugFiles.DeleteAsync(ProjectId, file.Id), "The debug file was not deleted.", "Debug file deleted.");
+        if (deleted) await LoadAsync();
+    }
+
+    private static string KindText(DebugFileKind kind) => kind switch
+    {
+        DebugFileKind.Elf => "Linux or Android binary",
+        DebugFileKind.MachO => "Apple dSYM or binary",
+        DebugFileKind.Pe => "Windows binary",
+        DebugFileKind.Pdb => "Windows PDB",
+        DebugFileKind.PortablePdb => ".NET PDB",
+        DebugFileKind.Breakpad => "Breakpad symbols",
+        DebugFileKind.Wasm => "WebAssembly",
+        DebugFileKind.SourceBundle => "Source code",
+        DebugFileKind.BcSymbolMap => "Apple symbol map",
+        DebugFileKind.UuidMap => "Apple UUID map",
+        DebugFileKind.Il2Cpp => "Unity line mapping",
+        _ => "ProGuard or R8 mapping",
+    };
+}

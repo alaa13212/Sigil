@@ -129,6 +129,8 @@ internal class DigestionWorker(
                         group.Key, successIds.Count);
 
                     dbContext.ChangeTracker.Clear();
+                    // The cached issues carry changes that were not stored, such as having been opened again
+                    scope.ServiceProvider.GetRequiredService<IIssueCache>().InvalidateAll();
                     await rawEnvelopeService.BulkMarkFailedAsync(successIds.Select(id => (id, ex.GetBaseException().Message)));
                     metrics.RecordEventsDropped(successIds.Count);
                 }

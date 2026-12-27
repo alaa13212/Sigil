@@ -3,7 +3,9 @@ using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.IdentityProvider;
+using Sigil.Domain.Entities;
 using Sigil.Domain.Enums;
+using Sigil.Server.Auditing;
 using Sigil.Server.Auth.IdentityProviders;
 using Sigil.Server.Auth.Oidc;
 using Sigil.Server.Framework;
@@ -31,6 +33,7 @@ public class IdentityProvidersController(
     public async Task<IActionResult> Endpoints()
         => Ok(await connectionService.GetEndpointsAsync());
 
+    [Audited(typeof(IdentityProviderConnection))]
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] IdentityProviderConnectionRequest request)
     {
@@ -41,6 +44,8 @@ public class IdentityProvidersController(
         return CreatedAtAction(nameof(List), await ReloadAsync(created));
     }
 
+    [Audited(typeof(IdentityProviderConnection), "id")]
+    [Audited(typeof(IdentityProviderGroupMapping), "id=IdentityProviderConnectionId")]
     [HttpPut("{id:guid}")]
     public async Task<IActionResult> Update(Guid id, [FromBody] IdentityProviderConnectionRequest request)
     {
@@ -55,6 +60,7 @@ public class IdentityProvidersController(
         return Ok(await ReloadAsync(updated));
     }
 
+    [Audited(typeof(IdentityProviderConnection), "id")]
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(Guid id)
     {
@@ -66,6 +72,7 @@ public class IdentityProvidersController(
         return NoContent();
     }
 
+    [Audited(typeof(IdentityProviderConnection), "id")]
     [HttpPost("{id:guid}/refresh")]
     public async Task<IActionResult> Refresh(Guid id)
     {

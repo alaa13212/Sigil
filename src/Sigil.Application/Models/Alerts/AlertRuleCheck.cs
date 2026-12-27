@@ -38,6 +38,8 @@ public static class AlertRuleCheck
             return $"A rule can have at most {MaxConditions} conditions.";
         if (conditions.Any(c => string.IsNullOrWhiteSpace(c.Tag) || string.IsNullOrWhiteSpace(c.Value)))
             return "Enter a tag and a value for every condition.";
+        if (rule.Trigger == AlertTrigger.MonitorFailure && conditions.Any(c => !c.Tag.Trim().Equals("environment", StringComparison.OrdinalIgnoreCase)))
+            return "Scheduled jobs only have an environment, so a condition cannot use another tag.";
         if (conditions.Any(c => c.Tag.Length > MaxConditionLength || c.Value.Length > MaxConditionLength))
             return $"The tag and value of a condition can have at most {MaxConditionLength} characters.";
         return null;

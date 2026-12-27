@@ -59,7 +59,7 @@ public class OverviewServiceTests(TestDatabaseFixture fixture)
             new IngestionLoss { ProjectId = other.Id, Hour = Now, Reason = IngestionLossReason.QueueFull, Count = 50 });
         await ctx.SaveChangesAsync();
 
-        (await Create(ctx).GetIngestionProblemsAsync(project.Id)).Should().Be(new IngestionProblems(Failed: 1, RateLimited: 7, Dropped: 4));
+        (await Create(ctx).GetIngestionProblemsAsync(project.Id)).Should().Be(new IngestionProblems(Failed: 1, RateLimited: 7, Dropped: 4, new SdkLosses(0, 0, 0, 0)));
     }
 
     [Fact]

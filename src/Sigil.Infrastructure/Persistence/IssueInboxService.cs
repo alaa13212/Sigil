@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Services;
 using Sigil.Application.Models.Issues;
+using Sigil.Application.Models.Monitors;
 using Sigil.Domain;
 using Sigil.Domain.Entities;
 using Sigil.Domain.Enums;
@@ -17,6 +18,8 @@ internal class IssueInboxService(SigilDbContext dbContext, IProjectAccessService
     /// <summary>Issues that are ranked by importance. The rest are less severe, or as severe with fewer events.</summary>
     private const int MaxRanked = 500;
 
+    private const int MaxFailingMonitors = 10;
+
     public async Task<IssueInboxResponse> GetInboxAsync(IssueInboxQuery query)
     {
         var projects = await projectAccess.GetVisibleProjectIdsAsync();
@@ -24,7 +27,7 @@ internal class IssueInboxService(SigilDbContext dbContext, IProjectAccessService
             projects = projects.Where(id => id == projectId).ToList();
         if (query.TeamId is { } teamId)
             projects = await dbContext.Projects.Where(p => p.TeamId == teamId && projects.Contains(p.Id)).Select(p => p.Id).ToListAsync();
-        if (projects.Count == 0) return new IssueInboxResponse([], [], []);
+        if (projects.Count == 0) return new IssueInboxResponse([], [], [], []);
 
         var counts = new Dictionary<IssueInboxView, int>();
         foreach (var candidate in Enum.GetValues<IssueInboxView>())
@@ -34,8 +37,22 @@ internal class IssueInboxService(SigilDbContext dbContext, IProjectAccessService
             ? await GetMostImportantAsync(projects, query.Limit)
             : await GetOrderedAsync(query.View, projects, query.Limit);
 
-        return new IssueInboxResponse(items, counts, await dbContext.ReadCrashFreeDropsAsync(projects, dateTime.UtcNow));
+        return new IssueInboxResponse(items, counts, await dbContext.ReadCrashFreeDropsAsync(projects, dateTime.UtcNow), await GetFailingMonitorsAsync(projects));
     }
+
+    private Task<List<FailingCronMonitor>> GetFailingMonitorsAsync(List<int> projects) =>
+        dbContext.CronMonitors
+            .Where(m => projects.Contains(m.ProjectId) && m.Status == CronMonitorStatus.Failing)
+            .OrderByDescending(m => m.FailingSince)
+            .Take(MaxFailingMonitors)
+            .Select(m => new FailingCronMonitor(m.Id, m.ProjectId, m.Project!.Name, m.Slug, m.Environment,
+                m.CheckIns
+                    .Where(c => c.Status == CheckInStatus.Error || c.Status == CheckInStatus.Missed || c.Status == CheckInStatus.TimedOut)
+                    .OrderByDescending(c => c.StartedAt)
+                    .Select(c => (CheckInStatus?)c.Status)
+                    .FirstOrDefault() ?? CheckInStatus.Error,
+                m.FailingSince ?? m.CreatedAt))
+            .ToListAsync();
 
     private async Task<List<IssueInboxItem>> GetOrderedAsync(IssueInboxView view, List<int> projects, int limit)
     {

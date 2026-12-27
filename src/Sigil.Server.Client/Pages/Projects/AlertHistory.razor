@@ -35,6 +35,10 @@
                         {
                             <a href="/projects/@ProjectId/issues/@h.IssueId" class="block truncate text-muted hover:text-base-content underline underline-offset-4">@(string.IsNullOrEmpty(h.IssueTitle) ? $"Issue {h.IssueId}" : h.IssueTitle)</a>
                         }
+                        @if (h.MonitorId.HasValue)
+                        {
+                            <a href="/projects/@ProjectId/monitors/@h.MonitorId" class="block truncate text-muted hover:text-base-content underline underline-offset-4">@h.MonitorName</a>
+                        }
                         @if (!string.IsNullOrEmpty(h.ErrorMessage))
                         {
                             <div class="@(h.Status == AlertDeliveryStatus.Failed ? "text-error" : "text-muted") break-words">@h.ErrorMessage</div>

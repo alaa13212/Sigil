@@ -52,12 +52,16 @@ internal class AsanaIssueTrackerClient(IHttpClientFactory httpClientFactory)
         return new ExternalIssueStatus(externalId, status, result.Data.Completed);
     }
 
-    public async Task<bool> CloseIssueAsync(TrackerConfig config, string externalId)
+    public Task<bool> CloseIssueAsync(TrackerConfig config, string externalId) => SetCompletedAsync(config, externalId, true);
+
+    public Task<bool> ReopenIssueAsync(TrackerConfig config, string externalId) => SetCompletedAsync(config, externalId, false);
+
+    private async Task<bool> SetCompletedAsync(TrackerConfig config, string externalId, bool completed)
     {
         var cfg = ParseConfig<AsanaTrackerConfig>(config.DecryptedConfigJson);
         using var http = CreateHttpClient(cfg.Pat);
 
-        var body = new { data = new { completed = true } };
+        var body = new { data = new { completed } };
         var response = await http.PutAsJsonAsync($"https://app.asana.com/api/1.0/tasks/{externalId}", body, CamelCaseOptions);
         return response.IsSuccessStatusCode;
     }

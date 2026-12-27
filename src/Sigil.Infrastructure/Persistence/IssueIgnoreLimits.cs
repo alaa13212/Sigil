@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Query;
 using Sigil.Application.Interfaces;
+using Sigil.Application.Models;
 using Sigil.Application.Models.Issues;
 using Sigil.Domain.Entities;
 using Sigil.Domain.Enums;
@@ -12,7 +13,8 @@ namespace Sigil.Infrastructure.Persistence;
 internal class IssueIgnoreLimits(SigilDbContext dbContext, IIssueActivityLogger activityLogger, IIssueCache issueCache, IDateTime dateTime)
 {
     /// <summary>Opens those of <paramref name="issueIds"/> whose new events reached the limit, and returns them.</summary>
-    public async Task<HashSet<int>> ReopenReachedAsync(IReadOnlyCollection<int> issueIds, CancellationToken ct = default)
+    /// <param name="newEvents">The events that just arrived, by issue.</param>
+    public async Task<HashSet<int>> ReopenReachedAsync(IReadOnlyCollection<int> issueIds, IReadOnlyDictionary<int, EventIdRange>? newEvents = null, CancellationToken ct = default)
     {
         var limited = await dbContext.Issues.AsNoTracking()
             .Where(i => issueIds.Contains(i.Id) && i.Status == IssueStatus.Ignored && i.IgnoredAt != null
@@ -23,7 +25,9 @@ internal class IssueIgnoreLimits(SigilDbContext dbContext, IIssueActivityLogger 
         foreach (var issue in limited)
         {
             if (reopened.Contains(issue.Id) || await ReachedLimitAsync(issue, ct) is not { } reason) continue;
-            reopened.UnionWith(await ReopenAsync(issue, reason, ct));
+            var firstNewId = newEvents?.GetValueOrDefault(issue.Id)?.First;
+            var cameBackAt = await dbContext.Events.Where(e => e.Id == firstNewId).Select(e => (DateTime?)e.ReceivedAt).FirstOrDefaultAsync(ct);
+            reopened.UnionWith(await ReopenAsync(issue, reason, cameBackAt ?? dateTime.UtcNow, ct));
         }
 
         reopened.IntersectWith(issueIds);
@@ -42,7 +46,7 @@ internal class IssueIgnoreLimits(SigilDbContext dbContext, IIssueActivityLogger 
         foreach (var issue in expired)
         {
             if (!reopened.Contains(issue.Id))
-                reopened.UnionWith(await ReopenAsync(issue, "The time it was ignored for is over.", ct));
+                reopened.UnionWith(await ReopenAsync(issue, "The time it was ignored for is over.", null, ct));
         }
     }
 
@@ -82,7 +86,7 @@ internal class IssueIgnoreLimits(SigilDbContext dbContext, IIssueActivityLogger 
         return null;
     }
 
-    private async Task<List<int>> ReopenAsync(Issue issue, string reason, CancellationToken ct)
+    private async Task<List<int>> ReopenAsync(Issue issue, string reason, DateTime? cameBackAt, CancellationToken ct)
     {
         // The time also tells whether somebody ignored it anew in the meantime
         var ignoredAt = issue.IgnoredAt;
@@ -90,7 +94,10 @@ internal class IssueIgnoreLimits(SigilDbContext dbContext, IIssueActivityLogger 
                                                    && i.Status == IssueStatus.Ignored && i.IgnoredAt == ignoredAt);
         var ids = await affected.Select(i => i.Id).ToListAsync(ct);
 
-        var updated = await affected.ExecuteUpdateAsync(s => s.SetProperty(i => i.Status, IssueStatus.Open).ClearIgnore(), ct);
+        var updated = await affected.ExecuteUpdateAsync(s => s
+            .SetProperty(i => i.Status, IssueStatus.Open)
+            .SetProperty(i => i.CameBackAt, cameBackAt)
+            .ClearIgnore(), ct);
         if (updated == 0) return [];
 
         issueCache.InvalidateAll();
@@ -112,9 +119,13 @@ internal static class IssueIgnoreExtensions
         .SetProperty(i => i.IgnoredUntilUsers, (int?)null)
         .SetProperty(i => i.IgnoredUntilDailyEvents, (int?)null);
 
-    /// <summary>Gives merged issues the status of <paramref name="source"/>, including until when it is ignored.</summary>
+    /// <summary>Gives merged issues the status of <paramref name="source"/>, including how it was resolved and until when it is ignored.</summary>
     public static UpdateSettersBuilder<Issue> CopyStatus(this UpdateSettersBuilder<Issue> setters, Issue source) => setters
         .SetProperty(i => i.Status, source.Status)
+        .SetProperty(i => i.ResolvedAt, source.ResolvedAt)
+        .SetProperty(i => i.ResolvedById, source.ResolvedById)
+        .SetProperty(i => i.ResolvedInReleaseId, source.ResolvedInReleaseId)
+        .SetProperty(i => i.CameBackAt, source.CameBackAt)
         .SetProperty(i => i.IgnoredAt, source.IgnoredAt)
         .SetProperty(i => i.IgnoredUntil, source.IgnoredUntil)
         .SetProperty(i => i.IgnoredUntilEvents, source.IgnoredUntilEvents)

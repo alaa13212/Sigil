@@ -59,6 +59,38 @@ internal class GitHubSourceCodeClient(IHttpClientFactory httpClientFactory)
             commitUrl);
     }
 
+    public async Task<RepositoryChanges?> GetChangesAsync(ResolvedRepository repo, string from, string to)
+    {
+        using var http = CreateHttpClient(repo.AccessToken);
+        var url = $"{GetRepositoryUrl(repo)}/compare/{Uri.EscapeDataString(from)}...{Uri.EscapeDataString(to)}?per_page={PageSize}";
+        List<string>? files = null;
+        var shas = new HashSet<string>();
+        for (var page = 1; page <= MaxPages; page++)
+        {
+            var comparison = await GetAsync<GitHubComparison>(http, $"{url}&page={page}");
+            if (comparison is null) return null;
+
+            // Only the first page has the files
+            files ??= comparison.Files?.Select(f => f.Filename).OfType<string>().ToList() ?? [];
+            shas.UnionWith(comparison.Commits?.Select(c => c.Sha).OfType<string>() ?? []);
+            if (comparison.Commits is not { Count: PageSize }) break;
+        }
+
+        return new RepositoryChanges(files ?? [], shas);
+    }
+
+    public async Task<List<CommitInfo>> GetCommitsOfFileAsync(ResolvedRepository repo, string to, string path)
+    {
+        using var http = CreateHttpClient(repo.AccessToken);
+        var commits = await GetAsync<List<GitHubCommit>>(http,
+            $"{GetRepositoryUrl(repo)}/commits?sha={Uri.EscapeDataString(to)}&path={Uri.EscapeDataString(path)}&per_page={PageSize}");
+        return (commits ?? []).Select(c => new CommitInfo(c.Sha ?? "", c.Commit?.Message, c.Commit?.Author?.Name, c.Commit?.Author?.Email, c.Commit?.Author?.Date,
+            $"{repo.BaseUrl.TrimEnd('/')}/{repo.RepositoryOwner}/{repo.RepositoryName}/commit/{c.Sha}")).ToList();
+    }
+
+    private static string GetRepositoryUrl(ResolvedRepository repo) =>
+        $"{GetBaseApiUrl(repo.BaseUrl)}/repos/{repo.RepositoryOwner}/{repo.RepositoryName}";
+
     private static async Task<string?> ResolvePathAsync(
         HttpClient http, string baseApi, ResolvedRepository repo, string filePath, string? commitSha)
     {
@@ -98,7 +130,15 @@ internal class GitHubSourceCodeClient(IHttpClientFactory httpClientFactory)
 
     private record GitHubFileContent([property: JsonPropertyName("content")] string? Content);
 
-    private record GitHubCommit([property: JsonPropertyName("commit")] GitHubCommitDetail? Commit);
+    private record GitHubCommit(
+        [property: JsonPropertyName("commit")] GitHubCommitDetail? Commit,
+        [property: JsonPropertyName("sha")] string? Sha);
+
+    private record GitHubComparison(
+        [property: JsonPropertyName("commits")] List<GitHubCommit>? Commits,
+        [property: JsonPropertyName("files")] List<GitHubChangedFile>? Files);
+
+    private record GitHubChangedFile([property: JsonPropertyName("filename")] string? Filename);
 
     private record GitHubCommitDetail(
         [property: JsonPropertyName("message")] string? Message,

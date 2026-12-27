@@ -49,7 +49,7 @@ public class SourceMapResolverTests(TestDatabaseFixture fixture)
         await using var ctx = Ctx();
         var project = await TestHelper.CreateProjectAsync(ctx);
         var releaseName = UniqueRelease();
-        var svc = new SourceMapService(ctx, new GzipCompressionService(), StubDateTime());
+        var svc = new SourceMapService(ctx, new GzipCompressionService(), StubDateTime(), new ReleaseService(ctx, Substitute.For<IReleaseCache>()));
         await svc.UploadAsync(project.Id, releaseName, filename, stream ?? MapStream());
 
         await using var verify = Ctx();

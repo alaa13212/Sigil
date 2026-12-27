@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.Shared;
+using Sigil.Domain.Entities;
+using Sigil.Server.Auditing;
 using Sigil.Server.Authorization;
 using Sigil.Server.Framework;
 
@@ -13,6 +15,7 @@ public class SharedLinksController(ISharedLinkService sharedLinkService, IAppCon
 {
     [Authorize(Policy = SigilPermissions.CanEditIssue)]
     [OwnedByProject(ProjectResource.Issue, "issueId")]
+    [Audited(typeof(SharedIssueLink), "issueId")]
     [HttpPost("api/issues/{issueId:int}/share")]
     public async Task<IActionResult> CreateLink(int issueId, [FromBody] CreateSharedLinkRequest request)
     {
@@ -49,6 +52,7 @@ public class SharedLinksController(ISharedLinkService sharedLinkService, IAppCon
 
     [Authorize(Policy = SigilPermissions.CanEditIssue)]
     [OwnedByProject(ProjectResource.SharedLink, "token")]
+    [Audited(typeof(SharedIssueLink), "token")]
     [HttpDelete("api/shared/{token:guid}")]
     public async Task<IActionResult> RevokeLink(Guid token)
     {

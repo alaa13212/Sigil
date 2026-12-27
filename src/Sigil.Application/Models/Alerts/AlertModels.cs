@@ -75,4 +75,6 @@ public record AlertHistoryResponse(
     string? IssueTitle,
     DateTime FiredAt,
     AlertDeliveryStatus Status,
-    string? ErrorMessage);
+    string? ErrorMessage,
+    int? MonitorId = null,
+    string? MonitorName = null);

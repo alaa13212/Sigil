@@ -1,0 +1,24 @@
+@* The latest runs of a scheduled job as a row of bars, the newest on the right. *@
+@using Sigil.Application.Models.Monitors
+@using Sigil.Server.Client.Services
+
+<div class="flex items-end justify-end gap-0.5 h-5" role="img" aria-label="@Label">
+    @foreach (var run in Runs)
+    {
+        <span @key="run.Id" class="w-1.5 rounded-sm @(run.Status == CheckInStatus.Ok ? "h-3" : "h-5")" style="background: @CronMonitorText.RunColor(run.Status)"
+              title="@($"{run.StartedAt:yyyy-MM-dd HH:mm} UTC: {CronMonitorText.Run(run.Status)}{(run.IsLate ? ", started late" : "")}")"></span>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<CronCheckInResponse> Runs { get; set; } = [];
+
+    private string Label
+    {
+        get
+        {
+            var failed = Runs.Count(r => r.Status is not (CheckInStatus.Ok or CheckInStatus.InProgress));
+            return $"{failed} of the last {Runs.Count} runs failed or did not happen";
+        }
+    }
+}

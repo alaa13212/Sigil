@@ -17,6 +17,8 @@ internal class CapturedEventConfiguration : IEntityTypeConfiguration<CapturedEve
 
         builder.Property(e => e.Extra)
             .HasColumnType("jsonb");
+        builder.Property(e => e.MissingSymbols)
+            .HasColumnType("jsonb");
         
         builder
             .HasMany(e => e.Tags)

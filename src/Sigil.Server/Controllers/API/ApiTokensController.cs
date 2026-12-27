@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.ApiTokens;
+using Sigil.Domain.Entities;
+using Sigil.Server.Auditing;
 using Sigil.Server.Authorization;
 using Sigil.Server.Framework;
 
@@ -15,6 +17,7 @@ namespace Sigil.Server.Controllers.API;
 public class ApiTokensController(IApiTokenService tokenService) : SigilController
 {
     /// <summary>Creates a token and returns its plaintext secret once.</summary>
+    [Audited(typeof(ApiToken), "@user=UserId")]
     [HttpPost]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> Create([FromBody] CreateApiTokenRequest request)
@@ -42,6 +45,7 @@ public class ApiTokensController(IApiTokenService tokenService) : SigilControlle
     }
 
     /// <summary>Revokes a token owned by the signed-in user.</summary>
+    [Audited(typeof(ApiToken), "@user=UserId", "id")]
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Revoke(int id)
     {

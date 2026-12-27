@@ -1,3 +1,4 @@
+using Sigil.Infrastructure.Symbolication;
 using System.Reflection;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -85,7 +86,7 @@ public class DigestionWorkerEnvelopeTests(TestDatabaseFixture fixture)
         ctx.RawEnvelopes.Add(envelope);
         await ctx.SaveChangesAsync();
 
-        var (worker, _) = CreateWorker(ctx, new SentryEventParser([], JsonSerializerOptions.Web));
+        var (worker, _) = CreateWorker(ctx, new SentryEventParser([], JsonSerializerOptions.Web, new EventSymbolicator([], NullLogger<EventSymbolicator>.Instance)));
         await ProcessBatchAsync(worker, [envelope], CancellationToken.None);
 
         await using var verify = Ctx();

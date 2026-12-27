@@ -5,7 +5,6 @@
 @using Sigil.Server.Client.Services
 @inject ActionRunner Actions
 @inject ISourceMapService SourceMapService
-@inject NavigationManager Nav
 @inject IReleaseHealthService ReleaseService
 @layout ProjectSettingsLayout
 
@@ -14,9 +13,13 @@
 <div class="space-y-8">
     <section>
         <SectionHeader Title="Source maps" Description="Map minified JavaScript stack traces back to your original source.">
-            @if (_releases.Count > 0)
+            @if (_releases.Count > 0 || _withoutRelease.Count > 0)
             {
                 <select class="select select-sm w-60 max-w-full" aria-label="Release" value="@_releaseName" @onchange="OnReleaseChanged">
+                    @if (_withoutRelease.Count > 0)
+                    {
+                        <option value="">Without a release</option>
+                    }
                     @foreach (var release in _releases)
                     {
                         <option value="@release.RawName">@release.RawName</option>
@@ -36,8 +39,13 @@
         else if (_maps.Count == 0)
         {
             <div class="panel">
-                <EmptyState Icon="map" Title="@(_releaseName is null ? "No releases yet" : "No source maps for this release")"
-                            Description="@(CanManage ? "Upload them from your build with one of the commands below, before the first event arrives." : "An admin of the team can upload them from the build.")" />
+                <EmptyState Icon="map" Title="@(_releaseName is null ? "No source maps yet" : "No source maps for this release")"
+                            Description="@(CanManage ? "Your build can upload them with sentry-cli." : "An admin of the team can upload them from the build.")">
+                    @if (CanManage)
+                    {
+                        <a class="btn btn-sm" href="/projects/@ProjectId/settings/uploads">Set up uploads</a>
+                    }
+                </EmptyState>
             </div>
         }
         else
@@ -46,23 +54,12 @@
                 @foreach (var map in _maps)
                 {
                     <SettingRow @key="map.Id" Title="@map.MinifiedFilePath" OnDelete="() => DeleteMap(map)">
-                        <div class="text-muted">@FormatSize(map.OriginalSize), uploaded <RelativeTime Value="map.UploadedAt" /></div>
+                        <div class="text-muted">@FileSizeText.Format(map.OriginalSize), uploaded <RelativeTime Value="map.UploadedAt" />@if (map.DebugId is { } id) {<text>, debug ID <span class="font-mono text-xs break-all">@id</span></text>}</div>
                     </SettingRow>
                 }
             </ul>
         }
     </section>
-
-    <ManageOnly>
-    <section>
-        <SectionHeader Title="Upload from your build" />
-        <p class="text-muted max-w-[70ch] mb-4">
-            The release name has to match the one your SDK reports. Write <code class="font-mono">@@</code> as <code class="font-mono">%40</code> in the URL.
-        </p>
-        @Example("One file", _uploadExample)
-        @Example("Every .js.map file of a folder", _bulkUploadExample)
-    </section>
-    </ManageOnly>
 </div>
 
 @code {
@@ -74,28 +71,10 @@
     private bool _loading = true;
     private List<ReleaseHealthSummary> _releases = [];
     private string? _releaseName;
+    private List<SourceMapInfo> _withoutRelease = [];
     private List<SourceMapInfo> _maps = [];
-    private string _uploadExample = "";
-    private string _bulkUploadExample = "";
 
-    protected override async Task OnInitializedAsync()
-    {
-        var baseUrl = new Uri(Nav.Uri).GetLeftPart(UriPartial.Authority);
-        _uploadExample = $"curl -X POST \"{baseUrl}/api/projects/{ProjectId}/releases/myapp%401.0.0/sourcemaps\" \\\n" +
-                         "  -F \"file=@dist/main.js.map\" \\\n" +
-                         "  -F \"minifiedFilePath=/static/js/main.js\" \\\n" +
-                         "  -H \"Authorization: Bearer {token}\"";
-
-        _bulkUploadExample = $"for f in dist/*.js.map; do\n" +
-                             $"  base=$(basename \"$f\" .map)\n" +
-                             $"  curl -X POST \"{baseUrl}/api/projects/{ProjectId}/releases/myapp%401.0.0/sourcemaps\" \\\n" +
-                             "    -F \"file=@$f\" \\\n" +
-                             "    -F \"minifiedFilePath=/static/js/$base\" \\\n" +
-                             "    -H \"Authorization: Bearer {token}\"\n" +
-                             "done";
-
-        await LoadAsync();
-    }
+    protected override Task OnInitializedAsync() => LoadAsync();
 
     private async Task LoadAsync()
     {
@@ -107,12 +86,12 @@
             if (!_releasesLoaded)
             {
                 _releases = (await ReleaseService.GetReleaseHealthAsync(ProjectId, 1, 100)).Items;
+                _withoutRelease = await SourceMapService.ListWithoutReleaseAsync(ProjectId);
                 _releaseName = _releases.FirstOrDefault()?.RawName;
                 _releasesLoaded = true;
             }
 
-            if (_releaseName is { } release)
-                _maps = await SourceMapService.ListByReleaseNameAsync(ProjectId, release);
+            _maps = _releaseName is { } release ? await SourceMapService.ListByReleaseNameAsync(ProjectId, release) : _withoutRelease;
         }
         catch (HttpRequestException)
         {
@@ -123,7 +102,7 @@
 
     private Task OnReleaseChanged(ChangeEventArgs e)
     {
-        _releaseName = e.Value?.ToString();
+        _releaseName = e.Value?.ToString() is { Length: > 0 } name ? name : null;
         return LoadAsync();
     }
 
@@ -134,21 +113,5 @@
             () => SourceMapService.DeleteAsync(ProjectId, map.Id), "The source map was not deleted.", "Source map deleted.");
         if (deleted)
             _maps.Remove(map);
-    }
-
-    private static RenderFragment Example(string title, string command) =>
-        @<div class="panel mb-4">
-            <div class="flex items-center justify-between pl-4 pr-2 py-1.5 border-b border-line">
-                <h3 class="font-medium">@title</h3>
-                <CopyButton Text="@command" />
-            </div>
-            <CodeSnippet Label="@title">@command</CodeSnippet>
-        </div>;
-
-    private static string FormatSize(long bytes)
-    {
-        if (bytes < 1024) return $"{bytes} B";
-        if (bytes < 1024 * 1024) return $"{bytes / 1024} KB";
-        return $"{bytes / 1024.0 / 1024.0:F1} MB";
     }
 }

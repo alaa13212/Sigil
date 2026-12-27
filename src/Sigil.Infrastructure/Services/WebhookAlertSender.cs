@@ -11,12 +11,8 @@ internal class WebhookAlertSender(HttpClient http) : IAlertSender
 {
     public AlertChannelType Channel => AlertChannelType.Webhook;
 
-    public async Task<bool> SendAsync(AlertRule rule, Issue issue, string issueUrl)
-    {
-        var config = JsonSerializer.Deserialize<WebhookConfig>(rule.AlertChannel!.Config);
-        if (config?.Url is null) return false;
-
-        var payload = new
+    public Task<bool> SendAsync(AlertRule rule, Issue issue, string issueUrl) =>
+        PostAsync(rule, new
         {
             trigger = rule.Trigger.ToString(),
             rule = new { id = rule.Id, name = rule.Name },
@@ -33,7 +29,32 @@ internal class WebhookAlertSender(HttpClient http) : IAlertSender
                 url = issueUrl
             },
             timestamp = DateTime.UtcNow
-        };
+        });
+
+    public Task<bool> SendAsync(AlertRule rule, CronMonitor monitor, CronCheckIn failure, string monitorUrl) =>
+        PostAsync(rule, new
+        {
+            trigger = rule.Trigger.ToString(),
+            rule = new { id = rule.Id, name = rule.Name },
+            monitor = new
+            {
+                id = monitor.Id,
+                slug = monitor.Slug,
+                environment = monitor.Environment,
+                schedule = monitor.Schedule,
+                problem = failure.Status switch { CheckInStatus.Missed => "missed", CheckInStatus.TimedOut => "timed_out", _ => "error" },
+                expected_at = failure.ExpectedAt,
+                started_at = failure.Status == CheckInStatus.Missed ? null : (DateTime?)failure.StartedAt,
+                failing_since = monitor.FailingSince,
+                url = monitorUrl
+            },
+            timestamp = DateTime.UtcNow
+        });
+
+    private async Task<bool> PostAsync(AlertRule rule, object payload)
+    {
+        var config = JsonSerializer.Deserialize<WebhookConfig>(rule.AlertChannel!.Config);
+        if (config?.Url is null) return false;
 
         var json = JsonSerializer.Serialize(payload);
         var request = new HttpRequestMessage(HttpMethod.Post, config.Url)

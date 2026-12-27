@@ -44,6 +44,23 @@ else
                              InputType="number" />
             </SettingsSection>
 
+            <SettingsSection Title="Attachments">
+                <ConfigField Label="Max file size (MB)"
+                             Description="Larger files that arrive with an event are dropped. A request can hold at most 50 MB. Set 0 to store no files."
+                             Value="@GetProject(ProjectConfigKeys.AttachmentMaxFileMegabytes)"
+                             OnSave='v => SaveProject(ProjectConfigKeys.AttachmentMaxFileMegabytes, v)'
+                             Saving="@IsSaving(ProjectConfigKeys.AttachmentMaxFileMegabytes)"
+                             GlobalDefault="@attachmentMaxFileDefault"
+                             InputType="number" />
+                <ConfigField Label="Max size of all files (MB)"
+                             Description="Above this, the oldest files are deleted first. Files are also deleted with their event."
+                             Value="@GetProject(ProjectConfigKeys.AttachmentMaxTotalMegabytes)"
+                             OnSave='v => SaveProject(ProjectConfigKeys.AttachmentMaxTotalMegabytes, v)'
+                             Saving="@IsSaving(ProjectConfigKeys.AttachmentMaxTotalMegabytes)"
+                             GlobalDefault="@attachmentMaxTotalDefault"
+                             InputType="number" />
+            </SettingsSection>
+
             <SettingsSection Title="Rate limit">
                 <ConfigField Label="Max events per window"
                              Description="Events above this number are refused until the next rate limit window starts."
@@ -90,6 +107,8 @@ else
     private string rateLimitDefault = "";
     private string retentionMaxAgeDaysDefault = "";
     private string retentionMaxEventsDefault = "";
+    private string attachmentMaxFileDefault = "";
+    private string attachmentMaxTotalDefault = "";
     private string? loadError;
     private bool loading = true;
 
@@ -124,6 +143,8 @@ else
         notice = ProjectLimitsNotice.Describe(limits);
         rateLimitDefault = limits.RateLimitDefaultProjectLimit.ToString();
         retentionMaxAgeDaysDefault = limits.RetentionDefaultMaxAgeDays.ToString();
+        attachmentMaxFileDefault = limits.AttachmentDefaultMaxFileMegabytes.ToString();
+        attachmentMaxTotalDefault = limits.AttachmentDefaultMaxTotalMegabytes.ToString();
         retentionMaxEventsDefault = limits.RetentionDefaultMaxEvents.ToString();
     }
 

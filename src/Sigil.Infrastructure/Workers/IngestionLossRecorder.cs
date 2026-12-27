@@ -17,10 +17,10 @@ internal class IngestionLossRecorder(IServiceProvider services, IDateTime dateTi
     private readonly Lock _lock = new();
     private Dictionary<(int ProjectId, DateTime Hour, IngestionLossReason Reason), int> _counts = [];
 
-    public void Record(int projectId, IngestionLossReason reason)
+    public void Record(int projectId, IngestionLossReason reason, int count = 1)
     {
         var now = dateTime.UtcNow;
-        Add((projectId, new DateTime(now.Year, now.Month, now.Day, now.Hour, 0, 0, DateTimeKind.Utc), reason), 1);
+        Add((projectId, new DateTime(now.Year, now.Month, now.Day, now.Hour, 0, 0, DateTimeKind.Utc), reason), count);
     }
 
     protected override async Task ExecuteAsync(CancellationToken ct)
@@ -59,7 +59,7 @@ internal class IngestionLossRecorder(IServiceProvider services, IDateTime dateTi
                     $"""
                      INSERT INTO "IngestionLosses" ("ProjectId", "Hour", "Reason", "Count")
                      SELECT "Id", {key.Hour}, {(int)key.Reason}, {count} FROM "Projects" WHERE "Id" = {key.ProjectId}
-                     ON CONFLICT ("ProjectId", "Hour", "Reason") DO UPDATE SET "Count" = "IngestionLosses"."Count" + EXCLUDED."Count"
+                     ON CONFLICT ("ProjectId", "Hour", "Reason") DO UPDATE SET "Count" = LEAST("IngestionLosses"."Count"::bigint + EXCLUDED."Count", {int.MaxValue})::integer
                      """);
                 counts.Remove(key);
             }
@@ -75,6 +75,6 @@ internal class IngestionLossRecorder(IServiceProvider services, IDateTime dateTi
     private void Add((int ProjectId, DateTime Hour, IngestionLossReason Reason) key, int count)
     {
         lock (_lock)
-            _counts[key] = _counts.GetValueOrDefault(key) + count;
+            _counts[key] = (int)Math.Min(int.MaxValue, (long)_counts.GetValueOrDefault(key) + count);
     }
 }

@@ -26,6 +26,8 @@ Open **http://localhost:8080** and complete the setup wizard to create your admi
 - **Message normalization**: Customized regex rules to strip dynamic values (UUIDs, IPs, numbers, hashes) for consistent issue grouping
 - **Multi-level LRU caching**: Projects, Releases, Issues, Tags, EventUsers cached to reduce a database load
 - **Release health**: sessions reported by the SDKs are added to hourly totals per release and environment; no single session is stored
+- **Cron monitoring**: scheduled jobs that report through the SDK (`Sentry.withMonitor`, `captureCheckIn`) appear by themselves, with the schedule the SDK sends. Sigil notices runs that fail, start late, never start or never end
+- **SDK losses**: events an SDK dropped before sending, as its client reports count them, are listed with the other ingestion problems of the project
 - **Two-phase pipeline**: envelopes are buffered and written in batches, then digested asynchronously into issues, buckets and tag aggregates
 - **Crash-safe**: raw envelopes are retained and can be replayed through re-ingestion if processing fails
 - **Failure visibility**: a digestion monitor groups the envelopes that failed to process by error, and retries them per group
@@ -52,13 +54,14 @@ Open **http://localhost:8080** and complete the setup wizard to create your admi
 ### Alerting
 
 - **Channels**: Slack and generic webhook
-- **Six trigger types**:
+- **Seven trigger types**:
   - `NewIssue` — first occurrence of a new issue
   - `IssueRegression` — a resolved issue starts receiving events again, or an ignored one reaches its limit
   - `ThresholdExceeded` — an issue exceeds N events within a time window
   - `NewHighSeverity` — a new issue at or above a minimum severity
   - `UsersAffected` — an issue affects N different users within a time window
   - `EventIncrease` — an issue has N percent more events than in the period before, or at the same time a day or a week earlier, with a minimum event count
+  - `MonitorFailure` — a scheduled job fails, does not start in time or does not finish
 - **Conditions** per rule on the environment or any other tag, such as production only. A rule for new issues then fires when an issue first reaches production, even if it is known from staging
 - Ignored issues send no alerts
 - **Minimum severity** gate and **cooldown period** per rule, so a flapping issue does not spam a channel
@@ -66,7 +69,9 @@ Open **http://localhost:8080** and complete the setup wizard to create your admi
 
 ### Data Hygiene
 
-All four are per-project, rule-based, and applied during digestion.
+- **Sensitive data scrubbing** — passwords, tokens, keys, cookies, card numbers and the like are replaced with `[Filtered]` as an event arrives, before anything is stored. It is on by default. **Project settings → Sensitive data** adds more field names and patterns, keeps fields that only look secret, and shows what happens to a sample event. It applies to new events only. Lines of source code around a stack frame are searched for secret text but not for field names, and attached files are stored as they are.
+
+The other four are per-project, rule-based, and applied during digestion.
 
 - **Normalization rules** — ordered regex `pattern` → `replacement` pairs applied to event messages before fingerprinting. This is what keeps a UUID or a memory address in a message from splitting one issue into a thousand.
 - **Inbound filters** — field/operator/value conditions that **reject** unwanted events at the door (for example dropping health-check or debug traffic). Operators: equals, contains, starts-with, ends-with, regex.
@@ -76,10 +81,14 @@ All four are per-project, rule-based, and applied during digestion.
 ### Source Code & Debugging
 
 - **Source code integration**: connect GitHub, GitLab or Bitbucket, link repositories to a project, and read the offending source snippet inline in the stack trace viewer
-- **Source maps**: upload and resolve minified stack frames back to original files, lines and columns
+- **Likely commits**: with a repository linked, an issue names the commits that changed a file of its stack trace between the release it came with and the one before, with their author. A ticket created from the issue lists them too. Nobody is assigned. It needs release names that hold a commit or a tag of the repository, such as `shop@1.4.0`
+- **Source maps**: `sentry-cli` and the Sentry bundler plugins upload them with an upload token from the project settings. Events whose SDK sends debug IDs show and group by the original files, functions and lines; for others, the frames are resolved by release and path when you open them. An event says when a source map is missing, and re-ingesting it after the upload makes it readable
+- **Native, mobile and Unity crashes**: with the optional Symbolicator container, addresses and shortened names of iOS, Android (NDK, R8 and ProGuard), Linux, Windows and Unity IL2CPP apps become functions and lines. Minidumps of Breakpad and Crashpad are read too. See [Native and mobile apps](#native-and-mobile-apps)
+- **Upload tokens**: belong to one project, only upload, and stop working when you delete them
 - **In-app frame highlighting** in the stack trace viewer
 - **Breadcrumbs viewer**: vertical timeline of the actions leading up to the error, with relative timestamps and expandable data
 - **Event timeline** with navigation between occurrences
+- **Attachments**: files the SDK sends with an event, such as screenshots, logs and view hierarchies, are shown on the event or offered for download
 - **User and context sections**, plus a raw JSON viewer with copy and download
 
 ### Authentication & Access Control
@@ -90,6 +99,7 @@ All four are per-project, rule-based, and applied during digestion.
 - **Teams and projects**: group projects under a team and grant per-user roles (`Owner`, `Admin`, `Member`)
 - **Project-scoped authorization** enforced on every mutating API route
 - **Read-only API tokens**: create a token in **Settings → API Tokens** and present it as `Authorization: Bearer <token>`. A token authorizes `GET` and `HEAD` requests under `/api` only, never carries the admin role, and is refused by the endpoints that return a secret.
+- **Audit log**: who changed which setting, access right or key, and when, with the values before and after. Administrators see all of it under **Admin settings → Audit log**, and team admins see that of their projects in the project settings. Secrets are only listed as changed, and team roles that single sign-on assigns at sign-in are not listed
 - **Invite-only onboarding**: an admin creates an invite link per user, and the recipient activates
   their own account from it. There is no open self-registration.
 
@@ -137,6 +147,7 @@ All four are per-project, rule-based, and applied during digestion.
 - Tags table (key/value)
 - User info
 - HTTP request (credential headers hidden) and SDK contexts; both are left out of links shared without an account
+- Attachments: screenshots, text files and view hierarchies are shown, everything else can be downloaded. Links shared without an account do not include them
 - Raw JSON viewer copy to clipboard and download
 
 **Project & Navigation**
@@ -309,6 +320,57 @@ Configuration via environment variables (see `.env.example`):
 | `POSTGRES_DB`       | `sigil`              | Database name                |
 | `SIGIL_PORT`        | `8080`               | Host port to expose Sigil on |
 
+#### File storage
+
+Attached files are kept outside of the database: on the local disk by default, or in any S3-compatible service.
+Set these for the `sigil` service, for example in `.env`:
+
+| Variable | Default | Description |
+|---|---|---|
+| `Storage__Type` | `Local` | `Local` or `S3` |
+| `Storage__Path` | `data/files` | Directory for `Local`. In the container it is `/app/data/files`, which the compose file keeps in the volume `sigil-data` |
+| `Storage__S3__Bucket` | | Bucket, which has to exist |
+| `Storage__S3__Region` | | Region of the bucket |
+| `Storage__S3__ServiceUrl` | | Address of a service other than Amazon S3, such as `https://minio.example.com` |
+| `Storage__S3__AccessKey`, `Storage__S3__SecretKey` | | Credentials. Without them, the usual AWS sources are used, such as the role of the machine |
+| `Storage__S3__Prefix` | | Folder inside of the bucket |
+
+Changing the storage does not move the files that are stored already. Back up the directory or the bucket together
+with the database.
+
+#### Native and mobile apps
+
+Crashes of native code hold addresses instead of functions, and R8 or ProGuard shortens the names in an Android app.
+Sigil makes them readable with [Symbolicator](https://github.com/getsentry/symbolicator), a service that runs next to
+it in its own container. It is optional: without it, Sigil stores these events as the SDK sent them.
+
+1. Put [`docker-compose.symbolicator.yml`](deploy/docker-compose.symbolicator.yml) next to your `docker-compose.yml`, add this
+   line to `.env` (with `;` instead of `:` on Windows) and run `docker compose up -d`. It needs Docker Compose 2.23.1 or newer.
+
+   ```
+   COMPOSE_FILE=docker-compose.yml:docker-compose.symbolicator.yml
+   ```
+
+2. Create a token in **Project settings → Uploads**, and upload the debug files in your build with the commands shown there.
+
+An event says which debug files are missing. Re-ingest it after uploading them.
+
+| Variable | Default | Description |
+|---|---|---|
+| `Symbolicator__Url` | | Address of Symbolicator. Empty turns it off. The compose file above sets it |
+| `Symbolicator__SigilUrl` | `http://sigil:8080` | Address at which Symbolicator reaches Sigil, to fetch debug files |
+| `Symbolicator__UseMicrosoftSymbols` | `false` | Fetches the symbols of Windows libraries from the public server of Microsoft, which sees their names and versions |
+| `Symbolicator__TimeoutSeconds` | `60` | How long one event may take before it is stored as it is |
+| `Symbolicator__MaxDebugFilesMegabytes` | `20480` | Room for the debug files of one project. Above it, the oldest are deleted |
+
+- Frames of the system libraries of Apple and Android stay addresses unless you upload their symbols as well, for iOS from
+  `~/Library/Developer/Xcode/iOS DeviceSupport` on the Mac that built the app.
+- For lines in C#, Unity has to build with the IL2CPP argument `--emit-source-mapping`, and with debug symbols set to
+  **Full**. Jobs that Burst compiled show their names only.
+- Crashpad can send minidumps to `/api/<project id>/minidump/?sentry_key=<public key>`, the address of Sentry.
+- Symbolicator is made by Sentry and comes under its own licence, [FSL-1.1-MIT](https://github.com/getsentry/symbolicator/blob/master/LICENSE.md).
+  It allows everything but offering a competing product, and is not part of Sigil.
+
 Batch worker tuning in `appsettings.json`:
 
 ```json
@@ -349,6 +411,8 @@ from the admin settings page and overridable per project. Defaults shown are wha
 | `retention_default_max_events` | 250,000 | `retention_max_event_count` | Maximum events retained per project |
 | `retention_check_interval_minutes` | 60 | — | Retention sweep interval |
 | `retention_failed_envelope_max_age_days` | 7 | — | Retention for failed raw envelopes |
+| `attachment_default_max_file_mb` | 20 | `attachment_max_file_mb` | Largest attached file that is stored, `0` for none. A request can hold at most 50 MB |
+| `attachment_default_max_total_mb` | 1,024 | `attachment_max_total_mb` | Size of all attached files of a project. Above it, the oldest are deleted |
 
 ### Operational Endpoints
 

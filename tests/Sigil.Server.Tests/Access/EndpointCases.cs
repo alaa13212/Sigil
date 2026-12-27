@@ -1,3 +1,4 @@
+using Sigil.Application.Models.Uploads;
 using Sigil.Application.Models.Alerts;
 using Sigil.Application.Models.AutoTags;
 using Sigil.Application.Models.Filters;
@@ -6,6 +7,7 @@ using Sigil.Application.Models.IssueTrackers;
 using Sigil.Application.Models.MergeSets;
 using Sigil.Application.Models.NormalizationRules;
 using Sigil.Application.Models.Projects;
+using Sigil.Application.Models.Scrubbing;
 using Sigil.Application.Models.Shared;
 using Sigil.Application.Models.SourceCode;
 using Sigil.Application.Models.Teams;
@@ -38,6 +40,9 @@ public static class EndpointCases
         new("PUT api/projects/{projectId:int}/config/{key}", Caller.TeamAdmin, s => $"api/projects/{s.ProjectId}/config/high_volume_threshold", _ => new { Value = "5" }),
         InProject("GET", "/limits", Caller.Member),
         InProject("GET", "/ingestion-problems", Caller.Member),
+        InProject("GET", "/audit-log", Caller.TeamAdmin),
+        InProject("GET", "/scrubbing", Caller.Member),
+        InProject("PUT", "/scrubbing", Caller.TeamAdmin, _ => ScrubbingSettings.Default),
         InProject("GET", "/cors-origins", Caller.Member),
         InProject("PUT", "/cors-origins", Caller.TeamAdmin, _ => new SetCorsOriginsRequest()),
 
@@ -62,6 +67,12 @@ public static class EndpointCases
         new("POST api/issues/{issueId:int}/external-links", Caller.Member, s => $"api/issues/{s.SecondIssueId}/external-links", s => new CreateExternalIssueLinkRequest(s.TrackerConfigId)),
         InProject("DELETE", "/external-links/{id:int}", Caller.Member, id: s => s.ExternalLinkId),
 
+        // Cron jobs
+        InProject("GET", "/monitors", Caller.Member),
+        InProject("GET", "/monitors/{id:int}", Caller.Member, id: s => s.MonitorId),
+        InProject("GET", "/monitors/{id:int}/check-ins", Caller.Member, id: s => s.MonitorId),
+        InProject("DELETE", "/monitors/{id:int}", Caller.TeamAdmin, id: s => s.MonitorId),
+
         // Events
         InProject("GET", "/events", Caller.Member),
         InProject("GET", "/events/activity", Caller.Member),
@@ -72,11 +83,16 @@ public static class EndpointCases
         new("GET api/issues/{issueId:int}/events/{eventId:long}/detail", Caller.Member, s => $"api/issues/{s.IssueId}/events/{s.EventId}/detail"),
         new("GET api/events/{id:long}", Caller.Member, s => $"api/events/{s.EventId}"),
         new("GET api/events/{id:long}/breadcrumbs", Caller.Member, s => $"api/events/{s.EventId}/breadcrumbs"),
+        new("GET api/events/{eventId:long}/attachments", Caller.Member, s => $"api/events/{s.EventId}/attachments"),
+        new("GET api/events/{eventId:long}/attachments/{id:long}", Caller.Member, s => $"api/events/{s.EventId}/attachments/{s.AttachmentId}"),
+        new("GET api/events/{eventId:long}/attachments/{id:long}/image", Caller.Member, s => $"api/events/{s.EventId}/attachments/{s.AttachmentId}/image"),
         new("GET events/{id:long}/raw", Caller.Member, s => $"events/{s.EventId}/raw"),
         new("GET events/{id:long}/md", Caller.Member, s => $"events/{s.EventId}/md"),
         new("GET events/{id:long}/download", Caller.Member, s => $"events/{s.EventId}/download"),
         new("GET api/events/{eventId:long}/source-context", Caller.Member, s => $"api/events/{s.EventId}/source-context?filename=a.cs&line=1"),
         new("GET api/projects/{projectId:int}/commits/{commitSha}", Caller.Member, s => $"api/projects/{s.ProjectId}/commits/abc"),
+
+        OnIssue("GET", "issueId", "/suspect-commits", Caller.Member),
 
         // Merge sets
         InProject("POST", "/merge-sets", Caller.Member, s => new CreateMergeSetRequest([s.IssueId, s.SecondIssueId])),
@@ -91,7 +107,13 @@ public static class EndpointCases
         new("GET api/releases/{id:int}", Caller.Member, s => $"api/releases/{s.ReleaseId}"),
         new("GET api/projects/{projectId:int}/releases/{releaseName}/sourcemaps", Caller.Member, s => $"api/projects/{s.ProjectId}/releases/{s.Marker}/sourcemaps"),
         new("POST api/projects/{projectId:int}/releases/{releaseName}/sourcemaps", Caller.TeamAdmin, s => $"api/projects/{s.ProjectId}/releases/{s.Marker}/sourcemaps", _ => SourceMapForm()),
+        InProject("GET", "/source-maps", Caller.Member),
+        InProject("GET", "/upload-tokens", Caller.TeamAdmin),
+        InProject("POST", "/upload-tokens", Caller.TeamAdmin, _ => new CreateUploadTokenRequest("build")),
+        InProject("DELETE", "/upload-tokens/{id:int}", Caller.TeamAdmin, id: s => s.UploadTokenId),
         InProject("DELETE", "/source-maps/{id:int}", Caller.TeamAdmin, id: s => s.SourceMapId),
+        InProject("GET", "/debug-files", Caller.Member),
+        new("DELETE api/projects/{projectId:int}/debug-files/{id:long}", Caller.TeamAdmin, s => $"api/projects/{s.ProjectId}/debug-files/{s.DebugFileId}"),
 
         // Search
         InProject("GET", "/tag-suggestions", Caller.Member),

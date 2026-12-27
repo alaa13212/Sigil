@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.Alerts;
+using Sigil.Domain.Entities;
+using Sigil.Server.Auditing;
 using Sigil.Server.Framework;
 
 namespace Sigil.Server.Controllers.API;
@@ -17,6 +19,7 @@ public class AlertsController(IAlertService alertService) : SigilController
         Ok(await alertService.GetRulesForProjectAsync(projectId));
 
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [Audited(typeof(AlertRule), "projectId")]
     [HttpPost("api/projects/{projectId:int}/alert-rules")]
     public async Task<IActionResult> CreateRule(int projectId, [FromBody] CreateAlertRuleRequest request)
     {
@@ -31,6 +34,7 @@ public class AlertsController(IAlertService alertService) : SigilController
     }
 
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [Audited(typeof(AlertRule), "projectId", "id")]
     [HttpPut("api/projects/{projectId:int}/alert-rules/{id:int}")]
     public async Task<IActionResult> UpdateRule(int projectId, int id, [FromBody] UpdateAlertRuleRequest request)
     {
@@ -45,6 +49,7 @@ public class AlertsController(IAlertService alertService) : SigilController
     }
 
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [Audited(typeof(AlertRule), "projectId", "id")]
     [HttpDelete("api/projects/{projectId:int}/alert-rules/{id:int}")]
     public async Task<IActionResult> DeleteRule(int projectId, int id)
     {
@@ -53,6 +58,7 @@ public class AlertsController(IAlertService alertService) : SigilController
     }
 
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [Audited(typeof(AlertRule), "projectId", "id")]
     [HttpPatch("api/projects/{projectId:int}/alert-rules/{id:int}/toggle")]
     public async Task<IActionResult> ToggleRule(int projectId, int id, [FromBody] ToggleRequest body)
     {
@@ -61,6 +67,7 @@ public class AlertsController(IAlertService alertService) : SigilController
     }
 
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [NotAudited("Sends a message and changes nothing.")]
     [HttpPost("api/projects/{projectId:int}/alert-rules/{id:int}/test")]
     public async Task<IActionResult> TestRule(int projectId, int id)
     {

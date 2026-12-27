@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.NormalizationRules;
+using Sigil.Domain.Entities;
+using Sigil.Server.Auditing;
 using Sigil.Server.Framework;
 
 namespace Sigil.Server.Controllers.API;
@@ -19,6 +21,7 @@ public class NormalizationRulesController(INormalizationRuleService service) : S
     }
 
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [Audited(typeof(TextNormalizationRule), "projectId")]
     [HttpPost("api/projects/{projectId:int}/normalization-rules")]
     public async Task<IActionResult> Create(int projectId, [FromBody] CreateNormalizationRuleRequest request)
     {
@@ -26,6 +29,7 @@ public class NormalizationRulesController(INormalizationRuleService service) : S
     }
 
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [Audited(typeof(TextNormalizationRule), "projectId", "id")]
     [HttpPut("api/projects/{projectId:int}/normalization-rules/{id:int}")]
     public async Task<IActionResult> Update(int projectId, int id, [FromBody] UpdateNormalizationRuleRequest request)
     {
@@ -34,6 +38,7 @@ public class NormalizationRulesController(INormalizationRuleService service) : S
     }
 
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [Audited(typeof(TextNormalizationRule), "projectId", "id")]
     [HttpDelete("api/projects/{projectId:int}/normalization-rules/{id:int}")]
     public async Task<IActionResult> Delete(int projectId, int id)
     {
@@ -49,6 +54,7 @@ public class NormalizationRulesController(INormalizationRuleService service) : S
     }
 
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [Audited(typeof(TextNormalizationRule), "projectId")]
     [HttpPost("api/projects/{projectId:int}/normalization-rules/default-updates")]
     public async Task<IActionResult> ApplyDefaultUpdates(int projectId, [FromBody] ApplyDefaultRulesRequest request)
     {

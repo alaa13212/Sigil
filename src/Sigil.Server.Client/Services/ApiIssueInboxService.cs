@@ -15,6 +15,6 @@ public class ApiIssueInboxService(HttpClient http) : IIssueInboxService
         if (query.ProjectId is { } projectId) qs["projectId"] = projectId.ToString();
         if (query.TeamId is { } teamId) qs["teamId"] = teamId.ToString();
 
-        return await http.GetFromJsonAsync<IssueInboxResponse>($"api/inbox?{qs}") ?? new IssueInboxResponse([], [], []);
+        return await http.GetFromJsonAsync<IssueInboxResponse>($"api/inbox?{qs}") ?? new IssueInboxResponse([], [], [], []);
     }
 }

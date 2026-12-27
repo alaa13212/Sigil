@@ -62,6 +62,7 @@ internal class EventService(SigilDbContext dbContext, ICompressionService compre
                 Issue = issue,
                 UserId = parsedEvent.User != null ? users[parsedEvent.User.UniqueIdentifier!].UniqueIdentifier : null,
                 StackFrames = MakeStackFrames(parsedEvent),
+                MissingSymbols = parsedEvent.MissingSymbols is { Count: > 0 } missing ? missing : null,
                 RawCompressedJson = compressionService.CompressString(parsedEvent.RawJson),
             };
 
@@ -284,7 +285,7 @@ internal class EventService(SigilDbContext dbContext, ICompressionService compre
 
         if (!string.IsNullOrWhiteSpace(query.EventId))
         {
-            var eventId = query.EventId.Trim();
+            var eventId = SentryEventId.Normalize(query.EventId.Trim());
             q = q.Where(e => e.EventId == eventId);
         }
 
@@ -586,7 +587,7 @@ internal class EventService(SigilDbContext dbContext, ICompressionService compre
             e.Timestamp, e.Platform, e.Release?.RawName,
             environment, user, stackFrames, tags, e.Extra,
             exceptions is { Count: > 1 } ? exceptions : null,
-            hasSourceMaps, request, contexts);
+            hasSourceMaps, request, contexts, e.MissingSymbols);
     }
 
     public async Task<IssueEventDetailResponse?> GetIssueEventDetailAsync(int issueId, long eventId)

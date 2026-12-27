@@ -31,5 +31,6 @@ public class ParsedEvent
     
     public IReadOnlyList<string>? FingerprintHints { get; init; }
     public List<ParsedStackFrame> Stacktrace { get; set; } = [];
+    public List<MissingSymbol> MissingSymbols { get; set; } = [];
     
 }

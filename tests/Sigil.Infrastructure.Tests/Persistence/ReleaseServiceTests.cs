@@ -291,4 +291,25 @@ public class ReleaseServiceTests(TestDatabaseFixture fixture)
 
         result.Single().SemanticVersion.Should().BeNull();
     }
+
+    [Fact]
+    public async Task FirstEventOfTheNextRelease_ResolvesIssuesButKeepsTheirRelease()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var current = await TestHelper.CreateReleaseAsync(ctx, project.Id, $"r-{Guid.NewGuid():N}");
+        var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        issue.Status = IssueStatus.ResolvedInFuture;
+        issue.ResolvedInReleaseId = current.Id;
+        ctx.Update(issue);
+        await ctx.SaveChangesAsync();
+        await using var ctx2 = Ctx();
+
+        await Create(ctx2).BulkGetOrCreateReleasesAsync(project.Id, [MakeEvent($"n-{Guid.NewGuid():N}")]);
+
+        await using var verify = Ctx();
+        var updated = await verify.Issues.FindAsync(issue.Id);
+        (updated!.Status, updated.ResolvedInReleaseId).Should().Be((IssueStatus.Resolved, current.Id));
+        (await Create(ctx2).GetFirstSeenAsync([current.Id])).Should().ContainKey(current.Id);
+    }
 }

@@ -39,12 +39,16 @@ internal class GitHubIssueTrackerClient(IHttpClientFactory httpClientFactory)
         return new ExternalIssueStatus(externalId, issue.State, issue.State == "closed");
     }
 
-    public async Task<bool> CloseIssueAsync(TrackerConfig config, string externalId)
+    public Task<bool> CloseIssueAsync(TrackerConfig config, string externalId) => SetStateAsync(config, externalId, "closed");
+
+    public Task<bool> ReopenIssueAsync(TrackerConfig config, string externalId) => SetStateAsync(config, externalId, "open");
+
+    private async Task<bool> SetStateAsync(TrackerConfig config, string externalId, string state)
     {
         var cfg = ParseConfig<GitHubTrackerConfig>(config.DecryptedConfigJson);
         using var http = CreateHttpClient(cfg.Pat);
 
-        var body = new { state = "closed" };
+        var body = new { state };
         var response = await http.PatchAsJsonAsync(
             $"https://api.github.com/repos/{cfg.Owner}/{cfg.Repo}/issues/{externalId}", body, CamelCaseOptions);
         return response.IsSuccessStatusCode;

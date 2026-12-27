@@ -1,0 +1,94 @@
+@page "/projects/{ProjectId:int}/monitors"
+@attribute [Authorize]
+@using Sigil.Application.Models.Monitors
+@using Sigil.Server.Client.Components.Monitors
+@using Sigil.Server.Client.Services
+@inject ICronMonitorService MonitorService
+
+<PageTitle>Cron jobs — Sigil</PageTitle>
+
+<PageHeader Title="Cron jobs" Count="_monitors?.Count" ProjectId="ProjectId" />
+
+@if (_failed)
+{
+    <LoadError Message="Could not load the cron jobs of this project." Retry="LoadAsync" />
+}
+else if (_monitors is null)
+{
+    <SkeletonRows Count="5" />
+}
+else if (_monitors.Count == 0)
+{
+    <div class="panel">
+        <EmptyState Icon="calendar-clock" Title="No cron jobs yet" Description="Wrap a scheduled job with the cron monitoring of your Sentry SDK, such as Sentry.withMonitor. The job appears here with its first run, and Sigil notices when it fails, starts late or does not run at all." />
+    </div>
+}
+else
+{
+    <div class="panel overflow-x-auto">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Job</th>
+                    <th>Status</th>
+                    <th class="text-right max-md:hidden">Latest runs</th>
+                    <th class="text-right max-sm:hidden">Last report</th>
+                    <th class="text-right max-lg:hidden">Next run</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var monitor in _monitors)
+                {
+                    <tr @key="monitor.Id" class="relative hover:bg-base-content/4">
+                        <td class="w-full">
+                            <a class="stretched-link font-semibold break-all" href="/projects/@ProjectId/monitors/@monitor.Id">@monitor.Slug</a>
+                            <div class="text-[0.8125rem] text-muted">@monitor.Environment · <span class="@(monitor is { ScheduleType: CronScheduleType.Crontab, Schedule: not null } ? "font-mono" : "")">@CronMonitorText.Schedule(monitor)</span></div>
+                        </td>
+                        <td class="whitespace-nowrap"><span class="tint" style="--tint: @CronMonitorText.StatusColor(monitor.Status)">@CronMonitorText.Status(monitor.Status)</span></td>
+                        <td class="max-md:hidden"><RunHistory Runs="monitor.Recent" /></td>
+                        <td class="text-right text-muted whitespace-nowrap max-sm:hidden">
+                            @if (monitor.LastCheckInAt is { } last)
+                            {
+                                <RelativeTime Value="last" />
+                            }
+                        </td>
+                        <td class="text-right text-muted whitespace-nowrap max-lg:hidden">
+                            @if (monitor.NextExpectedAt is { } next)
+                            {
+                                <span title="@($"{next:yyyy-MM-dd HH:mm} UTC")">@CronMonitorText.Until(next)</span>
+                            }
+                            else
+                            {
+                                <span>—</span>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    [Parameter] public int ProjectId { get; set; }
+
+    private List<CronMonitorResponse>? _monitors;
+    private bool _failed;
+    private int _loadedProjectId;
+
+    protected override Task OnParametersSetAsync()
+    {
+        if (_loadedProjectId == ProjectId) return Task.CompletedTask;
+
+        _loadedProjectId = ProjectId;
+        _monitors = null;
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _failed = false;
+        try { _monitors = await MonitorService.GetMonitorsAsync(ProjectId); }
+        catch (HttpRequestException) { _failed = true; }
+    }
+}

@@ -17,6 +17,9 @@ using Sigil.Infrastructure.Cache;
 using Sigil.Infrastructure.Parsing;
 using Sigil.Infrastructure.Persistence;
 using Sigil.Infrastructure.Services;
+using Sigil.Infrastructure.Storage;
+using Sigil.Infrastructure.Symbolication;
+using Sigil.Infrastructure.Uploads;
 using Sigil.Infrastructure.Workers;
 
 namespace Sigil.Infrastructure.DependencyInjection;
@@ -80,6 +83,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<ICurrentUserService, CurrentUserService>();
         services.AddScoped<IApiTokenService, ApiTokenService>();
+        services.AddSingleton<IAuditTrail, AuditTrail>();
+        services.AddScoped<IAuditLogService, AuditLogService>();
         services.AddSingleton<CliLoginStore>();
         services.AddScoped<CliLoginService>();
         services.AddScoped<ICliLoginService>(UseExisting<CliLoginService>);
@@ -122,11 +127,18 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IAlertEvaluationService>(sp => sp.GetRequiredService<AlertService>());
         services.AddScoped<IAlertChannelService, AlertChannelService>();
         services.AddScoped<IReleaseHealthService, ReleaseHealthService>();
+        services.AddScoped<AttachmentService>();
+        services.AddScoped<IAttachmentService>(UseExisting<AttachmentService>);
+        services.AddSingleton<IAttachmentLimits, AttachmentLimits>();
+        services.AddFileStorage(configuration);
+        services.AddScoped<CronMonitorTracker>();
+        services.AddScoped<ICronMonitorService, CronMonitorService>();
         services.AddScoped<IRecommendationService, RecommendationService>();
         services.AddSingleton<IProjectConfigService, ProjectConfigService>();
         services.AddSingleton<IAsyncStartupInitializer>(sp => (IAsyncStartupInitializer) sp.GetRequiredService<IProjectConfigService>());
         services.AddScoped<IProjectConfigEditorService, ProjectConfigEditorService>();
         services.AddScoped<IProjectLimitsService, ProjectLimitsService>();
+        services.AddScoped<IProjectScrubbingService, ProjectScrubbingService>();
         services.AddScoped<IProjectCorsService, ProjectCorsService>();
         services.AddScoped<ISearchService, SearchService>();
         services.AddScoped<IBadgeService, BadgeService>();
@@ -142,10 +154,32 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IMetricsQueryService, MetricsQueryService>();
         
         services.AddScoped<TokenEncryptionService>();
+        services.AddScoped<LinkedRepositories>();
         services.AddScoped<ISourceCodeService, SourceCodeService>();
+        services.AddScoped<ISuspectCommitService, SuspectCommitService>();
         services.AddAllImplementations<ISourceCodeClient>(lifetime: ServiceLifetime.Singleton);
-        services.AddScoped<ISourceMapService, SourceMapService>();
-        services.AddSingleton<ISourceMapResolver, SourceMapResolver>();
+        services.AddScoped<SourceMapService>();
+        services.AddScoped<ISourceMapService>(UseExisting<SourceMapService>);
+        services.AddSingleton<SourceMapResolver>();
+        services.AddSingleton<ISourceMapResolver>(UseExisting<SourceMapResolver>);
+        services.AddScoped<EventSymbolicator>();
+        services.AddScoped<IStackTraceSymbolicator, JavaScriptSymbolicator>();
+        services.AddScoped<IStackTraceSymbolicator, MinidumpSymbolicator>();
+        services.AddScoped<IStackTraceSymbolicator, NativeSymbolicator>();
+        services.AddScoped<IStackTraceSymbolicator, JvmSymbolicator>();
+        services.Configure<SymbolicatorOptions>(configuration.GetSection(SymbolicatorOptions.Section));
+        services.AddHttpClient(SymbolicatorClient.HttpClientName, client => client.Timeout = Timeout.InfiniteTimeSpan);
+        services.AddSingleton<SymbolicatorClient>();
+        services.AddSingleton<SymbolicatorAccess>();
+        services.AddSingleton<ISymbolicatorAccess>(UseExisting<SymbolicatorAccess>);
+        services.AddScoped<DebugFileService>();
+        services.AddScoped<IDebugFileService>(UseExisting<DebugFileService>);
+        services.AddScoped<IDebugFileStore>(UseExisting<DebugFileService>);
+        services.AddScoped<UploadTokenService>();
+        services.AddScoped<IUploadTokenService>(UseExisting<UploadTokenService>);
+        services.AddScoped<IUploadAuthenticator>(UseExisting<UploadTokenService>);
+        services.AddScoped<ChunkStore>();
+        services.AddScoped<IBuildUploadService, BuildUploadService>();
         services.AddScoped<IIssueTrackerService, IssueTrackerService>();
         services.AddAllImplementations<IIssueTrackerClient>(lifetime: ServiceLifetime.Singleton);
         services.AddMemoryCache();
@@ -164,6 +198,16 @@ public static class ServiceCollectionExtensions
         services.AddPasskeyServices();
         services.AddCaches();
         services.AddWorkers(configuration);
+    }
+
+    private static void AddFileStorage(this IServiceCollection services, IConfigurationManager configuration)
+    {
+        var section = configuration.GetSection(FileStorageOptions.Section);
+        services.Configure<FileStorageOptions>(section);
+        if (section.GetValue(nameof(FileStorageOptions.Type), FileStorageType.Local) == FileStorageType.S3)
+            services.AddSingleton<IFileStorage, S3FileStorage>();
+        else
+            services.AddSingleton<IFileStorage, LocalFileStorage>();
     }
 
     private static void AddCaches(this IServiceCollection services)
@@ -225,6 +269,14 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IWorker>(UseExisting<PostDigestionWorker>);
 
         services.AddSingleton<IWorker, IgnoreExpiryWorker>();
+
+        services.AddSingleton<AttachmentRecorder>();
+        services.AddSingleton<IAttachmentRecorder>(UseExisting<AttachmentRecorder>);
+        services.AddSingleton<IWorker>(UseExisting<AttachmentRecorder>);
+
+        services.AddSingleton<CronMonitorWorker>();
+        services.AddSingleton<ICheckInRecorder>(UseExisting<CronMonitorWorker>);
+        services.AddSingleton<IWorker>(UseExisting<CronMonitorWorker>);
 
         services.AddSingleton<RecommendationAnalysisWorker>();
         services.AddSingleton<IWorker>(UseExisting<RecommendationAnalysisWorker>);

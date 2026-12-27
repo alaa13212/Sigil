@@ -166,6 +166,49 @@ public class DigestionServiceTests
     }
 
     [Fact]
+    public async Task BulkDigest_ResolvedIssue_OpensAgain()
+    {
+        var issue = new Issue
+        {
+            Id = 10, ProjectId = 1, Fingerprint = "fp1", OccurrenceCount = 5,
+            Status = IssueStatus.Resolved, ResolvedAt = _now.AddHours(-1), ResolvedById = Guid.NewGuid(), ResolvedInReleaseId = 3,
+        };
+        SetupDefaults([issue]);
+        SetupResolvedIn(new Release { Id = 3, RawName = "v0" });
+
+        await CreateService().BulkDigestAsync(DefaultContext(), [EventReceivedAt(_now.AddMinutes(-1)), EventReceivedAt(_now.AddMinutes(-2))]);
+
+        issue.Status.Should().Be(IssueStatus.Open);
+        issue.ResolvedAt.Should().BeNull();
+        issue.ResolvedById.Should().BeNull();
+        issue.ResolvedInReleaseId.Should().BeNull();
+        issue.CameBackAt.Should().Be(_now.AddMinutes(-2));
+        await _issueIngestion.Received(1).CompleteReopeningAsync(Arg.Is<IReadOnlyCollection<Issue>>(i => i.Single() == issue));
+    }
+
+    [Fact]
+    public async Task BulkDigest_EventReceivedBeforeTheIssueWasResolved_LeavesItResolved()
+    {
+        var issue = new Issue
+        {
+            Id = 10, ProjectId = 1, Fingerprint = "fp1", OccurrenceCount = 5, Status = IssueStatus.Resolved, ResolvedAt = _now,
+        };
+        SetupDefaults([issue]);
+
+        await CreateService().BulkDigestAsync(DefaultContext(), [EventReceivedAt(_now.AddSeconds(-1))]);
+
+        issue.Status.Should().Be(IssueStatus.Resolved);
+        _postDigestionQueue.Received(1).TryEnqueue(Arg.Is<PostDigestionWork>(w => w.RegressionIssueIds.Count == 0));
+        await _issueIngestion.DidNotReceive().CompleteReopeningAsync(Arg.Any<IReadOnlyCollection<Issue>>());
+    }
+
+    private static ParsedEvent EventReceivedAt(DateTime at) => new()
+    {
+        EventId = Guid.NewGuid().ToString("N"), Fingerprint = "fp1", Timestamp = at, ReceivedAt = at,
+        Platform = Platform.CSharp, Level = Severity.Error, RawJson = "{}", Tags = [],
+    };
+
+    [Fact]
     public async Task BulkDigest_RegressionIssue_PriorityElevatedToMedium()
     {
         var issue = new Issue
@@ -242,6 +285,29 @@ public class DigestionServiceTests
             w.BucketIncrements.Any(b => b.BucketStart == new DateTime(2025, 6, 1, 11, 0, 0, DateTimeKind.Utc) && b.Count == 1)));
     }
 
+    private void SetupResolvedIn(Release release) =>
+        _releaseService.GetFirstSeenAsync(Arg.Any<IReadOnlyCollection<int>>()).Returns(new Dictionary<int, DateTime> { [release.Id] = release.FirstSeenAt });
+
+    [Theory]
+    [InlineData(IssueStatus.ResolvedInFuture, -1, false)]
+    [InlineData(IssueStatus.Resolved, -1, false)] // the next release is out, but not everybody has it
+    [InlineData(IssueStatus.Resolved, 0, false)]
+    [InlineData(IssueStatus.Resolved, 1, true)]
+    public async Task BulkDigest_ResolvedInNextRelease_OpensAgainWithALaterReleaseOnly(IssueStatus status, int daysAfter, bool opens)
+    {
+        var resolvedIn = new Release { Id = 5, RawName = "v1.4", FirstSeenAt = _now.AddDays(-5) };
+        var release = daysAfter == 0 ? resolvedIn : new Release { Id = 6, RawName = "other", FirstSeenAt = resolvedIn.FirstSeenAt.AddDays(daysAfter) };
+        var issue = new Issue { Id = 10, ProjectId = 1, Fingerprint = "fp1", OccurrenceCount = 5, Status = status, ResolvedAt = _now.AddHours(-1), ResolvedInReleaseId = 5 };
+        SetupDefaults([issue]);
+        SetupResolvedIn(resolvedIn);
+        _releaseService.BulkGetOrCreateReleasesAsync(Arg.Any<int>(), Arg.Any<List<ParsedEvent>>()).Returns([release]);
+
+        await CreateService().BulkDigestAsync(DefaultContext(),
+            [new ParsedEvent { EventId = "evt-1", Fingerprint = "fp1", Timestamp = _now, ReceivedAt = _now, Release = release.RawName, Platform = Platform.CSharp, Level = Severity.Error, RawJson = "{}" }]);
+
+        issue.Status.Should().Be(opens ? IssueStatus.Open : status);
+    }
+
     [Fact]
     public async Task BulkDigest_ResolvedInFutureWithSameRelease_NotRegression()
     {
@@ -258,6 +324,7 @@ public class DigestionServiceTests
         SetupDefaults([issue]);
         _releaseService.BulkGetOrCreateReleasesAsync(Arg.Any<int>(), Arg.Any<List<ParsedEvent>>())
             .Returns([release]);
+        SetupResolvedIn(release);
         var events = new List<ParsedEvent>
         {
             new() { EventId = "evt-1", Fingerprint = "fp1", Timestamp = _now, Release = "v1.0", Platform = Platform.CSharp, Level = Severity.Error, RawJson = "{}" },
@@ -273,7 +340,7 @@ public class DigestionServiceTests
     public async Task BulkDigest_ResolvedInFutureWithDifferentRelease_IsRegression()
     {
         var releaseOld = new Release { Id = 5, RawName = "v1.0", ProjectId = _project.Id };
-        var releaseNew = new Release { Id = 6, RawName = "v2.0", ProjectId = _project.Id };
+        var releaseNew = new Release { Id = 6, RawName = "v2.0", ProjectId = _project.Id, FirstSeenAt = _now };
         var issue = new Issue
         {
             Id = 51, Fingerprint = "fp1", ProjectId = _project.Id,
@@ -286,6 +353,7 @@ public class DigestionServiceTests
         SetupDefaults([issue]);
         _releaseService.BulkGetOrCreateReleasesAsync(Arg.Any<int>(), Arg.Any<List<ParsedEvent>>())
             .Returns([releaseOld, releaseNew]);
+        SetupResolvedIn(releaseOld);
         var events = new List<ParsedEvent>
         {
             new() { EventId = "evt-1", Fingerprint = "fp1", Timestamp = _now, Release = "v2.0", Platform = Platform.CSharp, Level = Severity.Error, RawJson = "{}" },
@@ -358,7 +426,7 @@ public class DigestionServiceTests
     {
         // Any() vs All(): one event with wrong release is enough to trigger regression
         var releaseOld = new Release { Id = 5, RawName = "v1.0", ProjectId = _project.Id };
-        var releaseNew = new Release { Id = 6, RawName = "v2.0", ProjectId = _project.Id };
+        var releaseNew = new Release { Id = 6, RawName = "v2.0", ProjectId = _project.Id, FirstSeenAt = _now };
         var issue = new Issue
         {
             Id = 52, Fingerprint = "fp1", ProjectId = _project.Id,
@@ -371,6 +439,7 @@ public class DigestionServiceTests
         SetupDefaults([issue]);
         _releaseService.BulkGetOrCreateReleasesAsync(Arg.Any<int>(), Arg.Any<List<ParsedEvent>>())
             .Returns([releaseOld, releaseNew]);
+        SetupResolvedIn(releaseOld);
         var events = new List<ParsedEvent>
         {
             // one event on the resolved release (same) ...
@@ -762,7 +831,7 @@ public class DigestionServiceTests
     [Fact]
     public async Task BulkDigest_ResolvedInFutureWithNoReleaseId_IsRegression()
     {
-        // IsReleaseRegression: !ResolvedInReleaseId.HasValue → return true immediately
+        // Without a release to compare with, every event counts
         var issue = new Issue
         {
             Id = 60, Fingerprint = "fp1", ProjectId = _project.Id,
@@ -787,7 +856,7 @@ public class DigestionServiceTests
     [Fact]
     public async Task BulkDigest_ResolvedInFutureEventWithNullRelease_IsRegression()
     {
-        // IsReleaseRegression: event with null Release → always counts as regression
+        // An event without a release may come from any, so it counts
         var release = new Release { Id = 5, RawName = "v1.0", ProjectId = _project.Id };
         var issue = new Issue
         {
@@ -801,6 +870,7 @@ public class DigestionServiceTests
         SetupDefaults([issue]);
         _releaseService.BulkGetOrCreateReleasesAsync(Arg.Any<int>(), Arg.Any<List<ParsedEvent>>())
             .Returns([release]);
+        SetupResolvedIn(release);
         var events = new List<ParsedEvent>
         {
             new() { EventId = "evt-1", Fingerprint = "fp1", Timestamp = _now, Release = null, Platform = Platform.CSharp, Level = Severity.Error, RawJson = "{}" },

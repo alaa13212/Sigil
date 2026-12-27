@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
+using Sigil.Server.Auditing;
 using Sigil.Server.Framework;
 
 namespace Sigil.Server.Controllers.API;
@@ -18,6 +19,7 @@ public class DigestionController(IDigestionMonitorService monitorService) : Sigi
     public async Task<IActionResult> GetFailureGroups([FromQuery] int limit = 50)
         => Ok(await monitorService.GetFailureGroupsAsync(Math.Clamp(limit, 1, 200)));
 
+    [NotAudited("Processes events again and changes no setting.")]
     [HttpPost("api/admin/digestion/retry")]
     public async Task<IActionResult> RetryFailed([FromBody] RetryRequest? request = null)
     {

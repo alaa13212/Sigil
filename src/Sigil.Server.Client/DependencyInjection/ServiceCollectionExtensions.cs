@@ -31,6 +31,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IAutoTagService, ApiAutoTagService>();
         services.AddScoped<INormalizationRuleService, ApiNormalizationRuleService>();
         services.AddScoped<IReleaseHealthService, ApiReleaseHealthService>();
+        services.AddScoped<IAttachmentService, ApiAttachmentService>();
+        services.AddScoped<ICronMonitorService, ApiCronMonitorService>();
         services.AddScoped<IBadgeService, ApiBadgeService>();
         services.AddScoped<ISearchService, ApiSearchService>();
         services.AddScoped<IStackTraceFilterService, ApiStackTraceFilterService>();
@@ -38,11 +40,16 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IAppConfigEditorService, ApiAppConfigEditorService>();
         services.AddScoped<IProjectConfigEditorService, ApiProjectConfigEditorService>();
         services.AddScoped<IProjectLimitsService, ApiProjectLimitsService>();
+        services.AddScoped<IProjectScrubbingService, ApiProjectScrubbingService>();
+        services.AddScoped<IAuditLogService, ApiAuditLogService>();
         services.AddScoped<IProjectCorsService, ApiProjectCorsService>();
         services.AddScoped<ISharedLinkService, ApiSharedLinkService>();
         services.AddScoped<ISourceCodeService, ApiSourceCodeService>();
+        services.AddScoped<ISuspectCommitService, ApiSuspectCommitService>();
         services.AddScoped<IReingestionService, ApiReingestionService>();
         services.AddScoped<ISourceMapService, ApiSourceMapService>();
+        services.AddScoped<IUploadTokenService, ApiUploadTokenService>();
+        services.AddScoped<IDebugFileService, ApiDebugFileService>();
         services.AddScoped<IIssueTrackerService, ApiIssueTrackerService>();
         services.AddScoped<IApiTokenService, ApiTokenClient>();
         services.AddScoped<ICliLoginApprovalService, ApiCliLoginApprovalService>();

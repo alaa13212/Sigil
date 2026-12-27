@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.IssueTrackers;
+using Sigil.Domain.Entities;
+using Sigil.Server.Auditing;
 using Sigil.Server.Auth;
 using Sigil.Server.Framework;
 
@@ -20,6 +22,7 @@ public class IssueTrackerConfigsController(IIssueTrackerService issueTrackerServ
         Ok(await issueTrackerService.GetConfigsAsync(projectId));
 
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [Audited(typeof(IssueTrackerConfig), "projectId")]
     [HttpPost]
     public async Task<IActionResult> Create(int projectId, [FromBody] CreateTrackerConfigRequest request)
     {
@@ -34,6 +37,7 @@ public class IssueTrackerConfigsController(IIssueTrackerService issueTrackerServ
     }
 
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [Audited(typeof(IssueTrackerConfig), "projectId", "id")]
     [HttpPut("{id:int}")]
     public async Task<IActionResult> Update(int projectId, int id, [FromBody] UpdateTrackerConfigRequest request)
     {
@@ -42,6 +46,7 @@ public class IssueTrackerConfigsController(IIssueTrackerService issueTrackerServ
     }
 
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [Audited(typeof(IssueTrackerConfig), "projectId", "id")]
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int projectId, int id)
     {
@@ -50,6 +55,7 @@ public class IssueTrackerConfigsController(IIssueTrackerService issueTrackerServ
     }
 
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [NotAudited("Only tries the connection.")]
     [HttpPost("{id:int}/test")]
     public async Task<IActionResult> Test(int projectId, int id)
     {

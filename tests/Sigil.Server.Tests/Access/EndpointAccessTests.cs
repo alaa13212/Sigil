@@ -13,6 +13,7 @@ using Sigil.Application.Interfaces;
 using Sigil.Application.Authorization;
 using Sigil.Domain.Entities;
 using Sigil.Infrastructure.Persistence;
+using Sigil.Server.Auditing;
 using Sigil.Server.Authorization;
 using Sigil.Server.Controllers.Filters;
 
@@ -50,6 +51,17 @@ public partial class EndpointAccessTests(SigilHost host)
         Endpoints().Where(e => e.Is<AnySignedInUserAttribute>())
             .Where(e => !e.Is<IAuthorizeData>() || e.Is<IAllowAnonymous>())
             .Select(e => e.Name).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void EveryEndpointThatWrites_IsInTheAuditLogOrSaysWhyNot()
+    {
+        var writing = Endpoints().Where(e => e.Method != HttpMethod.Get && e.Method != HttpMethod.Head).ToList();
+
+        writing.Where(e => e.Is<AuditedAttribute>() == e.Is<NotAuditedAttribute>()).Select(e => e.Name).Should().BeEmpty();
+        foreach (var endpoint in writing)
+            endpoint.Route.Metadata.GetOrderedMetadata<AuditedAttribute>().SelectMany(a => a.Keys).Select(k => k.Split('=')[0]).Except([AuditedAttribute.Caller])
+                .Except(endpoint.Route.RoutePattern.Parameters.Select(p => p.Name)).Should().BeEmpty(endpoint.Name);
     }
 
     [Fact]

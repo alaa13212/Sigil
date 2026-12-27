@@ -78,6 +78,12 @@ public class Issue
     public bool IsIgnoredTemporarily => Status == IssueStatus.Ignored &&
         (IgnoredUntil ?? (object?)IgnoredUntilEvents ?? IgnoredUntilUsers ?? IgnoredUntilDailyEvents) is not null;
 
+    /// <summary>
+    /// When the first event arrived that opened the issue again by itself. Alert rules with conditions wait from here on
+    /// for the first event that meets them. Empty once somebody sets the status.
+    /// </summary>
+    public DateTime? CameBackAt { get; set; }
+
     // Denormalized for full-text search
     [MaxLength(8192)]
     public string? SuggestedEventMessage { get; set; }

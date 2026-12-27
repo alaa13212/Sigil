@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.Projects;
+using Sigil.Domain.Entities;
+using Sigil.Server.Auditing;
 using Sigil.Server.Framework;
 
 namespace Sigil.Server.Controllers.API;
@@ -18,6 +20,7 @@ public class ProjectCorsController(IProjectCorsService projectCorsService) : Sig
         Ok(new ProjectCorsOriginsResponse(await projectCorsService.GetOriginsAsync(projectId)));
 
     [Authorize(Policy = SigilPermissions.CanManageProject)]
+    [Audited(typeof(ProjectConfig), "projectId")]
     [HttpPut]
     public async Task<IActionResult> Set(int projectId, [FromBody] SetCorsOriginsRequest request)
     {

@@ -27,26 +27,26 @@ public sealed record SessionUpdate(
     {
         using var document = JsonDocument.Parse(item.Payload);
         var root = document.RootElement;
-        var attributes = Property(root, "attrs");
+        var attributes = root.Property("attrs");
 
-        string release = Text(attributes, "release") ?? "";
+        string release = attributes.Text("release") ?? "";
         if (release.Length is 0 or > MaxReleaseLength)
             throw new JsonException("The sessions name no usable release.");
 
-        string environment = Text(attributes, "environment") ?? "";
+        string environment = attributes.Text("environment") ?? "";
         if (environment.Length > MaxEnvironmentLength)
             throw new JsonException("The name of the environment is too long.");
 
         List<SessionUpdate> updates = [];
         if (item.Type == EnvelopeItemTypes.Session)
         {
-            string? status = Text(root, "status");
+            string? status = root.Text("status");
             Add(root,
-                started: Property(root, "init").ValueKind == JsonValueKind.True ? 1 : 0,
+                started: root.Property("init").ValueKind == JsonValueKind.True ? 1 : 0,
                 crashed: status == "crashed" ? 1 : 0,
                 unhandled: status == "unhandled" ? 1 : 0);
         }
-        else if (Property(root, "aggregates") is { ValueKind: JsonValueKind.Array } aggregates)
+        else if (root.Property("aggregates") is { ValueKind: JsonValueKind.Array } aggregates)
         {
             foreach (var aggregate in aggregates.EnumerateArray())
             {
@@ -61,46 +61,18 @@ public sealed record SessionUpdate(
         void Add(JsonElement session, long started, long crashed, long unhandled)
         {
             if (started + crashed + unhandled > 0)
-                updates.Add(new SessionUpdate(release, environment, Time(session, "started"), Text(session, "did"), started, crashed, unhandled));
-        }
-    }
-
-    private static JsonElement Property(JsonElement element, string name) =>
-        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) ? value : default;
-
-    /// <summary>Reads text without zero characters, as PostgreSQL refuses them.</summary>
-    private static string? Text(JsonElement element, string name)
-    {
-        var value = Property(element, name);
-        string? text = value.ValueKind switch
-        {
-            JsonValueKind.String => Decode(value).Replace("\0", "").Trim(),
-            JsonValueKind.Number => value.GetRawText(),
-            _ => null,
-        };
-        return string.IsNullOrEmpty(text) ? null : text;
-    }
-
-    private static string Decode(JsonElement value)
-    {
-        try
-        {
-            return value.GetString()!;
-        }
-        catch (InvalidOperationException ex)
-        {
-            throw new JsonException("A text is not valid Unicode.", ex);
+                updates.Add(new SessionUpdate(release, environment, Time(session, "started"), session.Text("did"), started, crashed, unhandled));
         }
     }
 
     private static long Count(JsonElement element, string name) =>
-        Property(element, name) is { ValueKind: JsonValueKind.Number } value && value.TryGetInt32(out int count) ? Math.Max(count, 0) : 0;
+        element.Property(name) is { ValueKind: JsonValueKind.Number } value && value.TryGetInt32(out int count) ? Math.Max(count, 0) : 0;
 
     private static DateTime Time(JsonElement element, string name)
     {
-        var value = Property(element, name);
+        var value = element.Property(name);
         if (value.ValueKind == JsonValueKind.String &&
-            DateTimeOffset.TryParse(Decode(value), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var time))
+            DateTimeOffset.TryParse(value.Decode(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var time))
             return time.UtcDateTime;
 
         // Seconds since 1970, which SDKs may send as well

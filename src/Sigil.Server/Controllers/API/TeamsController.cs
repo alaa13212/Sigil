@@ -6,6 +6,7 @@ using Sigil.Application.Interfaces;
 using Sigil.Application.Models.Teams;
 using Sigil.Domain.Entities;
 using Sigil.Domain.Enums;
+using Sigil.Server.Auditing;
 using Sigil.Server.Authorization;
 using Sigil.Server.Framework;
 
@@ -35,6 +36,7 @@ public class TeamsController(ITeamService teamService, ITeamRoleService teamRole
     }
 
     [AnySignedInUser("Creates a team that the caller then owns.")]
+    [Audited(typeof(Team))]
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateTeamRequest request)
     {
@@ -53,6 +55,7 @@ public class TeamsController(ITeamService teamService, ITeamRoleService teamRole
     }
 
     [Authorize(Policy = SigilPermissions.CanManageTeam)]
+    [Audited(typeof(Team), "teamId=Id")]
     [HttpPut("{teamId:int}")]
     public async Task<IActionResult> Update(int teamId, [FromBody] CreateTeamRequest request)
     {
@@ -68,6 +71,7 @@ public class TeamsController(ITeamService teamService, ITeamRoleService teamRole
     }
 
     [Authorize(Policy = SigilPermissions.CanManageTeam)]
+    [Audited(typeof(Team), "teamId=Id")]
     [HttpDelete("{teamId:int}")]
     public async Task<IActionResult> Delete(int teamId)
     {
@@ -76,6 +80,7 @@ public class TeamsController(ITeamService teamService, ITeamRoleService teamRole
     }
 
     [Authorize(Policy = SigilPermissions.CanManageTeam)]
+    [Audited(typeof(TeamMembership), "teamId")]
     [HttpPost("{teamId:int}/members")]
     public async Task<IActionResult> AddMember(int teamId, [FromBody] AddTeamMemberRequest request)
     {
@@ -86,6 +91,7 @@ public class TeamsController(ITeamService teamService, ITeamRoleService teamRole
     }
 
     [Authorize(Policy = SigilPermissions.CanManageTeam)]
+    [Audited(typeof(TeamMembership), "teamId", "userId")]
     [HttpDelete("{teamId:int}/members/{userId:guid}")]
     public async Task<IActionResult> RemoveMember(int teamId, Guid userId)
     {
@@ -96,6 +102,7 @@ public class TeamsController(ITeamService teamService, ITeamRoleService teamRole
     }
 
     [Authorize(Policy = SigilPermissions.CanManageTeam)]
+    [Audited(typeof(TeamMembership), "teamId", "userId")]
     [HttpPut("{teamId:int}/members/{userId:guid}")]
     public async Task<IActionResult> UpdateMemberRole(int teamId, Guid userId, [FromBody] UpdateMemberRoleRequest request)
     {

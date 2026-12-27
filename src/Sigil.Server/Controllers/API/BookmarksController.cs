@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
+using Sigil.Server.Auditing;
 using Sigil.Server.Authorization;
 using Sigil.Server.Framework;
 
@@ -13,6 +14,7 @@ public class BookmarksController(IBookmarkService bookmarkService) : SigilContro
 {
     [Authorize(Policy = SigilPermissions.CanViewProject)]
     [OwnedByProject(ProjectResource.Issue, "id")]
+    [NotAudited("Issue activity, which the issue shows itself.")]
     [HttpPost("api/issues/{id:int}/bookmark")]
     public async Task<IActionResult> Toggle(int id)
     {

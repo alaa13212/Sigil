@@ -476,7 +476,8 @@ public class MetricsQueryServiceTests(TestDatabaseFixture fixture)
         db.Releases.AddRange(
             new Release { ProjectId = project.Id, RawName = "metrics-release-1.0.0", FirstSeenAt = _now.AddDays(-2), CommitSha = "aaaaaaaaaaaa" },
             new Release { ProjectId = project.Id, RawName = "metrics-release-1.1.0", FirstSeenAt = _now.AddDays(-1), CommitSha = "bbbbbbbbbb" },
-            new Release { ProjectId = project.Id, RawName = "metrics-release-1.2.0", FirstSeenAt = _now, CommitSha = "3f2a9c1e9b8d" });
+            new Release { ProjectId = project.Id, RawName = "metrics-release-1.2.0", FirstSeenAt = _now, CommitSha = "3f2a9c1e9b8d" },
+            new Release { ProjectId = project.Id, RawName = "metrics-release-1.3.0", FirstSeenAt = _now.AddMinutes(1), AwaitsFirstEvent = true });
         await db.SaveChangesAsync();
 
         MetricsSnapshot snapshot = await service.GetSnapshotAsync();

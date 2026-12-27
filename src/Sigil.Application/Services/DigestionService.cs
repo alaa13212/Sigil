@@ -57,9 +57,10 @@ public class DigestionService(
 
         // Track alert signals before mutation
         HashSet<int> newIssueIds = issues.Values.Where(i => i.OccurrenceCount == 0).Select(i => i.Id).ToHashSet();
+        List<int> resolvedInIds = issues.Values.Select(i => i.ResolvedInReleaseId).OfType<int>().Distinct().ToList();
+        Dictionary<int, DateTime> resolvedIn = resolvedInIds.Count > 0 ? await releaseService.GetFirstSeenAsync(resolvedInIds) : [];
         HashSet<int> regressionIssueIds = issues.Values
-            .Where(i => i.Status == IssueStatus.Resolved ||
-                        (i.Status == IssueStatus.ResolvedInFuture && IsReleaseRegression(i, issueGrouping[i.Fingerprint], releases)))
+            .Where(i => IsRegression(i, issueGrouping[i.Fingerprint].Where(e => IsAfterResolving(i, e)).ToList(), releases, resolvedIn))
             .Select(i => i.Id)
             .ToHashSet();
 
@@ -77,11 +78,17 @@ public class DigestionService(
             issue.SuggestedEvent = eventRanker.GetMostRelevantEvent(eventsEntities.Union(issue.SuggestedEvent != null ? [issue.SuggestedEvent] : []));
         }
 
+        List<Issue> regressions = issues.Values.Where(i => regressionIssueIds.Contains(i.Id)).ToList();
+        foreach (Issue issue in regressions)
+            Reopen(issue, issueGrouping[issue.Fingerprint].Where(e => IsAfterResolving(issue, e)).Min(e => e.ReceivedAt));
+
         ApplySystemTags(context, regressionIssueIds, issues, tagValues, now);
 
         List<PriorityChange> priorityChanges = ElevateIssuePriorities(context, regressionIssueIds, issues);
 
         await eventIngestion.SaveEventsAsync();
+        if (regressions.Count > 0)
+            await issueIngestion.CompleteReopeningAsync(regressions);
 
         postDigestionQueue.TryEnqueue(new PostDigestionWork(
             context.ProjectId,
@@ -94,17 +101,32 @@ public class DigestionService(
                 .ToDictionary(e => e.Key, e => new EventIdRange(e.Value.Min(x => x.Id), e.Value.Max(x => x.Id)))));
     }
 
-    private static bool IsReleaseRegression(Issue issue, IEnumerable<ParsedEvent> events, Dictionary<string, Release> releases)
+    private static bool IsRegression(Issue issue, List<ParsedEvent> events, Dictionary<string, Release> releases, Dictionary<int, DateTime> resolvedIn) =>
+        issue.Status is IssueStatus.Resolved or IssueStatus.ResolvedInFuture && events.Any(e => IsOfLaterRelease(issue, e, releases, resolvedIn));
+
+    /// <summary>An event that was still waiting here when the issue was resolved does not open it again.</summary>
+    private static bool IsAfterResolving(Issue issue, ParsedEvent parsedEvent) =>
+        issue.ResolvedAt is not { } resolvedAt || parsedEvent.ReceivedAt >= resolvedAt;
+
+    private static void Reopen(Issue issue, DateTime cameBackAt)
     {
-        // No release recorded when resolved → any event is a regression
-        if (!issue.ResolvedInReleaseId.HasValue) return true;
-        // Any event with a different (or missing) release counts as a regression
-        return events.Any(e =>
-        {
-            if (e.Release == null) return true;
-            return releases.GetValueOrDefault(e.Release)?.Id != issue.ResolvedInReleaseId;
-        });
+        issue.Status = IssueStatus.Open;
+        issue.ResolvedAt = null;
+        issue.ResolvedById = null;
+        issue.ResolvedInReleaseId = null;
+        issue.CameBackAt = cameBackAt;
     }
+
+    /// <summary>
+    /// Whether an event comes from a release after the one in which the issue was resolved for the next. Without such a
+    /// release every event does, and so does an event that does not name its own.
+    /// </summary>
+    private static bool IsOfLaterRelease(Issue issue, ParsedEvent parsedEvent, Dictionary<string, Release> releases, Dictionary<int, DateTime> resolvedIn) =>
+        issue.ResolvedInReleaseId is not { } releaseId
+        || !resolvedIn.TryGetValue(releaseId, out DateTime resolvedInFirstSeen)
+        || parsedEvent.Release is null
+        || !releases.TryGetValue(parsedEvent.Release, out Release? release)
+        || release.Id != releaseId && release.FirstSeenAt > resolvedInFirstSeen;
 
     private static void UpdateIssueWithParsedEvents(IGrouping<string, ParsedEvent> group, Dictionary<string, Dictionary<string, int>> tagValues, Issue issue)
     {

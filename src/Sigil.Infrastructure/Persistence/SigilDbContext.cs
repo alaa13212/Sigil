@@ -49,7 +49,14 @@ internal class SigilDbContext(DbContextOptions<SigilDbContext> options) : Identi
     public DbSet<SourceMap> SourceMaps => Set<SourceMap>();
     public DbSet<IssueTrackerConfig> IssueTrackerConfigs => Set<IssueTrackerConfig>();
     public DbSet<ExternalIssueLink> ExternalIssueLinks => Set<ExternalIssueLink>();
+    public DbSet<EventAttachment> EventAttachments => Set<EventAttachment>();
+    public DbSet<CronMonitor> CronMonitors => Set<CronMonitor>();
+    public DbSet<CronCheckIn> CronCheckIns => Set<CronCheckIn>();
     public DbSet<ApiToken> ApiTokens => Set<ApiToken>();
+    public DbSet<UploadToken> UploadTokens => Set<UploadToken>();
+    public DbSet<DebugFile> DebugFiles => Set<DebugFile>();
+    public DbSet<UploadChunk> UploadChunks => Set<UploadChunk>();
+    public DbSet<AuditLogEntry> AuditLog => Set<AuditLogEntry>();
     public DbSet<IdentityProviderLink> IdentityProviderLinks => Set<IdentityProviderLink>();
     public DbSet<IdentityProviderConnection> IdentityProviderConnections => Set<IdentityProviderConnection>();
     public DbSet<IdentityProviderGroupMapping> IdentityProviderGroupMappings => Set<IdentityProviderGroupMapping>();

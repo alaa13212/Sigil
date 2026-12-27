@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.MergeSets;
+using Sigil.Server.Auditing;
 using Sigil.Server.Authorization;
 using Sigil.Server.Framework;
 
@@ -13,6 +14,7 @@ namespace Sigil.Server.Controllers.API;
 public class MergeSetsController(IMergeSetService mergeSetService) : SigilController
 {
     [Authorize(Policy = SigilPermissions.CanEditIssue)]
+    [NotAudited("Issue activity, which the issue shows itself.")]
     [HttpPost("api/projects/{projectId:int}/merge-sets")]
     public async Task<IActionResult> Create(int projectId, [FromBody] CreateMergeSetRequest request)
     {
@@ -40,6 +42,7 @@ public class MergeSetsController(IMergeSetService mergeSetService) : SigilContro
 
     [Authorize(Policy = SigilPermissions.CanEditIssue)]
     [OwnedByProject(ProjectResource.MergeSet, "id")]
+    [NotAudited("Issue activity, which the issue shows itself.")]
     [HttpPost("api/merge-sets/{id:int}/issues/bulk")]
     public async Task<IActionResult> BulkAddIssues(int id, [FromBody] BulkAddIssuesToMergeSetRequest request)
     {
@@ -59,6 +62,7 @@ public class MergeSetsController(IMergeSetService mergeSetService) : SigilContro
     [Authorize(Policy = SigilPermissions.CanEditIssue)]
     [OwnedByProject(ProjectResource.MergeSet, "id")]
     [OwnedByProject(ProjectResource.Issue, "issueId")]
+    [NotAudited("Issue activity, which the issue shows itself.")]
     [HttpDelete("api/merge-sets/{id:int}/issues/{issueId:int}")]
     public async Task<IActionResult> RemoveIssue(int id, int issueId)
     {
@@ -77,6 +81,7 @@ public class MergeSetsController(IMergeSetService mergeSetService) : SigilContro
 
     [Authorize(Policy = SigilPermissions.CanEditIssue)]
     [OwnedByProject(ProjectResource.MergeSet, "id")]
+    [NotAudited("Issue activity, which the issue shows itself.")]
     [HttpPut("api/merge-sets/{id:int}/primary")]
     public async Task<IActionResult> SetPrimary(int id, [FromBody] SetPrimaryRequest request)
     {

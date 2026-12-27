@@ -63,6 +63,20 @@
                              Saving="@IsSaving(AppConfigKeys.RetentionFailedEnvelopeMaxAgeDays)" Placeholder="7" InputType="number" />
             </div>
         </div>
+
+        <!-- Attachments -->
+        <div class="card bg-base-100">
+            <div class="card-body p-5 space-y-3">
+                <h2 class="font-semibold">Attachments</h2>
+                <p class="text-muted">Files that arrive with events, such as screenshots. They are deleted with their event. Per-project overrides can be set in each project's settings.</p>
+                <ConfigField Label="Max file size (MB)" Description="Larger files are dropped. A request can hold at most 50 MB. Set 0 to store no files"
+                             Value="@Get(AppConfigKeys.AttachmentDefaultMaxFileMegabytes)" OnSave='v => Save(AppConfigKeys.AttachmentDefaultMaxFileMegabytes, v)'
+                             Saving="@IsSaving(AppConfigKeys.AttachmentDefaultMaxFileMegabytes)" Placeholder="20" InputType="number" />
+                <ConfigField Label="Max size of all files per project (MB)" Description="When exceeded, the oldest files are deleted first"
+                             Value="@Get(AppConfigKeys.AttachmentDefaultMaxTotalMegabytes)" OnSave='v => Save(AppConfigKeys.AttachmentDefaultMaxTotalMegabytes, v)'
+                             Saving="@IsSaving(AppConfigKeys.AttachmentDefaultMaxTotalMegabytes)" Placeholder="1024" InputType="number" />
+            </div>
+        </div>
     }
 </div>
 

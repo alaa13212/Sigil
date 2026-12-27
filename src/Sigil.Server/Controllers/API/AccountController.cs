@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.Auth;
+using Sigil.Domain.Entities;
+using Sigil.Server.Auditing;
 using Sigil.Server.Authorization;
 using Sigil.Server.Framework;
 
@@ -13,6 +15,7 @@ namespace Sigil.Server.Controllers.API;
 public class AccountController(IAuthService authService, ICurrentUserService currentUserService, IUserAccessService accessService) : SigilController
 {
     [AllowAnonymous]
+    [NotAudited("Part of signing in.")]
     [HttpPost("login")]
     public async Task<IActionResult> Login([FromBody] LoginRequest request)
     {
@@ -43,6 +46,7 @@ public class AccountController(IAuthService authService, ICurrentUserService cur
 
     [Authorize]
     [AnySignedInUser("Ends the caller's own session.")]
+    [NotAudited("Part of signing in.")]
     [HttpPost("/logout")]
     public async Task<IActionResult> Logout()
     {
@@ -59,6 +63,7 @@ public class AccountController(IAuthService authService, ICurrentUserService cur
     }
 
     [Authorize(Policy = SigilPermissions.CanInviteUsers)]
+    [Audited(typeof(User))]
     [HttpPost("invite")]
     public async Task<IActionResult> Invite([FromBody] InviteRequest request)
     {
@@ -70,6 +75,7 @@ public class AccountController(IAuthService authService, ICurrentUserService cur
     }
 
     [Authorize(Policy = SigilPermissions.CanInviteUsers)]
+    [Audited(typeof(User), "userId=Id")]
     [HttpPut("users/{userId:guid}/admin")]
     public async Task<IActionResult> SetAdmin(Guid userId, [FromBody] SetAdminRequest request)
     {
@@ -78,6 +84,7 @@ public class AccountController(IAuthService authService, ICurrentUserService cur
     }
 
     [AllowAnonymous]
+    [NotAudited("The invitation is recorded.")]
     [HttpPost("activate")]
     public async Task<IActionResult> Activate([FromBody] ActivateRequest request)
     {

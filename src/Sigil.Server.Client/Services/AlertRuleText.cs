@@ -14,6 +14,7 @@ public static class AlertRuleText
         AlertTrigger.NewHighSeverity => "New high-severity issue",
         AlertTrigger.UsersAffected => "Number of users affected",
         AlertTrigger.EventIncrease => "Increase in events",
+        AlertTrigger.MonitorFailure => "Cron job fails",
         _ => trigger.ToString(),
     };
 

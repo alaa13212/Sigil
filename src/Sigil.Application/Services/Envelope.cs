@@ -1,10 +1,20 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Sigil.Application.Services;
 
 /// <summary>One item of an envelope. The payload may be binary.</summary>
-public sealed record EnvelopeItem(string Type, ReadOnlyMemory<byte> Payload);
+public sealed record EnvelopeItem(string Type, ReadOnlyMemory<byte> Payload)
+{
+    /// <summary>Name of an attached file, as the application chose it.</summary>
+    public string? FileName { get; init; }
+
+    public string? ContentType { get; init; }
+
+    /// <summary>What an attached file is, such as <c>event.view_hierarchy</c>. Empty for most.</summary>
+    public string? AttachmentType { get; init; }
+}
 
 /// <summary>What a Sentry SDK sends in one request: a header line, and items that each have a header line and a payload.</summary>
 public sealed record Envelope(ReadOnlyMemory<byte> Header, IReadOnlyList<EnvelopeItem> Items)
@@ -31,10 +41,22 @@ public sealed record Envelope(ReadOnlyMemory<byte> Header, IReadOnlyList<Envelop
 
             var itemHeader = JsonSerializer.Deserialize<ItemHeader>(headerLine.Span, JsonSerializerOptions.Web)
                              ?? throw new JsonException("An item header is not an object.");
-            items.Add(new EnvelopeItem(EnvelopeItemTypes.Normalize(itemHeader.Type), TakePayload(ref bytes, itemHeader.Length)));
+            items.Add(new EnvelopeItem(EnvelopeItemTypes.Normalize(itemHeader.Type), TakePayload(ref bytes, itemHeader.Length))
+            {
+                FileName = itemHeader.FileName,
+                ContentType = itemHeader.ContentType,
+                AttachmentType = itemHeader.AttachmentType,
+            });
         }
 
         return new Envelope(header, items);
+    }
+
+    /// <summary>Id of the event the items belong to, if the header names one.</summary>
+    public string? ReadEventId()
+    {
+        using var document = JsonDocument.Parse(Header);
+        return document.RootElement.Text("event_id") is { } id ? SentryEventId.Normalize(id) : null;
     }
 
     /// <summary>Takes a payload by its declared length, or as one line when it has none or a wrong one.</summary>
@@ -64,5 +86,10 @@ public sealed record Envelope(ReadOnlyMemory<byte> Header, IReadOnlyList<Envelop
         return line.Span.EndsWith("\r"u8) ? line[..^1] : line;
     }
 
-    private sealed record ItemHeader(string? Type, int? Length);
+    private sealed record ItemHeader(
+        string? Type,
+        int? Length,
+        [property: JsonPropertyName("filename")] string? FileName,
+        [property: JsonPropertyName("content_type")] string? ContentType,
+        [property: JsonPropertyName("attachment_type")] string? AttachmentType);
 }

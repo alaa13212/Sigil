@@ -1,4 +1,5 @@
 using Sigil.Domain.Enums;
+using Sigil.Domain.Ingestion;
 
 namespace Sigil.Application.Models.Events;
 
@@ -53,7 +54,8 @@ public record EventDetailResponse(
     List<ExceptionResponse>? Exceptions = null,
     bool HasSourceMaps = false,
     EventRequestResponse? Request = null,
-    List<EventContextResponse>? Contexts = null);
+    List<EventContextResponse>? Contexts = null,
+    List<MissingSymbol>? MissingSymbols = null);
 
 /// <summary>HTTP request the application was serving. Headers that carry credentials have their value hidden.</summary>
 public record EventRequestResponse(

@@ -31,6 +31,13 @@
                 </AuthorizeView>
             </li>
         }
+        @if (Ingestion?.Sdk is { Total: > 0 } sdk)
+        {
+            <li class="@RowClass">
+                <Icon Name="triangle-alert" Class="size-4 text-warning shrink-0" />
+                <span class="mr-auto min-w-0">The SDK dropped @(sdk.Total == 1 ? "1 event" : $"{sdk.Total:N0} events") in the last 24 hours before sending: @SdkReasons(sdk).</span>
+            </li>
+        }
         @if (Recommendations.Count > 0)
         {
             <li class="@RowClass">
@@ -49,6 +56,14 @@
     [Parameter, EditorRequired] public int ProjectId { get; set; }
     [Parameter] public IngestionProblems? Ingestion { get; set; }
     [Parameter] public IReadOnlyList<ProjectRecommendationResponse> Recommendations { get; set; } = [];
+
+    private static string SdkReasons(SdkLosses losses) => string.Join(", ", new (int Count, string Reason)[]
+    {
+        (losses.RateLimited, "held back by the rate limit"),
+        (losses.NotSent, "could not reach the server or were refused"),
+        (losses.Overflow, "more at once than it can send"),
+        (losses.Other, "too large or failed in the SDK"),
+    }.Where(r => r.Count > 0).Select(r => $"{r.Count:N0} {r.Reason}"));
 
     private static string Requests(int count) => count == 1 ? "1 request with events was" : $"{count:N0} requests with events were";
 }

@@ -2,6 +2,7 @@
 @using Sigil.Application.Services
 @using Sigil.Application.Models.Issues
 @using Sigil.Application.Models.Releases
+@using Sigil.Server.Client.Services
 @inject IIssueInboxService InboxService
 
 <section class="panel overflow-hidden mb-5" aria-labelledby="inbox-title">
@@ -39,6 +40,27 @@
                             <span class="text-muted">@drop.ProjectName</span>
                         }
                     </span>
+                </li>
+            }
+        </ul>
+    }
+
+    @if (_inbox is { Monitors: { Count: > 0 } monitors })
+    {
+        <ul class="divide-y divide-line border-b border-line" aria-label="Cron jobs that are failing">
+            @foreach (var monitor in monitors)
+            {
+                <li @key="monitor.Id" class="relative flex items-center gap-2.5 px-4 py-2 hover:bg-base-content/4">
+                    <Icon Name="calendar-clock" Class="size-4 text-error shrink-0" />
+                    <span class="min-w-0 mr-auto">
+                        Cron job <a href="/projects/@monitor.ProjectId/monitors/@monitor.Id" class="stretched-link font-semibold break-all">@monitor.Slug</a>
+                        @CronMonitorText.Problem(monitor.Problem) in @monitor.Environment.
+                        @if (ShowsProject)
+                        {
+                            <span class="text-muted">@monitor.ProjectName</span>
+                        }
+                    </span>
+                    <span class="text-muted max-sm:hidden" title="Failing since">@(DateTime.UtcNow - monitor.Since > TimeSpan.Zero ? "since " : "")<RelativeTime Value="monitor.Since" /></span>
                 </li>
             }
         </ul>

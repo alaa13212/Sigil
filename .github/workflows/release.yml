@@ -45,6 +45,7 @@ jobs:
           body_path: RELEASE_NOTES.md
           files: |
             deploy/docker-compose.yml
+            deploy/docker-compose.symbolicator.yml
             deploy/.env.example
             deploy/install.sh
             cli/*

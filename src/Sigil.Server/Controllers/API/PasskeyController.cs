@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.Auth;
+using Sigil.Domain.Entities;
+using Sigil.Server.Auditing;
 using Sigil.Server.Authorization;
 using Sigil.Server.Framework;
 
@@ -13,6 +15,7 @@ public class PasskeyController(IPasskeyService passkeyService) : SigilController
 {
     [Authorize]
     [AnySignedInUser("Manages the caller's own passkeys.")]
+    [NotAudited("Part of signing in.")]
     [HttpPost("register/options")]
     public async Task<IActionResult> RegisterOptions()
     {
@@ -26,6 +29,7 @@ public class PasskeyController(IPasskeyService passkeyService) : SigilController
 
     [Authorize]
     [AnySignedInUser("Manages the caller's own passkeys.")]
+    [Audited(typeof(UserPasskey), "@user=UserId")]
     [HttpPost("register/complete")]
     public async Task<IActionResult> RegisterComplete([FromBody] PasskeyRegistrationResponse request)
     {
@@ -40,6 +44,7 @@ public class PasskeyController(IPasskeyService passkeyService) : SigilController
     }
 
     [AllowAnonymous]
+    [NotAudited("Part of signing in.")]
     [HttpPost("login/options")]
     public async Task<IActionResult> LoginOptions()
     {
@@ -48,6 +53,7 @@ public class PasskeyController(IPasskeyService passkeyService) : SigilController
     }
 
     [AllowAnonymous]
+    [NotAudited("Part of signing in.")]
     [HttpPost("login/complete")]
     public async Task<IActionResult> LoginComplete([FromBody] PasskeyAssertionResponse request)
     {
@@ -72,6 +78,7 @@ public class PasskeyController(IPasskeyService passkeyService) : SigilController
 
     [Authorize]
     [AnySignedInUser("Manages the caller's own passkeys.")]
+    [Audited(typeof(UserPasskey), "@user=UserId", "id")]
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int id)
     {

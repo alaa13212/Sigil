@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Sigil.Application.Authorization;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.IssueTrackers;
+using Sigil.Server.Auditing;
 using Sigil.Server.Authorization;
 using Sigil.Server.Framework;
 
@@ -21,6 +22,7 @@ public class ExternalIssueLinksController(IIssueTrackerService issueTrackerServi
 
     [Authorize(Policy = SigilPermissions.CanEditIssue)]
     [OwnedByProject(ProjectResource.Issue, "issueId")]
+    [NotAudited("Issue activity, which the issue shows itself.")]
     [HttpPost]
     public async Task<IActionResult> Create(int issueId, [FromBody] CreateExternalIssueLinkRequest request)
     {
@@ -42,6 +44,7 @@ public class ExternalIssueLinksController(IIssueTrackerService issueTrackerServi
 public class ProjectExternalLinksController(IIssueTrackerService issueTrackerService) : SigilController
 {
     [Authorize(Policy = SigilPermissions.CanEditIssue)]
+    [NotAudited("Issue activity, which the issue shows itself.")]
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int projectId, int id)
     {
