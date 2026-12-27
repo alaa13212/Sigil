@@ -6,7 +6,7 @@ crashes of minified, native, mobile and Unity apps, and a log of who changed wha
 **This version deletes all assignees and comments on issues, and that cannot be undone.** See
 [Upgrading](#upgrading) before you apply the migrations.
 
-**2163 → 2579 tests · twelve migrations · one new volume in the compose file.**
+**2163 → 2597 tests · thirteen migrations · one new volume in the compose file.**
 
 ---
 
@@ -33,6 +33,7 @@ Releases show crash-free sessions, crash-free users and adoption, from the sessi
 SDKs already send. A release that crashes clearly more than the one before needs attention.
 
 A release now exists from its first session on, so "resolve in next release" completes earlier.
+An issue resolved that way opens again only with an event of a later release, or of none.
 
 ## Alerts and ignoring
 
@@ -119,7 +120,7 @@ The Docker image is published as `ghcr.io/alaa13212/sigil:0.13.0` and `:latest`.
      sigil-data:
    ```
 
-4. Start the new version, sign in as an administrator, and apply the twelve migrations that
+4. Start the new version, sign in as an administrator, and apply the thirteen migrations that
    Sigil offers.
 
 Sigil now runs on .NET 11, which needs a processor with x86-64-v2, as nearly all since 2009

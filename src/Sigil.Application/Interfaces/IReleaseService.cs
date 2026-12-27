@@ -16,4 +16,7 @@ public interface IReleaseService
     /// resolved in the next release stay so until its first event.
     /// </summary>
     Task<Release> AnnounceReleaseAsync(int projectId, string rawName, DateTime now);
+
+    /// <summary>Returns when each of the releases was first seen, by its id.</summary>
+    Task<Dictionary<int, DateTime>> GetFirstSeenAsync(IReadOnlyCollection<int> releaseIds);
 }

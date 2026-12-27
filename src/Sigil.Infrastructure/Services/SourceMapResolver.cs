@@ -31,7 +31,7 @@ internal class SourceMapResolver(
     /// <summary>Finds the map of the build an event comes from. A new map is found at once, so events can be processed again right after an upload.</summary>
     public Task<SourceMapParser?> FindByDebugIdAsync(int projectId, Guid debugId) =>
         GetAsync($"smap-id:{projectId}:{debugId}", dbContext => dbContext.SourceMaps
-            .Where(s => s.ProjectId == projectId && s.DebugId == debugId).Select(s => s.CompressedMapData).FirstOrDefaultAsync(), keepMiss: false);
+            .Where(s => s.ProjectId == projectId && s.DebugId == debugId).OrderByDescending(s => s.UploadedAt).Select(s => s.CompressedMapData).FirstOrDefaultAsync(), keepMiss: false);
 
     /// <param name="line">Line in the minified file, from 1.</param>
     /// <param name="column">Column in the minified file, from 0.</param>

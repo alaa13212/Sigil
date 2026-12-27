@@ -49,7 +49,7 @@ internal class SuspectCommitService(
 
         var frames = await ReadFramesAsync(first.Id, release.Id, first.Platform);
         var earlier = await dbContext.Releases
-            .Where(r => r.ProjectId == issue.ProjectId && r.Package == release.Package && r.FirstSeenAt < release.FirstSeenAt)
+            .Where(r => r.ProjectId == issue.ProjectId && r.Package == release.Package && !r.AwaitsFirstEvent && r.FirstSeenAt < release.FirstSeenAt)
             .OrderByDescending(r => r.FirstSeenAt)
             .Take(MaxEarlierReleases)
             .ToListAsync();

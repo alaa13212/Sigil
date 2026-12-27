@@ -20,7 +20,7 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261225054154_AddDebugFiles";
+    public override string LastMigrationId => "20261227061556_ShareSourceMapsBetweenReleases";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1836,13 +1836,13 @@ partial class SigilDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.HasIndex("ProjectId", "DebugId")
-                    .IsUnique()
-                    .HasFilter("\"DebugId\" IS NOT NULL");
-
                 b.HasIndex("ReleaseId", "MinifiedFilePath")
                     .IsUnique()
                     .HasFilter("\"DebugId\" IS NULL");
+
+                b.HasIndex("ProjectId", "DebugId", "ReleaseId")
+                    .IsUnique()
+                    .HasFilter("\"DebugId\" IS NOT NULL");
 
                 b.ToTable("SourceMaps");
             });

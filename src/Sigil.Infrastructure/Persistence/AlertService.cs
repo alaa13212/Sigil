@@ -182,7 +182,8 @@ internal class AlertService(
 
     public async Task EvaluateMonitorAsync(CronMonitor monitor, CronCheckIn failure)
     {
-        monitor.Project ??= await dbContext.Projects.AsNoTracking().FirstAsync(p => p.Id == monitor.ProjectId);
+        // Tracked like the monitor may be: an untracked project would be saved with it, over changes made in the meantime
+        monitor.Project ??= await dbContext.Projects.AsTracking().FirstAsync(p => p.Id == monitor.ProjectId);
         var url = $"{GetBaseUrl()}/projects/{monitor.ProjectId}/monitors/{monitor.Id}";
         foreach (var rule in await GetEnabledRulesAsync(monitor.ProjectId, AlertTrigger.MonitorFailure))
         {

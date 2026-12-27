@@ -37,6 +37,8 @@ internal class CronMonitorTracker(SigilDbContext dbContext, IDateTime dateTime, 
             checkIn.CheckInId = update.CheckInId ?? Guid.NewGuid();
         }
 
+        // One run fails only once, also when it ends with an error after it took too long
+        var countedAsFailed = HasFailed(checkIn.Status) && HasFailed(update.Status);
         checkIn.Status = update.Status;
         checkIn.Release = update.Release ?? checkIn.Release;
         monitor.LastCheckInAt = receivedAt;
@@ -46,7 +48,7 @@ internal class CronMonitorTracker(SigilDbContext dbContext, IDateTime dateTime, 
             checkIn.DurationSeconds = update.DurationSeconds ?? Math.Max(0, (receivedAt - checkIn.StartedAt).TotalSeconds);
         }
 
-        var failed = ApplyResult(monitor, checkIn);
+        var failed = !countedAsFailed && ApplyResult(monitor, checkIn);
         await dbContext.SaveChangesAsync();
         if (failed) await alerts.EvaluateMonitorAsync(monitor, checkIn);
     }
@@ -160,6 +162,9 @@ internal class CronMonitorTracker(SigilDbContext dbContext, IDateTime dateTime, 
             {
                 latest.StartedAt = startedAt;
                 latest.IsLate = true;
+                // It counted as failed for not starting, and now its result counts
+                latest.Status = CheckInStatus.InProgress;
+                monitor.FailuresInARow = Math.Max(0, monitor.FailuresInARow - 1);
                 if (monitor.ScheduleType == CronScheduleType.Interval)
                     monitor.NextExpectedAt = Next(monitor, startedAt);
                 return latest;
@@ -179,6 +184,8 @@ internal class CronMonitorTracker(SigilDbContext dbContext, IDateTime dateTime, 
         monitor.NextExpectedAt = Next(monitor, monitor.ScheduleType == CronScheduleType.Crontab && isNextRun && next > startedAt ? next.Value : startedAt);
         return checkIn;
     }
+
+    private static bool HasFailed(CheckInStatus status) => status is not (CheckInStatus.InProgress or CheckInStatus.Ok);
 
     /// <summary>Counts how a run ended, and returns whether it is one to alert about.</summary>
     private static bool ApplyResult(CronMonitor monitor, CronCheckIn checkIn)

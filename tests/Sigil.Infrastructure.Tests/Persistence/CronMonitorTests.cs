@@ -165,6 +165,27 @@ public class CronMonitorTests(TestDatabaseFixture fixture)
         (await RunAsync(CheckInStatus.Ok)).Should().Be(CronMonitorStatus.Ok);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARunThatFailsAfterItWasOverdue_CountsOnce(bool starts)
+    {
+        var scene = await ArrangeAsync();
+        var run = Guid.NewGuid();
+        await scene.ReportAsync(starts ? CheckInStatus.InProgress : CheckInStatus.Ok, starts ? run : null, Hourly with { FailureThreshold = 2 });
+        scene.Time = Now.AddMinutes(starts ? 11 : 66);
+        await scene.CheckAsync();
+        (await scene.MonitorAsync()).FailuresInARow.Should().Be(1);
+
+        scene.Time = scene.Time.AddMinutes(2);
+        if (!starts) await scene.ReportAsync(CheckInStatus.InProgress, run);
+        await scene.ReportAsync(CheckInStatus.Error, run);
+
+        (await scene.RunsAsync()).Last().Should().Be(CheckInStatus.Error);
+        (await scene.MonitorAsync()).FailuresInARow.Should().Be(1);
+        scene.Alerts.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task ReportsLostWhileTheServerWasDown_AreNotMissed()
     {
@@ -267,4 +288,35 @@ public class CronMonitorTests(TestDatabaseFixture fixture)
     public void Next_ReadsACrontab(string schedule, string? timeZone, string? expected) =>
         CronSchedule.Next(CronScheduleType.Crontab, schedule, timeZone, Now)
             .Should().Be(expected is null ? null : DateTime.Parse(expected, null, System.Globalization.DateTimeStyles.AdjustToUniversal));
+
+    [Fact]
+    public async Task Alert_KeepsChangesMadeToTheProjectWhileItIsSent()
+    {
+        var scene = await ArrangeAsync();
+        await scene.ReportAsync(CheckInStatus.Error);
+        await using var ctx = TestHelper.CreateContext(fixture.ConnectionString);
+        var channel = await TestHelper.CreateAlertChannelAsync(ctx);
+        var rule = await TestHelper.CreateAlertRuleAsync(ctx, scene.ProjectId, channel.Id);
+        rule.Trigger = AlertTrigger.MonitorFailure;
+        await ctx.SaveChangesAsync();
+        ctx.ChangeTracker.Clear();
+        var monitor = await ctx.CronMonitors.AsTracking().Include(m => m.CheckIns).SingleAsync(m => m.ProjectId == scene.ProjectId);
+        string key = Guid.NewGuid().ToString("N");
+        var sender = Substitute.For<IAlertSender>();
+        sender.Channel.Returns(AlertChannelType.Webhook);
+        sender.SendAsync(Arg.Any<AlertRule>(), Arg.Any<CronMonitor>(), Arg.Any<CronCheckIn>(), Arg.Any<string>()).Returns(_ =>
+        {
+            using var other = TestHelper.CreateContext(fixture.ConnectionString);
+            other.Projects.Where(p => p.Id == scene.ProjectId).ExecuteUpdate(s => s.SetProperty(p => p.ApiKey, key));
+            return true;
+        });
+        var clock = Substitute.For<IDateTime>();
+        clock.UtcNow.Returns(Now);
+
+        await new AlertService(ctx, clock, [sender], Substitute.For<IAppConfigService>()).EvaluateMonitorAsync(monitor, monitor.CheckIns.Single());
+
+        await sender.ReceivedWithAnyArgs(1).SendAsync(default!, default(CronMonitor)!, default!, default!);
+        await using var verify = TestHelper.CreateContext(fixture.ConnectionString);
+        (await verify.Projects.SingleAsync(p => p.Id == scene.ProjectId)).ApiKey.Should().Be(key);
+    }
 }

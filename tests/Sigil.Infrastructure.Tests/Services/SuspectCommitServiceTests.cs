@@ -40,6 +40,21 @@ public class SuspectCommitServiceTests(TestDatabaseFixture fixture)
     }
 
     [Fact]
+    public async Task Find_SkipsAReleaseThatNothingEverRan()
+    {
+        await using var ctx = TestHelper.CreateContext(fixture.ConnectionString);
+        var (issue, _) = await CreateAsync(ctx, "/build/src/Cart.cs");
+        var announced = await TestHelper.CreateReleaseAsync(ctx, issue.ProjectId, "shop@1.0.5", firstSeen: Start.AddDays(4));
+        (announced.Package, announced.AwaitsFirstEvent) = ("shop", true);
+        await ctx.SaveChangesAsync();
+        _host.GetChangesAsync(Arg.Any<ResolvedRepository>(), "1.0.5", "1.1.0").Returns(new RepositoryChanges(["README.md"], new HashSet<string> { "new9" }));
+        Changes(["src/Cart.cs"], ["new1"]);
+        CommitsOf("src/Cart.cs", "new1");
+
+        (await Service(ctx).FindAsync(issue.Id)).FromRelease.Should().Be("shop@1.0.0");
+    }
+
+    [Fact]
     public async Task Find_FollowsTheSourceMap()
     {
         await using var ctx = TestHelper.CreateContext(fixture.ConnectionString);

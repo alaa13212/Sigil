@@ -1,5 +1,6 @@
 using System.Reflection;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Sigil.Application.Interfaces;
@@ -119,7 +120,9 @@ public class IssueTrackerSyncWorkerTests(TestDatabaseFixture fixture)
         var project = await TestHelper.CreateProjectAsync(ctx);
         var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
         var lastSync = new DateTime(2026, 4, 1, 11, 0, 0, DateTimeKind.Utc);
-        issue.CameBackAt = lastSync.AddMinutes(sinceLastSync ? 1 : -1);
+        // The event arrived before the last sync, but may have waited in the queue
+        issue.CameBackAt = lastSync.AddMinutes(-2);
+        ctx.IssueActivities.Add(new IssueActivity { IssueId = issue.Id, Action = IssueActivityAction.Unresolved, Timestamp = lastSync.AddMinutes(sinceLastSync ? 1 : -1) });
         await ctx.SaveChangesAsync();
         await CreateConfigAsync(ctx, project.Id, twoWaySync: twoWaySync);
         var ticket = Guid.NewGuid().ToString("N");
@@ -351,5 +354,29 @@ public class IssueTrackerSyncWorkerTests(TestDatabaseFixture fixture)
         await using var verify = Ctx();
         var link = verify.ExternalIssueLinks.First(l => l.IssueId == issue.Id);
         link.LastSyncedAt.Should().Be(new DateTime(2026, 4, 1, 12, 0, 0, DateTimeKind.Utc));
+    }
+
+    [Fact]
+    public async Task SyncAll_KeepsWhatHappensToTheIssueInTheMeantime()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var issue = await TestHelper.CreateIssueAsync(ctx, project.Id);
+        await CreateConfigAsync(ctx, project.Id);
+        string ticket = Guid.NewGuid().ToString("N");
+        await CreateLinkAsync(ctx, issue.Id, externalId: ticket);
+        var client = MockClient("open", isCompleted: false);
+        client.GetStatusAsync(Arg.Any<TrackerConfig>(), ticket).Returns(_ =>
+        {
+            using var other = Ctx();
+            other.Issues.Where(i => i.Id == issue.Id).ExecuteUpdate(s => s.SetProperty(i => i.OccurrenceCount, 77));
+            return new ExternalIssueStatus(ticket, "in progress", false);
+        });
+
+        await InvokeSyncAllAsync(CreateWorker(client));
+
+        await using var verify = Ctx();
+        verify.Issues.Single(i => i.Id == issue.Id).OccurrenceCount.Should().Be(77);
+        verify.ExternalIssueLinks.Single(l => l.IssueId == issue.Id).ExternalStatus.Should().Be("in progress");
     }
 }

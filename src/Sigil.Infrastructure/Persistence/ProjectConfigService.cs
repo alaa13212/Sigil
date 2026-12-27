@@ -12,7 +12,7 @@ internal class ProjectConfigService(IServiceProvider serviceProvider) : IProject
 {
     private readonly ConcurrentDictionary<int, Dictionary<string, string?>> _store = new();
     private readonly ConcurrentDictionary<int, IReadOnlyList<string>> _corsOrigins = new();
-    private readonly ConcurrentDictionary<int, EventScrubber> _scrubbers = new();
+    private readonly ConcurrentDictionary<int, (string Settings, EventScrubber Scrubber)> _scrubbers = new();
 
     public Task InitializeAsync() => LoadAsync();
     
@@ -64,7 +64,12 @@ internal class ProjectConfigService(IServiceProvider serviceProvider) : IProject
     {
         if (Get(projectId, ProjectConfigKeys.Scrubbing) is not { } settings) return EventScrubber.Default;
 
-        return _scrubbers.GetOrAdd(projectId, static (_, value) => new EventScrubber(ProjectScrubbingService.Parse(value)), settings);
+        // The settings may change while this runs, so a scrubber is good only for the settings it was made from
+        if (_scrubbers.TryGetValue(projectId, out var cached) && cached.Settings == settings) return cached.Scrubber;
+
+        var scrubber = new EventScrubber(ProjectScrubbingService.Parse(settings));
+        _scrubbers[projectId] = (settings, scrubber);
+        return scrubber;
     }
 
     public IReadOnlyList<string> AllowedCorsOrigins(int projectId)

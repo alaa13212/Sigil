@@ -50,14 +50,14 @@ internal partial class ReleaseService(SigilDbContext dbContext, IReleaseCache re
 
         if (created.Count > 0)
         {
-            // A new release has shipped — auto-transition "resolved in next release" issues to Resolved
+            // A new release has shipped — auto-transition "resolved in next release" issues to Resolved.
+            // They keep the release, as events of clients that did not update yet do not open them again.
             var newReleaseIds = fromDb.Where(r => created.Contains(r.RawName)).Select(r => r.Id).ToList();
             await dbContext.Issues
                 .Where(i => i.ProjectId == projectId &&
                             i.Status == IssueStatus.ResolvedInFuture &&
                             (i.ResolvedInReleaseId == null || !newReleaseIds.Contains(i.ResolvedInReleaseId.Value)))
-                .ExecuteUpdateAsync(s => s.SetProperty(i => i.Status, IssueStatus.Resolved)
-                                          .SetProperty(i => i.ResolvedInReleaseId, (int?)null));
+                .ExecuteUpdateAsync(s => s.SetProperty(i => i.Status, IssueStatus.Resolved));
         }
 
         foreach (Release release in fromDb)
@@ -72,6 +72,9 @@ internal partial class ReleaseService(SigilDbContext dbContext, IReleaseCache re
         await TryCreateAsync(projectId, rawName, now, awaitsFirstEvent: true);
         return (await FindAsync(projectId, [rawName])).Single();
     }
+
+    public Task<Dictionary<int, DateTime>> GetFirstSeenAsync(IReadOnlyCollection<int> releaseIds) =>
+        dbContext.Releases.Where(r => releaseIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, r => r.FirstSeenAt);
 
     private Task<List<Release>> FindAsync(int projectId, List<string> rawNames) =>
         dbContext.Releases.AsNoTracking().Where(r => r.ProjectId == projectId && rawNames.Contains(r.RawName)).ToListAsync();

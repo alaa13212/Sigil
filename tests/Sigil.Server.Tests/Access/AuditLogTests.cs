@@ -53,6 +53,16 @@ public class AuditLogTests(SigilHost host)
     }
 
     [Fact]
+    public async Task UploadToken_IsRecordedByItsName()
+    {
+        int projectId = await ProjectAsync();
+
+        await SendAsync(host.Client(Caller.TeamAdmin), HttpMethod.Post, $"api/projects/{projectId}/upload-tokens", new { name = "Release pipeline" });
+
+        (await EntriesAsync(e => e.ProjectId == projectId)).Should().ContainSingle().Which.SubjectName.Should().Be("Release pipeline");
+    }
+
+    [Fact]
     public async Task ChannelWithASecretAddress_IsRecordedWithoutIt()
     {
         string name = $"Channel {Guid.NewGuid():N}";

@@ -11,11 +11,15 @@ internal sealed class EventTraces
     private const string Readable = "stacktrace";
     private const string Original = "raw_stacktrace";
     private static readonly string[] NameFields = ["type", "module"];
+    private static readonly string[] KnownFields = ["function", "lineno", "context_line"];
 
     /// <summary>Marks an event whose stack trace is in a file with the memory of the process.</summary>
     public const string MinidumpMechanism = "minidump";
 
     private readonly List<JsonObject> _holders;
+
+    /// <summary>What was readable when the event was processed before.</summary>
+    private readonly List<(JsonObject Holder, string Field, JsonNode Value)> _earlier = [];
 
     public EventTraces(JsonObject @event)
     {
@@ -24,6 +28,7 @@ internal sealed class EventTraces
         foreach (var holder in _holders.Where(h => h[Original] is JsonObject))
         {
             var original = holder[Original];
+            if (holder[Readable] is { } readable) _earlier.Add((holder, Readable, readable));
             holder.Remove(Original);
             holder[Readable] = original;
             Changed = true;
@@ -33,6 +38,7 @@ internal sealed class EventTraces
         {
             foreach (string field in NameFields.Where(f => holder["raw_" + f] is not null))
             {
+                if (holder[field] is { } readable) _earlier.Add((holder, field, readable));
                 holder[field] = holder["raw_" + field]!.DeepClone();
                 holder.Remove("raw_" + field);
                 Changed = true;
@@ -89,6 +95,29 @@ internal sealed class EventTraces
             Changed = true;
         }
     }
+
+    /// <summary>
+    /// Puts back what was readable before and is less so now, because a file was deleted since or Symbolicator does not answer.
+    /// </summary>
+    /// <param name="filesAreMissing">Whether files were not found, so a stack trace can be readable only in part.</param>
+    public void KeepReadable(bool filesAreMissing)
+    {
+        foreach (var (holder, field, value) in _earlier)
+        {
+            if (holder["raw_" + field] is null)
+                holder["raw_" + field] = holder[field]?.DeepClone();
+            else if (!filesAreMissing || field != Readable || Readability(value) <= Readability(holder[field]))
+                continue;
+
+            holder[field] = value;
+        }
+    }
+
+    /// <summary>Counts what is known about the frames of a stack trace, to compare two versions of it.</summary>
+    public static int Readability(JsonNode? stackTrace) =>
+        stackTrace is JsonObject trace && trace["frames"] is JsonArray frames
+            ? frames.OfType<JsonObject>().Sum(f => KnownFields.Count(name => f[name] is not null))
+            : 0;
 
     /// <summary>Tells that something else than a stack trace was changed.</summary>
     public void MarkChanged() => Changed = true;

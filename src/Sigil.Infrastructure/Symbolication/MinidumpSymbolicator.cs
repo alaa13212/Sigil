@@ -41,6 +41,10 @@ internal class MinidumpSymbolicator(SymbolicatorClient symbolicator, SigilDbCont
             exception["stacktrace"] = ToStackTrace(crashed);
         }
 
+        // A file that was there the last time may be deleted by now
+        var missing = NativeFrames.MissingOf(answer);
+        if (missing.Count > 0 && traces.Holders.Any(h => EventTraces.Readability(h["stacktrace"]) > EventTraces.Readability(exception["stacktrace"]) && IsCrash(h))) return missing;
+
         traces.Event["exception"] = new JsonObject { ["values"] = new JsonArray(exception) };
         traces.Event["threads"] = new JsonObject { ["values"] = new JsonArray([.. threads.Where(t => t != crashed).Select(ToThread)]) };
         traces.Event["debug_meta"] = new JsonObject { ["images"] = answer["modules"]?.DeepClone() ?? new JsonArray() };
@@ -52,8 +56,11 @@ internal class MinidumpSymbolicator(SymbolicatorClient symbolicator, SigilDbCont
 
         AddContexts(traces.Event, answer["system_info"] as JsonObject);
         traces.MarkChanged();
-        return NativeFrames.MissingOf(answer);
+        return missing;
     }
+
+    private static bool IsCrash(JsonObject holder) =>
+        holder["mechanism"] is JsonObject mechanism && EventTraces.Text(mechanism, "type") == EventTraces.MinidumpMechanism;
 
     private async Task<byte[]?> FindAsync(int projectId, string eventId, DateTime deadline, CancellationToken ct)
     {

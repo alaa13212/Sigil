@@ -244,4 +244,73 @@ public class SymbolicatorTests(TestDatabaseFixture fixture)
         (await Create(ctx, url: null).SymbolicateAsync(1, NativeEvent)).Should().BeEquivalentTo(new SymbolicatedEvent(NativeEvent, []));
         _service.Requests.Should().BeEmpty();
     }
+
+    private const string ReadableAnswer = """
+        {"status":"completed","stacktraces":[{"frames":[
+          {"status":"symbolicated","original_index":0,"package":"/app/shop","function":"sell","filename":"cart.cpp","lineno":10},
+          {"status":"symbolicated","original_index":1,"package":"/app/shop","function":"main","filename":"cart.cpp","lineno":15}]}],"modules":[]}
+        """;
+
+    [Theory]
+    [InlineData(null)] // Symbolicator is down
+    [InlineData("""{"status":"completed","stacktraces":[],"modules":[]}""")]
+    [InlineData("""
+        {"status":"completed","stacktraces":[{"frames":[{"status":"missing","original_index":0,"package":"/app/shop"},{"status":"missing","original_index":1,"package":"/app/shop"}]}],
+         "modules":[{"debug_status":"missing","code_file":"/app/shop","debug_id":"1"}]}
+        """)] // the file was deleted
+    public async Task ReadableEvent_StaysReadable_WhenItIsProcessedAgain(string? answer)
+    {
+        await using var ctx = Ctx();
+        Answer(ReadableAnswer);
+        string readable = (await Create(ctx).SymbolicateAsync(1, NativeEvent)).Json;
+
+        if (answer is not null) Answer(answer);
+        var again = await Create(ctx).SymbolicateAsync(1, readable);
+
+        Frames(again.Json).Should().Equal(Frames(readable)).And.Contain("sell cart.cpp:10 true");
+        Exception(again.Json)["raw_stacktrace"]!["frames"]!.AsArray().Should().HaveCount(4, "the original is still needed");
+        Answer(ReadableAnswer.Replace("sell", "sold"));
+        Frames((await Create(ctx).SymbolicateAsync(1, again.Json)).Json).Should().Contain("sold cart.cpp:10 true");
+    }
+
+    [Fact]
+    public async Task ReadableNames_StayWhenSymbolicatorIsDown()
+    {
+        await using var ctx = Ctx();
+        string json = $$$"""
+            {"platform":"java","exception":{"values":[{"type":"EmptyCartException","raw_type":"a","module":"com.shop","raw_module":"x",
+              "stacktrace":{"frames":[{"function":"charge","module":"com.shop.Checkout"}]},"raw_stacktrace":{"frames":[{"function":"b","module":"x.b"}]}}]},
+             "debug_meta":{"images":[{"type":"proguard","uuid":"{{{Guid.NewGuid()}}}"}]}}
+            """;
+
+        var result = await Create(ctx).SymbolicateAsync(1, json);
+
+        JsonNode.DeepEquals(JsonNode.Parse(result.Json), JsonNode.Parse(json)).Should().BeTrue();
+        result.Missing.Should().ContainSingle().Which.Kind.Should().Be(SymbolKind.Service);
+    }
+
+    [Fact]
+    public async Task ReadableMinidump_StaysReadable_WhenItsFileWasDeleted()
+    {
+        await using var ctx = Ctx();
+        int projectId = (await TestHelper.CreateProjectAsync(ctx)).Id;
+        string eventId = Guid.NewGuid().ToString("N");
+        ctx.EventAttachments.Add(new EventAttachment { ProjectId = projectId, EventId = eventId, Kind = AttachmentKind.Minidump, Name = "a.dmp", StorageKey = eventId, ReceivedAt = _now });
+        await ctx.SaveChangesAsync();
+        var storage = Substitute.For<IFileStorage>();
+        storage.OpenAsync(eventId, Arg.Any<CancellationToken>()).Returns(_ => new MemoryStream("MDMP"u8.ToArray()));
+        Answer("""{"status":"completed","crash_reason":"SIGSEGV","stacktraces":[{"thread_id":2,"is_requesting":true,"frames":[{"status":"symbolicated","package":"/app/shop","function":"sell","lineno":3}]}],"modules":[]}""");
+        string readable = (await Create(ctx, storage: storage).SymbolicateAsync(projectId,
+            $$$"""{"event_id":"{{{eventId}}}","exception":{"values":[{"type":"Minidump","mechanism":{"type":"minidump"}}]}}""")).Json;
+
+        Answer("""
+            {"status":"completed","crash_reason":"SIGSEGV","stacktraces":[{"thread_id":2,"is_requesting":true,"frames":[{"status":"missing","package":"/app/shop"}]}],
+             "modules":[{"debug_status":"missing","code_file":"/app/shop","debug_id":"1"}]}
+            """);
+        var again = await Create(ctx, storage: storage).SymbolicateAsync(projectId, readable);
+
+        again.Json.Should().Be(readable);
+        Frames(again.Json).Should().Equal("sell shop:3 true");
+        again.Missing.Should().ContainSingle();
+    }
 }

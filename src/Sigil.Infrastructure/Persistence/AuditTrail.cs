@@ -234,6 +234,7 @@ internal partial class AuditTrail(IServiceScopeFactory scopes, IDateTime dateTim
             AlertChannel c => c.Name,
             SourceCodeProvider p => p.Name,
             ApiToken t => t.Name,
+            UploadToken t => t.Name,
             IdentityProviderConnection c => c.DisplayName ?? c.Name,
             IdentityProviderGroupMapping m => m.GroupName,
             AppConfig c => c.Key,

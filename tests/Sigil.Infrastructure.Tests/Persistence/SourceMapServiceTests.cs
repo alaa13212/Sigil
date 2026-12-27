@@ -1,8 +1,10 @@
+using System.IO.Compression;
 using System.Text;
 using Sigil.Application.Interfaces;
 using Sigil.Infrastructure.Persistence;
 using Sigil.Infrastructure.Services;
 using Sigil.Infrastructure.Tests.Fixtures;
+using Sigil.Infrastructure.Uploads;
 
 namespace Sigil.Infrastructure.Tests.Persistence;
 
@@ -189,5 +191,41 @@ public class SourceMapServiceTests(TestDatabaseFixture fixture)
         var project = await TestHelper.CreateProjectAsync(ctx);
         var release = await TestHelper.CreateReleaseAsync(ctx, project.Id, UniqueRelease());
         (await CreateService(ctx).HasSourceMapsAsync(release.Id)).Should().BeFalse();
+    }
+
+    // ── Archives ──────────────────────────────────────────────────────────────
+
+    private static SourceMapBundle.Map Archived(Guid? debugId, string path = "~/vendor.js")
+    {
+        var zip = new ZipArchive(new MemoryStream(), ZipArchiveMode.Update);
+        var entry = zip.CreateEntry("a.map");
+        using (var stream = entry.Open()) MapStream().CopyTo(stream);
+        return new SourceMapBundle.Map(path, debugId, entry);
+    }
+
+    [Fact]
+    public async Task StoreBundle_FileThatDidNotChange_BelongsToBothReleases()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+        var (a, b, id) = (UniqueRelease(), UniqueRelease(), Guid.NewGuid());
+        var service = CreateService(ctx);
+
+        foreach (string? release in new[] { a, b, b, null, null })
+            (await service.StoreBundleAsync(project.Id, release, [Archived(id)], default)).Should().Be(1);
+
+        (await service.ListByReleaseNameAsync(project.Id, a)).Should().ContainSingle();
+        (await service.ListByReleaseNameAsync(project.Id, b)).Should().ContainSingle();
+        (await service.ListWithoutReleaseAsync(project.Id)).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task StoreBundle_WithNothingToFindTheMapsBy_IsRefused()
+    {
+        await using var ctx = Ctx();
+        var project = await TestHelper.CreateProjectAsync(ctx);
+
+        await FluentActions.Awaiting(() => CreateService(ctx).StoreBundleAsync(project.Id, null, [Archived(null)], default))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("*sourcemaps inject*");
     }
 }

@@ -4,6 +4,8 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Sigil.Application.Interfaces;
 using Sigil.Application.Models.IssueTrackers;
+using Sigil.Domain.Entities;
+using Sigil.Domain.Enums;
 using Sigil.Infrastructure.Persistence;
 using Sigil.Infrastructure.Services;
 
@@ -48,13 +50,16 @@ internal class IssueTrackerSyncWorker(
         var tokenEncryption = scope.ServiceProvider.GetRequiredService<TokenEncryptionService>();
         var clients = scope.ServiceProvider.GetRequiredService<IEnumerable<IIssueTrackerClient>>();
 
+        // Taken before the issues are read, so what happens to them during the sync counts as later
+        var startedAt = dateTime.UtcNow;
+
         // Without two-way sync only the shown status is refreshed, which nobody looks up for a closed issue
-        var links = await dbContext.ExternalIssueLinks
+        var links = await dbContext.ExternalIssueLinks.AsTracking()
             .Include(l => l.Issue)
             .Where(l => dbContext.IssueTrackerConfigs
                 .Any(c => c.ProjectId == l.Issue!.ProjectId &&
                           c.TrackerType == l.TrackerType &&
-                          (c.TwoWaySync || l.Issue.Status == Domain.Enums.IssueStatus.Open) &&
+                          (c.TwoWaySync || l.Issue.Status == IssueStatus.Open) &&
                           c.Enabled))
             .ToListAsync(ct);
 
@@ -80,8 +85,8 @@ internal class IssueTrackerSyncWorker(
 
                 // An issue that opens again by itself is not dealt with, so its ticket stays open
                 var ignoredTemporarily = link.Issue is { IsIgnoredTemporarily: true };
-                var closedInSigil = !ignoredTemporarily && link.Issue?.Status is Domain.Enums.IssueStatus.Resolved
-                    or Domain.Enums.IssueStatus.Ignored;
+                var closedInSigil = !ignoredTemporarily && link.Issue?.Status is IssueStatus.Resolved
+                    or IssueStatus.Ignored;
 
                 // Sigil → external: if Sigil issue is closed but external is still open, close it
                 if (config.TwoWaySync && closedInSigil && !status.IsCompleted)
@@ -94,7 +99,7 @@ internal class IssueTrackerSyncWorker(
                 // An issue that came back needs its ticket again. A ticket that was closed only now settles the issue below.
                 // Tickets that were already closed at the last sync stay closed, unless the issue came back since then.
                 if (config.TwoWaySync && status.IsCompleted && link.ExternalStatus == status.Status
-                    && link.Issue is { Status: Domain.Enums.IssueStatus.Open } && link.Issue.CameBackAt > link.LastSyncedAt)
+                    && link.Issue is { Status: IssueStatus.Open, CameBackAt: not null } && await WasOpenedSinceAsync(dbContext, link, ct))
                 {
                     if (!await client.ReopenIssueAsync(trackerConfig, link.ExternalId))
                     {
@@ -109,20 +114,18 @@ internal class IssueTrackerSyncWorker(
                 // External → Sigil: if external was closed and Sigil issue is still open or will be again, resolve it
                 var changed = link.ExternalStatus != status.Status;
                 link.ExternalStatus = status.Status;
-                link.LastSyncedAt = dateTime.UtcNow;
+                link.LastSyncedAt = startedAt;
 
                 if (config.TwoWaySync && changed && status.IsCompleted && link.Issue is not null
-                    && (ignoredTemporarily || link.Issue.Status == Domain.Enums.IssueStatus.Open))
+                    && (ignoredTemporarily || link.Issue.Status == IssueStatus.Open))
                 {
                     link.Issue.ClearIgnore();
-                    link.Issue.Status = Domain.Enums.IssueStatus.Resolved;
+                    link.Issue.Status = IssueStatus.Resolved;
                     link.Issue.ResolvedAt = dateTime.UtcNow;
+                    link.Issue.ResolvedInReleaseId = null;
                     link.Issue.CameBackAt = null;
-                    dbContext.Issues.Update(link.Issue);
                     resolved = true;
                 }
-
-                dbContext.ExternalIssueLinks.Update(link);
             }
             catch (Exception ex)
             {
@@ -137,4 +140,10 @@ internal class IssueTrackerSyncWorker(
         if (resolved)
             scope.ServiceProvider.GetRequiredService<IIssueCache>().InvalidateAll();
     }
+
+    /// <summary>
+    /// Goes by when the issue was opened. The event that opened it may have arrived before the last sync and waited in the queue.
+    /// </summary>
+    private static Task<bool> WasOpenedSinceAsync(SigilDbContext dbContext, ExternalIssueLink link, CancellationToken ct) =>
+        dbContext.IssueActivities.AnyAsync(a => a.IssueId == link.IssueId && a.Action == IssueActivityAction.Unresolved && a.Timestamp > link.LastSyncedAt, ct);
 }

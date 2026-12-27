@@ -50,6 +50,7 @@ internal class EventSymbolicator(IEnumerable<IStackTraceSymbolicator> symbolicat
             }
         }
 
+        traces.KeepReadable(missing.Count > 0);
         return new SymbolicatedEvent(traces.Changed ? traces.Event.ToJsonString(Compact) : json, [.. missing.Distinct()]);
     }
 }

@@ -72,16 +72,23 @@ internal class SourceMapService(SigilDbContext dbContext, ICompressionService co
         return new SourceMapUploadResult(sourceMap.Id, sourceMap.MinifiedFilePath, sourceMap.OriginalSize);
     }
 
-    /// <summary>Stores the maps of an archive. A map with a debug ID that is already here is the same file.</summary>
-    /// <returns>How many maps the archive had.</returns>
+    /// <summary>
+    /// Stores the maps of an archive. A map with a debug ID that the release already has is the same file. Other releases
+    /// keep theirs, as their events may name only the path.
+    /// </summary>
+    /// <returns>How many maps were stored.</returns>
     /// <exception cref="InvalidOperationException">One of them cannot be used. None is stored then.</exception>
     public async Task<int> StoreBundleAsync(int projectId, string? releaseName, IReadOnlyList<SourceMapBundle.Map> maps, CancellationToken ct)
     {
         int? releaseId = releaseName is null ? null : (await GetOrCreateReleaseAsync(projectId, releaseName)).Id;
 
+        var usable = maps.Where(m => m.DebugId is not null || releaseId is not null).DistinctBy(m => m.DebugId?.ToString() ?? m.MinifiedPath).ToList();
+        if (usable.Count == 0 && maps.Count > 0)
+            throw new InvalidOperationException("No event could be matched to these source maps. Run 'sentry-cli sourcemaps inject' before the upload, or name the release.");
+
         await using var transaction = await dbContext.Database.BeginTransactionAsync(ct);
         long total = 0;
-        foreach (var map in maps.Where(m => m.DebugId is not null || releaseId is not null).DistinctBy(m => m.DebugId?.ToString() ?? m.MinifiedPath))
+        foreach (var map in usable)
         {
             string text = await ReadAsync(map, ct);
             long size = System.Text.Encoding.UTF8.GetByteCount(text);
@@ -92,7 +99,7 @@ internal class SourceMapService(SigilDbContext dbContext, ICompressionService co
 
             string path = map.MinifiedPath.Truncate(MaxPathLength);
             await dbContext.SourceMaps
-                .Where(s => map.DebugId != null ? s.ProjectId == projectId && s.DebugId == map.DebugId : s.ReleaseId == releaseId && s.MinifiedFilePath == path && s.DebugId == null)
+                .Where(s => map.DebugId != null ? s.ProjectId == projectId && s.DebugId == map.DebugId && s.ReleaseId == releaseId : s.ReleaseId == releaseId && s.MinifiedFilePath == path && s.DebugId == null)
                 .ExecuteDeleteAsync(ct);
             var entry = dbContext.SourceMaps.Add(new SourceMap
             {
@@ -104,7 +111,7 @@ internal class SourceMapService(SigilDbContext dbContext, ICompressionService co
         }
 
         await transaction.CommitAsync(ct);
-        return maps.Count;
+        return usable.Count;
     }
 
     /// <summary>Reads a file of an archive, without trusting the size the archive gives.</summary>
